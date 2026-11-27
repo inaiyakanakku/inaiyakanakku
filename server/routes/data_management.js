@@ -202,41 +202,412 @@ export function createDataManagementRouter(db, authenticate) {
     }
   });
 
-  // 4. POST /api/v1/data/export - Generate downloadable CSV/JSON export
+  // 4. POST /api/v1/data/export - Generate downloadable CSV/JSON compliance & financial exports
   router.post('/export', async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
-      const { exportType = 'GSTR1_SALES_REGISTER', format = 'CSV' } = req.body;
+      const {
+        exportType = 'GSTR1_SALES_REGISTER',
+        format = 'CSV',
+        startDate,
+        endDate,
+        returnPeriod,
+      } = req.body || {};
 
       const jobNumber = `EXP-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
+      const parseItems = (raw) => {
+        if (Array.isArray(raw)) return raw;
+        if (typeof raw === 'string') {
+          try { return JSON.parse(raw || '[]'); } catch (_) { return []; }
+        }
+        return [];
+      };
+      const fmtDate = (d) => {
+        if (!d) return '';
+        const dt = new Date(d);
+        if (Number.isNaN(dt.getTime())) return String(d).slice(0, 10);
+        const dd = String(dt.getDate()).padStart(2, '0');
+        const mm = String(dt.getMonth() + 1).padStart(2, '0');
+        const yyyy = dt.getFullYear();
+        return `${dd}-${mm}-${yyyy}`;
+      };
+      const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+      // Load company GST profile & GST compliance config
+      const [gstRes, compProfRes, cfgRes] = await Promise.all([
+        db.query(`SELECT legal_name, trade_name, gstin, state_code, state_name, registration_type FROM company_gst_profiles WHERE company_id = $1 LIMIT 1`, [companyId]).catch(() => ({ rows: [] })),
+        db.query(`SELECT address_line1, city, postal_code FROM company_profiles WHERE company_id = $1 LIMIT 1`, [companyId]).catch(() => ({ rows: [] })),
+        db.query(`SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'gst_compliance_config' LIMIT 1`, [companyId]).catch(() => ({ rows: [] })),
+      ]);
+
+      const gstProfile = gstRes.rows[0] || {};
+      const compProfile = compProfRes.rows[0] || {};
+      let complianceConfig = {
+        enabled: true,
+        filingFrequency: 'MONTHLY',
+        defaultExportFormat: 'GSTN_JSON',
+        includeB2B: true,
+        includeB2C: true,
+        includeCreditNotes: true,
+        includeHsnSummary: true,
+        includeEInvoiceJson: true,
+        includeEWaybillJson: true,
+        caEmail: '',
+      };
+      if (cfgRes.rows[0]?.setting_value) {
+        let parsedCfg = cfgRes.rows[0].setting_value;
+        if (typeof parsedCfg === 'string') {
+          try { parsedCfg = JSON.parse(parsedCfg); } catch (_) {}
+        }
+        if (parsedCfg && typeof parsedCfg === 'object') {
+          complianceConfig = { ...complianceConfig, ...parsedCfg };
+        }
+      }
+
+      const loadFilteredInvoices = async () => {
+        const conds = ['i.company_id = $1', "i.status != 'CANCELLED'"];
+        const params = [companyId];
+        let p = 2;
+        if (startDate) { conds.push(`i.issue_date >= $${p++}`); params.push(startDate); }
+        if (endDate) { conds.push(`i.issue_date <= $${p++}`); params.push(endDate); }
+        const q = await db.query(
+          `SELECT
+            i.id, i.invoice_number, i.issue_date, i.place_of_supply,
+            COALESCE(c.display_name, i.customer_name) AS customer_name,
+            c.gstin AS customer_gstin,
+            COALESCE(c.billing_address, '') AS billing_address,
+            COALESCE(SUBSTRING(c.gstin FROM 1 FOR 2), SUBSTRING(i.place_of_supply FROM '^[0-9]{2}'), '33') AS state_code,
+            i.subtotal AS taxable_value,
+            i.tax_total, i.cgst_total, i.sgst_total, i.igst_total,
+            i.grand_total, i.status, i.eway_bill, i.einvoice, i.items
+           FROM invoices i
+           LEFT JOIN customers c ON c.id = i.customer_id
+           WHERE ${conds.join(' AND ')}
+           ORDER BY i.issue_date DESC;`,
+          params
+        );
+        return q.rows;
+      };
+
+      const loadCreditNotes = async () => {
+        const conds = ['cn.company_id = $1', "cn.status = 'ISSUED'"];
+        const params = [companyId];
+        let p = 2;
+        if (startDate) { conds.push(`cn.created_at >= $${p++}`); params.push(startDate); }
+        if (endDate) { conds.push(`cn.created_at <= $${p++}`); params.push(endDate); }
+        const q = await db.query(
+          `SELECT cn.*, i.invoice_number AS original_invoice_number, i.issue_date AS original_invoice_date, c.gstin AS customer_gstin, c.display_name AS customer_name
+           FROM credit_notes cn
+           LEFT JOIN invoices i ON i.id = cn.invoice_id
+           LEFT JOIN customers c ON c.id = i.customer_id
+           WHERE ${conds.join(' AND ')}
+           ORDER BY cn.created_at DESC;`,
+          params
+        ).catch(() => ({ rows: [] }));
+        return q.rows;
+      };
+
+      const buildHsnRows = (invoiceRows) => {
+        const hsnMap = new Map();
+        invoiceRows.forEach((inv) => {
+          parseItems(inv.items).forEach((it) => {
+            const hsn = (it.hsnSac || it.hsn_sac || it.hsn_code || '1904').toString().trim();
+            const uom = (it.unit || 'UNIT').toString().toUpperCase();
+            const rate = parseFloat(it.taxRate ?? it.taxPercent ?? it.tax_percent ?? 0) || 0;
+            const qty = parseFloat(it.quantity ?? it.qty ?? 0) || 0;
+            const taxable = parseFloat(it.taxableValue ?? it.total ?? ((parseFloat(it.unitPrice ?? it.unit_price ?? 0) || 0) * qty)) || 0;
+            const cgst = parseFloat(it.cgstAmount ?? it.cgst_amount ?? 0);
+            const sgst = parseFloat(it.sgstAmount ?? it.sgst_amount ?? 0);
+            const igst = parseFloat(it.igstAmount ?? it.igst_amount ?? 0);
+            const tax = (cgst + sgst + igst) > 0 ? (cgst + sgst + igst) : (parseFloat(it.totalTax ?? it.taxAmount ?? (taxable * (rate / 100))) || 0);
+            const isInter = igst > 0 || (Number(inv.igst_total || 0) > 0);
+            const key = `${hsn}__${uom}__${rate}`;
+            if (!hsnMap.has(key)) {
+              hsnMap.set(key, {
+                hsn_code: hsn,
+                uom,
+                total_qty: 0,
+                taxable_value: 0,
+                tax_percent: rate,
+                cgst_amount: 0,
+                sgst_amount: 0,
+                igst_amount: 0,
+                tax_amount: 0,
+                total_value: 0,
+              });
+            }
+            const entry = hsnMap.get(key);
+            entry.total_qty = round2(entry.total_qty + qty);
+            entry.taxable_value = round2(entry.taxable_value + taxable);
+            entry.tax_amount = round2(entry.tax_amount + tax);
+            entry.total_value = round2(entry.total_value + taxable + tax);
+            if (isInter) {
+              entry.igst_amount = round2(entry.igst_amount + (igst > 0 ? igst : tax));
+            } else {
+              const half = round2((cgst > 0 ? cgst : tax / 2));
+              entry.cgst_amount = round2(entry.cgst_amount + half);
+              entry.sgst_amount = round2(entry.sgst_amount + (sgst > 0 ? sgst : (tax - half)));
+            }
+          });
+        });
+        return Array.from(hsnMap.values());
+      };
+
+      const resolvedFp = (() => {
+        if (returnPeriod) return String(returnPeriod);
+        const refDate = startDate ? new Date(startDate) : new Date();
+        return `${String(refDate.getMonth() + 1).padStart(2, '0')}${refDate.getFullYear()}`;
+      })();
+
+      const supplierCode = String(gstProfile.state_code || (gstProfile.gstin ? gstProfile.gstin.slice(0, 2) : '33'));
+
+      const buildGstr1JsonPayload = (invoiceRows, cnRows, hsnRows) => {
+        const b2bByGstin = new Map();
+        const b2csMap = new Map();
+
+        invoiceRows.forEach((inv) => {
+          const buyerGstin = String(inv.customer_gstin || '').trim();
+          const posCode = String(inv.state_code || '33').slice(0, 2).padStart(2, '0');
+          const items = parseItems(inv.items);
+          const rateBuckets = new Map();
+
+          if (items.length > 0) {
+            items.forEach((it) => {
+              const rt = parseFloat(it.taxRate ?? it.taxPercent ?? it.tax_percent ?? 0) || 0;
+              const txval = parseFloat(it.taxableValue ?? it.total ?? ((parseFloat(it.unitPrice ?? 0) || 0) * (parseFloat(it.quantity ?? 1) || 0))) || 0;
+              const tax = parseFloat(it.totalTax ?? it.taxAmount ?? (txval * rt) / 100) || 0;
+              const isInter = posCode !== supplierCode || Number(inv.igst_total || 0) > 0;
+              if (!rateBuckets.has(rt)) rateBuckets.set(rt, { rt, txval: 0, camt: 0, samt: 0, iamt: 0 });
+              const bucket = rateBuckets.get(rt);
+              bucket.txval = round2(bucket.txval + txval);
+              if (isInter) bucket.iamt = round2(bucket.iamt + tax);
+              else {
+                const half = round2(tax / 2);
+                bucket.camt = round2(bucket.camt + half);
+                bucket.samt = round2(bucket.samt + (tax - half));
+              }
+            });
+          } else {
+            const txval = round2(inv.taxable_value);
+            const tax = round2(inv.tax_total);
+            const rt = txval > 0 ? round2((tax / txval) * 100) : 0;
+            rateBuckets.set(rt, {
+              rt,
+              txval,
+              camt: round2(inv.cgst_total),
+              samt: round2(inv.sgst_total),
+              iamt: round2(inv.igst_total),
+            });
+          }
+
+          if (buyerGstin && complianceConfig.includeB2B !== false) {
+            if (!b2bByGstin.has(buyerGstin)) b2bByGstin.set(buyerGstin, { ctin: buyerGstin, inv: [] });
+            b2bByGstin.get(buyerGstin).inv.push({
+              inum: inv.invoice_number,
+              idt: fmtDate(inv.issue_date),
+              val: round2(inv.grand_total),
+              pos: posCode,
+              rchrg: 'N',
+              inv_typ: 'R',
+              itms: Array.from(rateBuckets.values()).map((b, i) => ({
+                num: (i + 1) * 100 + Math.round(b.rt),
+                itm_det: { rt: b.rt, txval: b.txval, iamt: b.iamt, camt: b.camt, samt: b.samt, csamt: 0 },
+              })),
+            });
+          } else if (!buyerGstin && complianceConfig.includeB2C !== false) {
+            const splyTy = posCode !== supplierCode ? 'INTER' : 'INTRA';
+            rateBuckets.forEach((b) => {
+              const k = `${posCode}__${splyTy}__${b.rt}`;
+              if (!b2csMap.has(k)) {
+                b2csMap.set(k, { sply_ty: splyTy, typ: 'OE', pos: posCode, rt: b.rt, txval: 0, iamt: 0, camt: 0, samt: 0, csamt: 0 });
+              }
+              const row = b2csMap.get(k);
+              row.txval = round2(row.txval + b.txval);
+              row.iamt = round2(row.iamt + b.iamt);
+              row.camt = round2(row.camt + b.camt);
+              row.samt = round2(row.samt + b.samt);
+            });
+          }
+        });
+
+        const cdnr = complianceConfig.includeCreditNotes !== false
+          ? cnRows.map((cn) => ({
+              ctin: cn.customer_gstin || 'URP',
+              nt: [{
+                nt_num: cn.credit_note_number || cn.id,
+                nt_dt: fmtDate(cn.created_at),
+                ntty: 'C',
+                inum: cn.original_invoice_number || '',
+                idt: fmtDate(cn.original_invoice_date),
+                val: round2(cn.grand_total),
+                txval: round2(cn.subtotal),
+                iamt: round2(cn.igst_total),
+                camt: round2(cn.cgst_total),
+                samt: round2(cn.sgst_total),
+              }],
+            }))
+          : [];
+
+        return {
+          gstin: gstProfile.gstin || '',
+          legal_name: gstProfile.legal_name || '',
+          fp: resolvedFp,
+          filing_frequency: complianceConfig.filingFrequency,
+          b2b: Array.from(b2bByGstin.values()),
+          b2cs: Array.from(b2csMap.values()),
+          cdnr,
+          hsn: complianceConfig.includeHsnSummary !== false
+            ? {
+                data: hsnRows.map((h, i) => ({
+                  num: i + 1,
+                  hsn_sc: h.hsn_code,
+                  uqc: h.uom,
+                  qty: h.total_qty,
+                  val: h.total_value,
+                  txval: h.taxable_value,
+                  iamt: h.igst_amount,
+                  camt: h.cgst_amount,
+                  samt: h.sgst_amount,
+                  csamt: 0,
+                  rt: h.tax_percent,
+                })),
+              }
+            : { data: [] },
+        };
+      };
+
+      const buildGstr3bPayload = (invoiceRows, cnRows) => {
+        const sum = (arr, k) => round2(arr.reduce((acc, r) => acc + (parseFloat(r[k]) || 0), 0));
+        const cnTaxable = sum(cnRows, 'subtotal');
+        const cnCgst = sum(cnRows, 'cgst_total');
+        const cnSgst = sum(cnRows, 'sgst_total');
+        const cnIgst = sum(cnRows, 'igst_total');
+
+        const outwardTaxable = round2(Math.max(0, sum(invoiceRows, 'taxable_value') - cnTaxable));
+        const outwardCgst = round2(Math.max(0, sum(invoiceRows, 'cgst_total') - cnCgst));
+        const outwardSgst = round2(Math.max(0, sum(invoiceRows, 'sgst_total') - cnSgst));
+        const outwardIgst = round2(Math.max(0, sum(invoiceRows, 'igst_total') - cnIgst));
+
+        const interB2c = invoiceRows.filter(
+          (inv) => !inv.customer_gstin && String(inv.state_code || supplierCode).slice(0, 2) !== supplierCode
+        );
+
+        return {
+          gstin: gstProfile.gstin || '',
+          ret_period: resolvedFp,
+          filing_frequency: complianceConfig.filingFrequency,
+          sup_details: {
+            osup_det: {
+              txval: outwardTaxable,
+              iamt: outwardIgst,
+              camt: outwardCgst,
+              samt: outwardSgst,
+              csamt: 0,
+            },
+          },
+          inter_sup: {
+            unreg_details: interB2c.map((r) => ({
+              pos: String(r.state_code || '33').slice(0, 2),
+              txval: round2(r.taxable_value),
+              iamt: round2(r.igst_total),
+            })),
+          },
+          net_tax_liability: {
+            cgst: outwardCgst,
+            sgst: outwardSgst,
+            igst: outwardIgst,
+            total_tax: round2(outwardCgst + outwardSgst + outwardIgst),
+          },
+        };
+      };
+
+      const buildEInvoiceList = (invoiceRows) =>
+        invoiceRows
+          .filter((inv) => Boolean(inv.einvoice) || Boolean(inv.customer_gstin))
+          .map((inv) => ({
+            Version: '1.1',
+            TranDtls: { TaxSch: 'GST', SupTyp: inv.customer_gstin ? 'B2B' : 'B2C', RegRev: 'N' },
+            DocDtls: { Typ: 'INV', No: inv.invoice_number, Dt: fmtDate(inv.issue_date).replace(/-/g, '/') },
+            SellerDtls: {
+              Gstin: gstProfile.gstin || '',
+              LglNm: gstProfile.legal_name || '',
+              Addr1: compProfile.address_line1 || '',
+              Loc: compProfile.city || '',
+              Pin: Number(compProfile.postal_code) || 600001,
+              Stcd: supplierCode,
+            },
+            BuyerDtls: {
+              Gstin: inv.customer_gstin || 'URP',
+              LglNm: inv.customer_name || 'Customer',
+              Pos: String(inv.state_code || supplierCode).slice(0, 2),
+              Addr1: inv.billing_address || '',
+              Loc: '',
+              Pin: Number((String(inv.billing_address || '').match(/\b(\d{6})\b/) || [])[1]) || 600001,
+              Stcd: String(inv.state_code || supplierCode).slice(0, 2),
+            },
+            ValDtls: {
+              AssVal: round2(inv.taxable_value),
+              CgstVal: round2(inv.cgst_total),
+              SgstVal: round2(inv.sgst_total),
+              IgstVal: round2(inv.igst_total),
+              TotInvVal: round2(inv.grand_total),
+            },
+            ItemList: parseItems(inv.items).map((it, idx) => ({
+              SlNo: String(idx + 1),
+              PrdDesc: it.productName || it.name || `Item ${idx + 1}`,
+              HsnCd: String(it.hsnSac || it.hsn_sac || '1904'),
+              Qty: Number(it.quantity ?? 1),
+              Unit: String(it.unit || 'PCS').toUpperCase(),
+              UnitPrice: round2(it.unitPrice ?? it.unit_price),
+              AssAmt: round2(it.taxableValue ?? it.total),
+              GstRt: Number(it.taxRate ?? it.taxPercent ?? 0),
+              TotItemVal: round2(it.lineTotal ?? it.total),
+            })),
+          }));
+
+      const buildEWaybillList = (invoiceRows) => ({
+        version: '1.0.0420',
+        billLists: invoiceRows
+          .filter((inv) => Boolean(inv.eway_bill) || Number(inv.grand_total || 0) >= 50000)
+          .map((inv) => ({
+            supplyType: 'O',
+            subSupplyType: 1,
+            docType: 'INV',
+            docNo: inv.invoice_number,
+            docDate: fmtDate(inv.issue_date).replace(/-/g, '/'),
+            fromGstin: gstProfile.gstin || '',
+            fromTrdName: gstProfile.trade_name || gstProfile.legal_name || '',
+            fromStateCode: Number(supplierCode) || 33,
+            toGstin: inv.customer_gstin || 'URP',
+            toTrdName: inv.customer_name || 'Customer',
+            toStateCode: Number(String(inv.state_code || supplierCode).slice(0, 2)) || 33,
+            totalValue: round2(inv.taxable_value),
+            cgstValue: round2(inv.cgst_total),
+            sgstValue: round2(inv.sgst_total),
+            igstValue: round2(inv.igst_total),
+            totInvValue: round2(inv.grand_total),
+            itemList: parseItems(inv.items).map((it) => ({
+              productName: it.productName || it.name || 'Goods',
+              hsnCode: Number(String(it.hsnSac || it.hsn_sac || '1904').replace(/\D/g, '')) || 1904,
+              quantity: Number(it.quantity ?? 1),
+              qtyUnit: String(it.unit || 'PCS').toUpperCase(),
+              taxableAmount: round2(it.taxableValue ?? it.total),
+            })),
+          })),
+      });
+
       let exportData = '';
       let rowCount = 0;
 
       if (exportType === 'GSTR1_SALES_REGISTER' || exportType === 'SALES_REGISTER') {
-        const invoices = await db.query(
-          `SELECT
-            i.invoice_number,
-            i.issue_date,
-            COALESCE(c.display_name, i.customer_name) AS customer_name,
-            c.gstin AS customer_gstin,
-            COALESCE(SUBSTRING(c.gstin FROM 1 FOR 2), '33') AS state_code,
-            i.subtotal AS taxable_value,
-            i.tax_total,
-            i.grand_total,
-            i.status
-           FROM invoices i
-           LEFT JOIN customers c ON c.id = i.customer_id
-           WHERE i.company_id = $1 AND i.status != 'CANCELLED'
-           ORDER BY i.issue_date DESC;`,
-          [companyId]
-        );
-        rowCount = invoices.rows.length;
+        const invoicesRows = await loadFilteredInvoices();
+        rowCount = invoicesRows.length;
 
         if (format === 'CSV') {
           const headers = ['Invoice Number', 'Date', 'Customer Name', 'Customer GSTIN', 'Place of Supply', 'Taxable Value', 'Total GST', 'Grand Total', 'Status'];
           const lines = [headers.join(',')];
-          invoices.rows.forEach((r) => {
+          invoicesRows.forEach((r) => {
             lines.push([
               r.invoice_number,
               r.issue_date,
@@ -251,63 +622,76 @@ export function createDataManagementRouter(db, authenticate) {
           });
           exportData = lines.join('\n');
         } else {
-          exportData = JSON.stringify(invoices.rows, null, 2);
+          exportData = JSON.stringify(invoicesRows, null, 2);
+        }
+      } else if (exportType === 'GSTR1_GSTN_JSON') {
+        const [invoicesRows, cnRows] = await Promise.all([loadFilteredInvoices(), loadCreditNotes()]);
+        const hsnRows = buildHsnRows(invoicesRows);
+        const gstr1Payload = buildGstr1JsonPayload(invoicesRows, cnRows, hsnRows);
+        rowCount = invoicesRows.length + cnRows.length;
+        exportData = JSON.stringify(gstr1Payload, null, 2);
+      } else if (exportType === 'GSTR3B_SUMMARY') {
+        const [invoicesRows, cnRows] = await Promise.all([loadFilteredInvoices(), loadCreditNotes()]);
+        const gstr3bPayload = buildGstr3bPayload(invoicesRows, cnRows);
+        rowCount = invoicesRows.length;
+        if (format === 'CSV') {
+          const d = gstr3bPayload.sup_details.osup_det;
+          const lines = [
+            'Table Section,Return Period,Taxable Value,IGST,CGST,SGST,Total Tax Liability',
+            `3.1(a) Outward Taxable Supplies,${resolvedFp},${d.txval},${d.iamt},${d.camt},${d.samt},${gstr3bPayload.net_tax_liability.total_tax}`,
+          ];
+          exportData = lines.join('\n');
+        } else {
+          exportData = JSON.stringify(gstr3bPayload, null, 2);
         }
       } else if (exportType === 'HSN_SUMMARY') {
-        const invRes = await db.query(
-          `SELECT i.items
-           FROM invoices i
-           WHERE i.company_id = $1 AND i.status != 'CANCELLED';`,
-          [companyId]
-        );
-
-        const hsnMap = new Map();
-        invRes.rows.forEach((inv) => {
-          const items = Array.isArray(inv.items)
-            ? inv.items
-            : typeof inv.items === 'string'
-            ? JSON.parse(inv.items || '[]')
-            : [];
-
-          items.forEach((it) => {
-            const hsn = (it.hsnSac || it.hsn_sac || '1904').toString().trim();
-            const uom = (it.unit || 'UNIT').toString().toUpperCase();
-            const rate = parseFloat(it.taxPercent ?? it.tax_percent ?? 0);
-            const qty = parseFloat(it.quantity || 0);
-            const taxable = parseFloat(it.total ?? (parseFloat(it.unitPrice || 0) * qty));
-            const tax = parseFloat(it.taxAmount ?? (taxable * (rate / 100)));
-            const key = `${hsn}__${uom}__${rate}`;
-
-            if (!hsnMap.has(key)) {
-              hsnMap.set(key, {
-                hsn_code: hsn,
-                uom,
-                total_qty: 0,
-                taxable_value: 0,
-                tax_percent: rate,
-                tax_amount: 0,
-              });
-            }
-            const entry = hsnMap.get(key);
-            entry.total_qty += qty;
-            entry.taxable_value += taxable;
-            entry.tax_amount += tax;
-          });
-        });
-
-        const rows = Array.from(hsnMap.values());
+        const invoicesRows = await loadFilteredInvoices();
+        const rows = buildHsnRows(invoicesRows);
         rowCount = rows.length;
 
         if (format === 'CSV') {
-          const headers = ['HSN/SAC Code', 'UOM', 'Total Quantity', 'Taxable Value', 'Tax Rate (%)', 'Tax Amount'];
+          const headers = ['HSN/SAC Code', 'UOM', 'Total Quantity', 'Taxable Value', 'Tax Rate (%)', 'CGST', 'SGST', 'IGST', 'Tax Amount'];
           const lines = [headers.join(',')];
           rows.forEach((r) => {
-            lines.push([r.hsn_code, r.uom, r.total_qty, r.taxable_value, r.tax_percent, r.tax_amount].join(','));
+            lines.push([r.hsn_code, r.uom, r.total_qty, r.taxable_value, r.tax_percent, r.cgst_amount, r.sgst_amount, r.igst_amount, r.tax_amount].join(','));
           });
           exportData = lines.join('\n');
         } else {
           exportData = JSON.stringify(rows, null, 2);
         }
+      } else if (exportType === 'EINVOICE_JSON') {
+        const invoicesRows = await loadFilteredInvoices();
+        const eInvList = buildEInvoiceList(invoicesRows);
+        rowCount = eInvList.length;
+        exportData = JSON.stringify(eInvList, null, 2);
+      } else if (exportType === 'EWAYBILL_JSON') {
+        const invoicesRows = await loadFilteredInvoices();
+        const eWayPayload = buildEWaybillList(invoicesRows);
+        rowCount = eWayPayload.billLists.length;
+        exportData = JSON.stringify(eWayPayload, null, 2);
+      } else if (exportType === 'ONE_CLICK_FILING_PACK') {
+        const [invoicesRows, cnRows] = await Promise.all([loadFilteredInvoices(), loadCreditNotes()]);
+        const hsnRows = buildHsnRows(invoicesRows);
+        const pack = {
+          manifest: {
+            generatedAt: new Date().toISOString(),
+            returnPeriod: resolvedFp,
+            startDate: startDate || null,
+            endDate: endDate || null,
+            gstin: gstProfile.gstin || '',
+            legalName: gstProfile.legal_name || '',
+            config: complianceConfig,
+            invoiceCount: invoicesRows.length,
+            creditNoteCount: cnRows.length,
+          },
+          gstr1: buildGstr1JsonPayload(invoicesRows, cnRows, hsnRows),
+          gstr3b: buildGstr3bPayload(invoicesRows, cnRows),
+          ...(complianceConfig.includeHsnSummary !== false ? { hsnSummary: hsnRows } : {}),
+          ...(complianceConfig.includeEInvoiceJson !== false ? { einvoices: buildEInvoiceList(invoicesRows) } : {}),
+          ...(complianceConfig.includeEWaybillJson !== false ? { ewaybills: buildEWaybillList(invoicesRows) } : {}),
+        };
+        rowCount = invoicesRows.length + cnRows.length;
+        exportData = JSON.stringify(pack, null, 2);
       }
 
       // Record in export_jobs
@@ -324,6 +708,7 @@ export function createDataManagementRouter(db, authenticate) {
           job: jobRes.rows[0],
           rowCount,
           format,
+          complianceConfig,
           payload: exportData,
         },
       });

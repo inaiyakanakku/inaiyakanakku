@@ -102,7 +102,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { RoleChip, type Role } from '@/components/ui/role-chip';
 import { Badge } from '@/components/ui/badge';
 import { InlineError } from '@/components/ui/inline-error';
-import { validateGSTIN } from '@/lib/gst';
+import { validateGSTIN, DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 import { CustomersView } from '@/components/views/CustomersView';
 import { VendorsView } from '@/components/views/VendorsView';
 import { ProductsView } from '@/components/views/ProductsView';
@@ -702,6 +702,7 @@ export default function App() {
   const [roles, setRoles] = useState<string[]>([]);
   const [isOwner, setIsOwner] = useState(false);
   const [posBillingEnabled, setPosBillingEnabled] = useState<boolean>(true);
+  const [gstComplianceConfig, setGstComplianceConfig] = useState<GstComplianceConfig>(DEFAULT_GST_COMPLIANCE_CONFIG);
 
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
@@ -1590,6 +1591,11 @@ export default function App() {
         } else {
           setPosBillingEnabled(true);
         }
+        if (sJson?.data?.gst_compliance_config) {
+          setGstComplianceConfig({ ...DEFAULT_GST_COMPLIANCE_CONFIG, ...sJson.data.gst_compliance_config });
+        } else {
+          setGstComplianceConfig(DEFAULT_GST_COMPLIANCE_CONFIG);
+        }
       }
       if (res.ok) {
         const json = await res.json();
@@ -1826,6 +1832,36 @@ export default function App() {
     } catch (err: any) {
       setPosBillingEnabled(prev);
       showToast(err.message || 'Failed to update POS billing setting', true);
+    }
+  };
+
+  const handleUpdateGstComplianceConfig = async (nextConfig: GstComplianceConfig) => {
+    if (!token || !activeCompany) return;
+    const prev = gstComplianceConfig;
+    setGstComplianceConfig(nextConfig);
+    try {
+      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ gst_compliance_config: nextConfig }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error?.message || 'Failed to update GST compliance configuration');
+      const persisted = json.data?.gst_compliance_config
+        ? { ...DEFAULT_GST_COMPLIANCE_CONFIG, ...json.data.gst_compliance_config }
+        : nextConfig;
+      setGstComplianceConfig(persisted);
+      showToast(
+        persisted.enabled
+          ? 'One-Click GST Filing & Compliance Exports configuration saved.'
+          : 'One-Click GST Filing & Compliance Exports disabled.'
+      );
+    } catch (err: any) {
+      setGstComplianceConfig(prev);
+      showToast(err.message || 'Failed to update GST compliance configuration', true);
     }
   };
 
@@ -2915,10 +2951,12 @@ export default function App() {
             {/* TAB: REPORTS & ANALYTICS */}
             {currentTab === 'reports' && (
               <ReportsView
-                token={token}
+                token={token || ''}
                 companyId={activeCompany?.id || ''}
                 permissions={permissions}
                 activeCompany={activeCompany}
+                gstComplianceConfig={gstComplianceConfig}
+                onOpenComplianceSettings={() => navigateToTab('settings', 'profile')}
               />
             )}
 
@@ -2941,6 +2979,8 @@ export default function App() {
                 initialDelete={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isDelete}
                 posBillingEnabled={posBillingEnabled}
                 onTogglePosBilling={handleTogglePosBilling}
+                gstComplianceConfig={gstComplianceConfig}
+                onUpdateGstComplianceConfig={handleUpdateGstComplianceConfig}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}

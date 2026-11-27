@@ -73,3 +73,29 @@ export function validateGSTIN(gstinRaw: string | undefined | null) {
     pan: gstin.substring(2, 12)
   };
 }
+
+export interface GstComplianceConfig {
+  enabled: boolean;
+  filingFrequency: 'MONTHLY' | 'QUARTERLY';
+  defaultExportFormat: 'GSTN_JSON' | 'CSV';
+  includeB2B: boolean;
+  includeB2C: boolean;
+  includeCreditNotes: boolean;
+  includeHsnSummary: boolean;
+  includeEInvoiceJson: boolean;
+  includeEWaybillJson: boolean;
+  caEmail: string;
+}
+
+export const DEFAULT_GST_COMPLIANCE_CONFIG: GstComplianceConfig = {
+  enabled: true,
+  filingFrequency: 'MONTHLY',
+  defaultExportFormat: 'GSTN_JSON',
+  includeB2B: true,
+  includeB2C: true,
+  includeCreditNotes: true,
+  includeHsnSummary: true,
+  includeEInvoiceJson: true,
+  includeEWaybillJson: true,
+  caEmail: '',
+};

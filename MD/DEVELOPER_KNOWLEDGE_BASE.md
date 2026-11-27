@@ -7011,3 +7011,13 @@ Implemented a compact, keyboard-accessible **POS Billing Terminal** ([`POSBillin
    - Added an accessible `role="switch"` toggle under **Settings → Company Details → Counter & POS Billing** that persists immediately and shows or hides the **POS Billing** button on [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx).
 2. **POS Billing Terminal ([`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx))**:
    - Accessible at `#/invoices/pos` and `#/pos` with keyboard shortcuts (`/` search, `Enter` barcode/SKU quick-add, `F8` complete sale, `Esc` dismiss/clear), category chips, compact product cards, Hold/Resume bill parking, Walk-in/customer selector, Option 1 Totals breakdown (including Discount & Cash change calculator / dynamic UPI QR), and post-sale 80mm / 58mm thermal receipt printing or full PDF preview.
+
+---
+
+## 73. One-Click GST Filing & Compliance Exports Configuration
+
+### Summary
+Added per-company configuration and structured GST compliance export endpoints for **One-Click GST Filing & Compliance Exports**:
+1. **Company Settings (`gst_compliance_config`)**: Stored in `company_settings` via [`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js) and configurable in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) with an On/Off toggle switch, Filing Frequency (`MONTHLY` / `QUARTERLY`), Default Format (`GSTN_JSON` / `CSV`), CA Email, and per-schedule checkboxes (`B2B`, `B2C`, `Credit Notes`, `HSN Table 12`, `E-Invoice JSON`, `E-Waybill JSON`).
+2. **Compliance Export Payloads ([`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js))**: Upgraded `POST /api/v1/data/export` to support date/return-period filtering and generate `GSTR1_GSTN_JSON`, `GSTR3B_SUMMARY`, `HSN_SUMMARY` (with CGST/SGST/IGST split), `EINVOICE_JSON` (NIC v1.1), `EWAYBILL_JSON` (NIC v1.0.0420), and `ONE_CLICK_FILING_PACK`.
+3. **Reports Workspace ([`ReportsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ReportsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**: Wired company `gstComplianceConfig` into **Reports → GSTR-1 & HSN Returns**, exposing the One-Click Filing Pack and configured export buttons (or a Settings enable prompt when disabled).

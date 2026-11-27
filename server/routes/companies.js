@@ -837,6 +837,47 @@ export function createCompaniesRouter(db, authenticate) {
     { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
   ];
 
+  const DEFAULT_GST_COMPLIANCE_CONFIG = {
+    enabled: true,
+    filingFrequency: 'MONTHLY',
+    defaultExportFormat: 'GSTN_JSON',
+    includeB2B: true,
+    includeB2C: true,
+    includeCreditNotes: true,
+    includeHsnSummary: true,
+    includeEInvoiceJson: true,
+    includeEWaybillJson: true,
+    caEmail: '',
+  };
+
+  const buildCompanySettingsPayload = (rows, fallbackMode = 'EMPTY') => {
+    const settings = {
+      default_customer_mode: fallbackMode,
+      payment_methods: DEFAULT_PAYMENT_METHODS,
+      pos_billing_enabled: true,
+      gst_compliance_config: { ...DEFAULT_GST_COMPLIANCE_CONFIG },
+    };
+    rows.forEach((r) => {
+      let val = r.setting_value;
+      if (typeof val === 'string') {
+        try { val = JSON.parse(val); } catch (_) {}
+      }
+      if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
+        val = val.value;
+      }
+      if (r.setting_key === 'pos_billing_enabled') {
+        val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
+      } else if (r.setting_key === 'gst_compliance_config' && val && typeof val === 'object') {
+        val = { ...DEFAULT_GST_COMPLIANCE_CONFIG, ...val };
+      }
+      settings[r.setting_key] = val;
+    });
+    if (!Array.isArray(settings.payment_methods) || settings.payment_methods.length === 0) {
+      settings.payment_methods = DEFAULT_PAYMENT_METHODS;
+    }
+    return settings;
+  };
+
   // 15. GET /api/v1/companies/:companyId/settings (Company Settings & Billing Preferences)
   router.get('/:companyId/settings', authenticate, ensureCompanyAccess, async (req, res) => {
     try {
@@ -844,28 +885,7 @@ export function createCompaniesRouter(db, authenticate) {
         `SELECT setting_key, setting_value, value_type FROM company_settings WHERE company_id = $1;`,
         [req.params.companyId]
       );
-      const settings = {
-        default_customer_mode: 'EMPTY',
-        payment_methods: DEFAULT_PAYMENT_METHODS,
-        pos_billing_enabled: true,
-      };
-      result.rows.forEach((r) => {
-        let val = r.setting_value;
-        if (typeof val === 'string') {
-          try { val = JSON.parse(val); } catch (_) {}
-        }
-        if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
-          val = val.value;
-        }
-        if (r.setting_key === 'pos_billing_enabled') {
-          val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
-        }
-        settings[r.setting_key] = val;
-      });
-      if (!Array.isArray(settings.payment_methods) || settings.payment_methods.length === 0) {
-        settings.payment_methods = DEFAULT_PAYMENT_METHODS;
-      }
-      return res.status(200).json({ data: settings });
+      return res.status(200).json({ data: buildCompanySettingsPayload(result.rows) });
     } catch (err) {
       console.error('[CompaniesRoute] Get settings error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch company settings.' } });
@@ -885,6 +905,8 @@ export function createCompaniesRouter(db, authenticate) {
       paymentMethods,
       pos_billing_enabled,
       posBillingEnabled,
+      gst_compliance_config,
+      gstComplianceConfig,
     } = req.body || {};
     const mode = (default_customer_mode || defaultCustomerMode || '').toUpperCase();
 
@@ -892,6 +914,22 @@ export function createCompaniesRouter(db, authenticate) {
       return res.status(400).json({
         error: { code: 'VALIDATION_ERROR', message: 'default_customer_mode must be EMPTY or COUNTER_LOGIN.' },
       });
+    }
+
+    const rawComplianceCfg = gst_compliance_config !== undefined ? gst_compliance_config : gstComplianceConfig;
+    if (rawComplianceCfg !== undefined && rawComplianceCfg !== null) {
+      const freq = String(rawComplianceCfg.filingFrequency || DEFAULT_GST_COMPLIANCE_CONFIG.filingFrequency).toUpperCase();
+      const fmt = String(rawComplianceCfg.defaultExportFormat || DEFAULT_GST_COMPLIANCE_CONFIG.defaultExportFormat).toUpperCase();
+      if (!['MONTHLY', 'QUARTERLY'].includes(freq)) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'filingFrequency must be MONTHLY or QUARTERLY.' },
+        });
+      }
+      if (!['GSTN_JSON', 'CSV'].includes(fmt)) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'defaultExportFormat must be GSTN_JSON or CSV.' },
+        });
+      }
     }
 
     try {
@@ -966,31 +1004,33 @@ export function createCompaniesRouter(db, authenticate) {
         );
       }
 
+      if (rawComplianceCfg !== undefined && rawComplianceCfg !== null) {
+        const sanitizedCfg = {
+          enabled: rawComplianceCfg.enabled !== false,
+          filingFrequency: String(rawComplianceCfg.filingFrequency || DEFAULT_GST_COMPLIANCE_CONFIG.filingFrequency).toUpperCase(),
+          defaultExportFormat: String(rawComplianceCfg.defaultExportFormat || DEFAULT_GST_COMPLIANCE_CONFIG.defaultExportFormat).toUpperCase(),
+          includeB2B: rawComplianceCfg.includeB2B !== false,
+          includeB2C: rawComplianceCfg.includeB2C !== false,
+          includeCreditNotes: rawComplianceCfg.includeCreditNotes !== false,
+          includeHsnSummary: rawComplianceCfg.includeHsnSummary !== false,
+          includeEInvoiceJson: rawComplianceCfg.includeEInvoiceJson !== false,
+          includeEWaybillJson: rawComplianceCfg.includeEWaybillJson !== false,
+          caEmail: String(rawComplianceCfg.caEmail || '').trim(),
+        };
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'gst_compliance_config', $2, 'JSON', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify(sanitizedCfg)]
+        );
+      }
+
       const updatedResult = await db.query(
         `SELECT setting_key, setting_value FROM company_settings WHERE company_id = $1;`,
         [req.params.companyId]
       );
-      const settings = {
-        default_customer_mode: mode || 'EMPTY',
-        payment_methods: DEFAULT_PAYMENT_METHODS,
-        pos_billing_enabled: true,
-      };
-      updatedResult.rows.forEach((r) => {
-        let val = r.setting_value;
-        if (typeof val === 'string') {
-          try { val = JSON.parse(val); } catch (_) {}
-        }
-        if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
-          val = val.value;
-        }
-        if (r.setting_key === 'pos_billing_enabled') {
-          val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
-        }
-        settings[r.setting_key] = val;
-      });
-      if (!Array.isArray(settings.payment_methods) || settings.payment_methods.length === 0) {
-        settings.payment_methods = DEFAULT_PAYMENT_METHODS;
-      }
+      const settings = buildCompanySettingsPayload(updatedResult.rows, mode || 'EMPTY');
 
       return res.status(200).json({ success: true, data: settings, message: 'Settings updated successfully.' });
     } catch (err) {

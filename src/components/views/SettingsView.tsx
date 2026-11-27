@@ -75,6 +75,7 @@ import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { generatePaymentQrCode, validateUpiId, type UpiValidationResult } from '@/lib/qrCodeHelper';
+import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 
 export interface PaymentMethodSetting {
   id: string;
@@ -285,6 +286,8 @@ export interface SettingsViewProps {
   initialDelete?: boolean;
   posBillingEnabled?: boolean;
   onTogglePosBilling?: (enabled: boolean) => Promise<void> | void;
+  gstComplianceConfig?: GstComplianceConfig;
+  onUpdateGstComplianceConfig?: (config: GstComplianceConfig) => Promise<void> | void;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
@@ -382,16 +385,24 @@ export function SettingsView({
   initialDelete,
   posBillingEnabled = true,
   onTogglePosBilling,
+  gstComplianceConfig = DEFAULT_GST_COMPLIANCE_CONFIG,
+  onUpdateGstComplianceConfig,
   onLogoUpdated,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
   const [savingPosToggle, setSavingPosToggle] = useState(false);
   const [localPosEnabled, setLocalPosEnabled] = useState<boolean>(posBillingEnabled);
+  const [localGstCompliance, setLocalGstCompliance] = useState<GstComplianceConfig>(gstComplianceConfig);
+  const [savingCompliance, setSavingCompliance] = useState(false);
 
   useEffect(() => {
     setLocalPosEnabled(posBillingEnabled);
   }, [posBillingEnabled]);
+
+  useEffect(() => {
+    setLocalGstCompliance({ ...DEFAULT_GST_COMPLIANCE_CONFIG, ...gstComplianceConfig });
+  }, [gstComplianceConfig]);
   const resolvedActiveTab = activeTab === 'preferences' ? 'appearance' : activeTab;
   const [currentSection, setCurrentSection] = useState<string>(resolvedActiveTab);
   const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>(() => {
@@ -678,6 +689,9 @@ export function SettingsView({
         const methods = json.data?.payment_methods;
         if (json.data?.pos_billing_enabled !== undefined) {
           setLocalPosEnabled(json.data.pos_billing_enabled !== false);
+        }
+        if (json.data?.gst_compliance_config) {
+          setLocalGstCompliance({ ...DEFAULT_GST_COMPLIANCE_CONFIG, ...json.data.gst_compliance_config });
         }
         if (Array.isArray(methods) && methods.length > 0) {
           setPaymentMethods(methods);
@@ -1480,7 +1494,7 @@ export function SettingsView({
           id: 'company_details',
           label: 'Company Details',
           icon: Building2,
-          keywords: 'business company brand gst gstin tax pan address phone email fiscal year pos point of sale terminal counter billing toggle',
+          keywords: 'business company brand gst gstin tax pan address phone email fiscal year pos point of sale terminal counter billing toggle gstr1 gstr3b compliance filing e-invoice e-waybill export',
         },
         {
           id: 'logo',
@@ -2782,6 +2796,206 @@ export function SettingsView({
                         )}
                       />
                     </button>
+                  </div>
+                </div>
+
+                {/* 5. ONE-CLICK GST FILING & COMPLIANCE EXPORTS CONFIGURATION */}
+                <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <ShieldCheck className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                        One-Click GST Filing &amp; Compliance Exports
+                      </span>
+                    </div>
+                    <Badge tone={localGstCompliance.enabled ? 'success' : 'neutral'} size="sm" className="text-[10px]">
+                      {localGstCompliance.enabled ? 'ENABLED' : 'OFF'}
+                    </Badge>
+                  </div>
+
+                  <div className="p-5 sm:p-6 space-y-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="space-y-1">
+                        <label
+                          id="company-gst-compliance-label"
+                          htmlFor="company-gst-compliance-switch"
+                          className="text-xs font-semibold text-foreground block cursor-pointer"
+                        >
+                          Enable One-Click GST Filing &amp; Compliance Exports
+                        </label>
+                        <p id="company-gst-compliance-desc" className="text-[11px] text-muted-foreground leading-relaxed max-w-xl">
+                          Unlock 1-click GSTR-1 GSTN JSON, GSTR-3B tax summary, HSN Table 12, and NIC E-Invoice / E-Waybill exports under Reports.
+                        </p>
+                      </div>
+
+                      <button
+                        id="company-gst-compliance-switch"
+                        type="button"
+                        role="switch"
+                        aria-checked={localGstCompliance.enabled}
+                        aria-labelledby="company-gst-compliance-label"
+                        aria-describedby="company-gst-compliance-desc"
+                        disabled={savingCompliance}
+                        onClick={async () => {
+                          if (savingCompliance) return;
+                          const nextCfg = { ...localGstCompliance, enabled: !localGstCompliance.enabled };
+                          setLocalGstCompliance(nextCfg);
+                          setSavingCompliance(true);
+                          try {
+                            if (onUpdateGstComplianceConfig) {
+                              await onUpdateGstComplianceConfig(nextCfg);
+                            } else if (activeCompany?.id && token) {
+                              const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+                                method: 'PATCH',
+                                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                body: JSON.stringify({ gst_compliance_config: nextCfg }),
+                              });
+                              if (!res.ok) throw new Error('Failed to save GST compliance configuration');
+                              showToast(nextCfg.enabled ? 'GST Compliance Exports enabled.' : 'GST Compliance Exports turned off.');
+                            }
+                          } catch (err: any) {
+                            setLocalGstCompliance(localGstCompliance);
+                            showToast(err?.message || 'Failed to update GST compliance setting', true);
+                          } finally {
+                            setSavingCompliance(false);
+                          }
+                        }}
+                        className={cn(
+                          'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60',
+                          localGstCompliance.enabled ? 'bg-primary' : 'bg-muted-foreground/30'
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition-transform',
+                            localGstCompliance.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                          )}
+                        />
+                      </button>
+                    </div>
+
+                    {localGstCompliance.enabled && (
+                      <div className="pt-4 border-t border-border space-y-4">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                          <div>
+                            <label htmlFor="gst-filing-freq" className="text-xs font-medium text-foreground block mb-1">
+                              Return Filing Frequency
+                            </label>
+                            <select
+                              id="gst-filing-freq"
+                              value={localGstCompliance.filingFrequency}
+                              onChange={(e) =>
+                                setLocalGstCompliance((prev) => ({
+                                  ...prev,
+                                  filingFrequency: e.target.value as 'MONTHLY' | 'QUARTERLY',
+                                }))
+                              }
+                              className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                            >
+                              <option value="MONTHLY">Monthly (Regular GSTR-1 / 3B)</option>
+                              <option value="QUARTERLY">Quarterly (QRMP Scheme)</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label htmlFor="gst-default-format" className="text-xs font-medium text-foreground block mb-1">
+                              Default Export Format
+                            </label>
+                            <select
+                              id="gst-default-format"
+                              value={localGstCompliance.defaultExportFormat}
+                              onChange={(e) =>
+                                setLocalGstCompliance((prev) => ({
+                                  ...prev,
+                                  defaultExportFormat: e.target.value as 'GSTN_JSON' | 'CSV',
+                                }))
+                              }
+                              className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary cursor-pointer"
+                            >
+                              <option value="GSTN_JSON">GSTN JSON Schema</option>
+                              <option value="CSV">Spreadsheet CSV</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label htmlFor="gst-ca-email" className="text-xs font-medium text-foreground block mb-1">
+                              CA / Accountant Email (Optional)
+                            </label>
+                            <Input
+                              id="gst-ca-email"
+                              type="email"
+                              value={localGstCompliance.caEmail}
+                              onChange={(e) =>
+                                setLocalGstCompliance((prev) => ({ ...prev, caEmail: e.target.value }))
+                              }
+                              placeholder="ca-tax@firm.in"
+                              className="h-9 text-xs rounded-lg"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="space-y-2">
+                          <span className="text-xs font-medium text-foreground block">Included Schedules &amp; Schemas</span>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                            {[
+                              { key: 'includeB2B', label: 'B2B Invoices (Table 4)' },
+                              { key: 'includeB2C', label: 'B2C Supplies (Table 7)' },
+                              { key: 'includeCreditNotes', label: 'Credit Notes (Table 9B)' },
+                              { key: 'includeHsnSummary', label: 'HSN/SAC Summary (Table 12)' },
+                              { key: 'includeEInvoiceJson', label: 'NIC E-Invoice JSON (v1.1)' },
+                              { key: 'includeEWaybillJson', label: 'NIC E-Waybill Bulk JSON' },
+                            ].map((opt) => (
+                              <label
+                                key={opt.key}
+                                className="flex items-center gap-2 px-3 py-2 rounded-lg border border-border bg-muted/20 hover:bg-muted/40 cursor-pointer"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean((localGstCompliance as any)[opt.key])}
+                                  onChange={(e) =>
+                                    setLocalGstCompliance((prev) => ({ ...prev, [opt.key]: e.target.checked }))
+                                  }
+                                  className="h-3.5 w-3.5 rounded accent-primary cursor-pointer"
+                                />
+                                <span className="text-foreground">{opt.label}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div className="flex justify-end">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={savingCompliance}
+                            onClick={async () => {
+                              setSavingCompliance(true);
+                              try {
+                                if (onUpdateGstComplianceConfig) {
+                                  await onUpdateGstComplianceConfig(localGstCompliance);
+                                } else if (activeCompany?.id && token) {
+                                  const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+                                    method: 'PATCH',
+                                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                    body: JSON.stringify({ gst_compliance_config: localGstCompliance }),
+                                  });
+                                  if (!res.ok) throw new Error('Failed to save GST compliance configuration');
+                                  showToast('GST compliance export configuration saved.');
+                                }
+                              } catch (err: any) {
+                                showToast(err?.message || 'Failed to save GST compliance config', true);
+                              } finally {
+                                setSavingCompliance(false);
+                              }
+                            }}
+                            className="h-8 px-3.5 text-xs font-semibold gap-1.5 cursor-pointer"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            <span>{savingCompliance ? 'Saving...' : 'Save Compliance Config'}</span>
+                          </Button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
 

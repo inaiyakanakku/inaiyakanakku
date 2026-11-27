@@ -13,6 +13,8 @@ import {
   FileCheck2,
   CheckCircle2,
   XCircle,
+  Settings,
+  Sparkles,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,12 +30,15 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 
 interface ReportsViewProps {
   token: string;
   companyId: string;
   permissions?: string[];
   activeCompany?: any;
+  gstComplianceConfig?: GstComplianceConfig;
+  onOpenComplianceSettings?: () => void;
 }
 
 const SALES_REGISTER_COLUMNS: ColumnDefinition[] = [
@@ -49,7 +54,14 @@ const SALES_REGISTER_COLUMNS: ColumnDefinition[] = [
   { key: 'balance_due', label: 'Balance Due (₹)', defaultVisible: true },
 ];
 
-export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _companyId, activeCompany }) => {
+export const ReportsView: React.FC<ReportsViewProps> = ({
+  token,
+  companyId: _companyId,
+  activeCompany,
+  gstComplianceConfig = DEFAULT_GST_COMPLIANCE_CONFIG,
+  onOpenComplianceSettings,
+}) => {
+  const complianceCfg = { ...DEFAULT_GST_COMPLIANCE_CONFIG, ...gstComplianceConfig };
   const [activeTab, setActiveTab] = useState<string>('financial');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -256,13 +268,22 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
   const triggerExport = async (exportType: string, format: 'CSV' | 'JSON') => {
     clearMessages();
     try {
+      const returnPeriod = startDate
+        ? `${startDate.slice(5, 7)}${startDate.slice(0, 4)}`
+        : undefined;
       const res = await fetch('/api/v1/data/export', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ exportType, format }),
+        body: JSON.stringify({
+          exportType,
+          format,
+          ...(startDate ? { startDate } : {}),
+          ...(endDate ? { endDate } : {}),
+          ...(returnPeriod ? { returnPeriod } : {}),
+        }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error?.message || 'Export failed.');
@@ -695,44 +716,40 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                 <button
                   type="button"
                   onClick={() => applyPreset('ALL')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                    dateFilterPreset === 'ALL'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${dateFilterPreset === 'ALL'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   All Time
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset('THIS_MONTH')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                    dateFilterPreset === 'THIS_MONTH'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${dateFilterPreset === 'THIS_MONTH'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   This Month
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset('LAST_30')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                    dateFilterPreset === 'LAST_30'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${dateFilterPreset === 'LAST_30'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   Last 30 Days
                 </button>
                 <button
                   type="button"
                   onClick={() => applyPreset('CUSTOM')}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
-                    dateFilterPreset === 'CUSTOM'
-                      ? 'pill-active-theme shadow-xs font-bold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${dateFilterPreset === 'CUSTOM'
+                    ? 'pill-active-theme shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   Custom
                 </button>
@@ -798,11 +815,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               label="Total Collected Cash"
               value={`₹${Number(salesSummary?.totalCollectionsReceived || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
               delta={0.18}
-              period={`Realization: ${
-                salesSummary?.totalInvoicedValue > 0
-                  ? Math.round((salesSummary.totalCollectionsReceived / salesSummary.totalInvoicedValue) * 100)
-                  : 100
-              }%`}
+              period={`Realization: ${salesSummary?.totalInvoicedValue > 0
+                ? Math.round((salesSummary.totalCollectionsReceived / salesSummary.totalInvoicedValue) * 100)
+                : 100
+                }%`}
               good="up"
               trend={[1.2, 1.7, 2.2, 2.9, 3.4, 3.9]}
               className="shadow-2xs"
@@ -1044,10 +1060,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
                                 row.status === 'PAID'
                                   ? 'success'
                                   : row.status === 'CANCELLED'
-                                  ? 'destructive'
-                                  : row.status === 'PARTIALLY_PAID'
-                                  ? 'warning'
-                                  : 'info'
+                                    ? 'destructive'
+                                    : row.status === 'PARTIALLY_PAID'
+                                      ? 'warning'
+                                      : 'info'
                               }
                               size="sm"
                             >
@@ -1073,38 +1089,116 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
         {/* TAB 2: GSTR-1 MONTHLY RETURN & HSN/SAC SUMMARY */}
         {/* ==================================================== */}
         <TabsContent value="gst" className="space-y-6 pt-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card border border-border p-4 rounded-xl">
-            <div>
-              <h2 className="text-base font-bold text-foreground flex items-center gap-2">
-                <span>GSTR-1 Monthly Return Filing Workspace</span>
-                <Badge tone="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
-                  Ready for CA
-                </Badge>
-              </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Pre-categorized B2B Table 4, B2C Table 7, and HSN Table 12 summaries aligned with GSTN return specs.
-              </p>
+          <div className="bg-card border border-border p-4 rounded-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-bold text-foreground flex items-center gap-2 flex-wrap">
+                  <span>One-Click GST Filing &amp; Compliance Exports</span>
+                  <Badge tone="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+                    {complianceCfg.filingFrequency === 'QUARTERLY' ? 'Quarterly QRMP' : 'Monthly Filing'}
+                  </Badge>
+                  {complianceCfg.caEmail && (
+                    <Badge tone="outline" className="text-[10px] font-mono">
+                      CA: {complianceCfg.caEmail}
+                    </Badge>
+                  )}
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Pre-categorized GSTR-1 (Table 4/7/9B/12), GSTR-3B tax liability, and NIC E-Invoice / E-Waybill JSON exports.
+                </p>
+              </div>
+
+              {onOpenComplianceSettings && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenComplianceSettings}
+                  className="h-8 gap-1.5 text-xs shrink-0 cursor-pointer"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  <span>Configure</span>
+                </Button>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => triggerExport('GSTR1_SALES_REGISTER', 'CSV')}
-                className="h-8 gap-1.5 text-xs"
-              >
-                <Download className="h-3.5 w-3.5" />
-                <span>Export GSTR-1 (CSV)</span>
-              </Button>
-              <Button
-                size="sm"
-                onClick={() => triggerExport('GSTR1_SALES_REGISTER', 'JSON')}
-                className="btn-save h-8 gap-1.5 text-xs font-semibold cursor-pointer"
-              >
-                <FileCheck2 className="h-3.5 w-3.5" />
-                <span>Export GSTN JSON</span>
-              </Button>
-            </div>
+            {!complianceCfg.enabled ? (
+              <div className="p-3 rounded-lg bg-muted/40 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>One-Click GST Filing &amp; Compliance Exports are currently turned OFF in Company Settings.</span>
+                {onOpenComplianceSettings && (
+                  <Button type="button" size="sm" variant="outline" onClick={onOpenComplianceSettings} className="h-7 text-xs cursor-pointer">
+                    Enable in Company Settings
+                  </Button>
+                )}
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  size="sm"
+                  onClick={() => triggerExport('ONE_CLICK_FILING_PACK', 'JSON')}
+                  className="btn-save h-8 gap-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>One-Click Filing Pack (JSON)</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    triggerExport(
+                      complianceCfg.defaultExportFormat === 'CSV' ? 'GSTR1_SALES_REGISTER' : 'GSTR1_GSTN_JSON',
+                      complianceCfg.defaultExportFormat === 'CSV' ? 'CSV' : 'JSON'
+                    )
+                  }
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                >
+                  <FileCheck2 className="h-3.5 w-3.5" />
+                  <span>GSTR-1 ({complianceCfg.defaultExportFormat === 'CSV' ? 'CSV' : 'GSTN JSON'})</span>
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => triggerExport('GSTR3B_SUMMARY', 'JSON')}
+                  className="h-8 gap-1.5 text-xs cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>GSTR-3B Summary</span>
+                </Button>
+                {complianceCfg.includeHsnSummary && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => triggerExport('HSN_SUMMARY', 'CSV')}
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <FileSpreadsheet className="h-3.5 w-3.5" />
+                    <span>HSN Table 12 (CSV)</span>
+                  </Button>
+                )}
+                {complianceCfg.includeEInvoiceJson && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => triggerExport('EINVOICE_JSON', 'JSON')}
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>E-Invoice JSON</span>
+                  </Button>
+                )}
+                {complianceCfg.includeEWaybillJson && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => triggerExport('EWAYBILL_JSON', 'JSON')}
+                    className="h-8 gap-1.5 text-xs cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>E-Waybill JSON</span>
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* GSTR-1 High-Level Metric Tiles */}
@@ -1154,44 +1248,40 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               <button
                 type="button"
                 onClick={() => setGstr1SubTab('b2b')}
-                className={`pb-2.5 transition-colors border-b-2 -mb-px ${
-                  gstr1SubTab === 'b2b'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
+                className={`pb-2.5 transition-colors border-b-2 -mb-px ${gstr1SubTab === 'b2b'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Table 4: B2B Invoices ({gstr1Data?.rows?.b2bInvoices?.length || 0})
               </button>
               <button
                 type="button"
                 onClick={() => setGstr1SubTab('b2c')}
-                className={`pb-2.5 transition-colors border-b-2 -mb-px ${
-                  gstr1SubTab === 'b2c'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
+                className={`pb-2.5 transition-colors border-b-2 -mb-px ${gstr1SubTab === 'b2c'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Table 7: B2C Invoices ({gstr1Data?.rows?.b2cInvoices?.length || 0})
               </button>
               <button
                 type="button"
                 onClick={() => setGstr1SubTab('hsn')}
-                className={`pb-2.5 transition-colors border-b-2 -mb-px ${
-                  gstr1SubTab === 'hsn'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
+                className={`pb-2.5 transition-colors border-b-2 -mb-px ${gstr1SubTab === 'hsn'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Table 12: HSN/SAC Summary ({hsnRows.length})
               </button>
               <button
                 type="button"
                 onClick={() => setGstr1SubTab('rates')}
-                className={`pb-2.5 transition-colors border-b-2 -mb-px ${
-                  gstr1SubTab === 'rates'
-                    ? 'border-blue-600 text-blue-600'
-                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                }`}
+                className={`pb-2.5 transition-colors border-b-2 -mb-px ${gstr1SubTab === 'rates'
+                  ? 'border-blue-600 text-blue-600'
+                  : 'border-transparent text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 Rate-Wise Tax Buckets
               </button>
@@ -1516,11 +1606,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ token, companyId: _com
               {/* Dry-Run Result Preview */}
               {dryRunResult && (
                 <div
-                  className={`p-3.5 rounded-lg border text-xs space-y-2 ${
-                    dryRunResult.isValid
-                      ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 text-emerald-800'
-                      : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 text-amber-900'
-                  }`}
+                  className={`p-3.5 rounded-lg border text-xs space-y-2 ${dryRunResult.isValid
+                    ? 'bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 text-emerald-800'
+                    : 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 text-amber-900'
+                    }`}
                 >
                   <div className="flex items-center justify-between font-semibold">
                     <span>Validation Summary:</span>
