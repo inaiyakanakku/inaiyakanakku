@@ -58,6 +58,7 @@ import {
   AlertCircle,
   LayoutDashboard,
   Menu,
+  Store,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
@@ -282,6 +283,8 @@ export interface SettingsViewProps {
   initialCreate?: boolean;
   initialEdit?: boolean;
   initialDelete?: boolean;
+  posBillingEnabled?: boolean;
+  onTogglePosBilling?: (enabled: boolean) => Promise<void> | void;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
@@ -377,10 +380,18 @@ export function SettingsView({
   initialCreate,
   initialEdit,
   initialDelete,
+  posBillingEnabled = true,
+  onTogglePosBilling,
   onLogoUpdated,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
+  const [savingPosToggle, setSavingPosToggle] = useState(false);
+  const [localPosEnabled, setLocalPosEnabled] = useState<boolean>(posBillingEnabled);
+
+  useEffect(() => {
+    setLocalPosEnabled(posBillingEnabled);
+  }, [posBillingEnabled]);
   const resolvedActiveTab = activeTab === 'preferences' ? 'appearance' : activeTab;
   const [currentSection, setCurrentSection] = useState<string>(resolvedActiveTab);
   const [templateStudioMode, setTemplateStudioMode] = useState<'manager' | 'gallery' | 'designer'>(() => {
@@ -665,6 +676,9 @@ export function SettingsView({
       if (res.ok) {
         const json = await res.json();
         const methods = json.data?.payment_methods;
+        if (json.data?.pos_billing_enabled !== undefined) {
+          setLocalPosEnabled(json.data.pos_billing_enabled !== false);
+        }
         if (Array.isArray(methods) && methods.length > 0) {
           setPaymentMethods(methods);
           setInitialPaymentMethodsSnapshot(JSON.stringify(methods));
@@ -1466,7 +1480,7 @@ export function SettingsView({
           id: 'company_details',
           label: 'Company Details',
           icon: Building2,
-          keywords: 'business company brand gst gstin tax pan address phone email fiscal year',
+          keywords: 'business company brand gst gstin tax pan address phone email fiscal year pos point of sale terminal counter billing toggle',
         },
         {
           id: 'logo',
@@ -2690,6 +2704,84 @@ export function SettingsView({
                         </select>
                       </div>
                     </div>
+                  </div>
+                </div>
+
+                {/* 4. POS BILLING FEATURE TOGGLE */}
+                <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+                  <div className="bg-muted/50 border-b border-border px-4 py-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Store className="h-4 w-4 text-muted-foreground" />
+                      <span className="text-xs font-semibold text-foreground uppercase tracking-wide">
+                        Counter &amp; POS Billing
+                      </span>
+                    </div>
+                    <Badge tone={localPosEnabled ? 'success' : 'neutral'} size="sm" className="text-[10px]">
+                      {localPosEnabled ? 'ON' : 'OFF'}
+                    </Badge>
+                  </div>
+
+                  <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-1">
+                      <label
+                        id="company-pos-billing-label"
+                        htmlFor="company-pos-billing-switch"
+                        className="text-xs font-semibold text-foreground block cursor-pointer"
+                      >
+                        Show POS Billing Terminal on Sales &amp; Invoices
+                      </label>
+                      <p id="company-pos-billing-desc" className="text-[11px] text-muted-foreground leading-relaxed max-w-xl">
+                        Turn this ON to display the quick POS counter checkout option on the Sales &amp; Invoices page. Turn it OFF to hide POS Billing for back-office-only invoicing.
+                      </p>
+                    </div>
+
+                    <button
+                      id="company-pos-billing-switch"
+                      type="button"
+                      role="switch"
+                      aria-checked={localPosEnabled}
+                      aria-labelledby="company-pos-billing-label"
+                      aria-describedby="company-pos-billing-desc"
+                      disabled={savingPosToggle}
+                      onClick={async () => {
+                        if (savingPosToggle) return;
+                        const next = !localPosEnabled;
+                        setLocalPosEnabled(next);
+                        setSavingPosToggle(true);
+                        try {
+                          if (onTogglePosBilling) {
+                            await onTogglePosBilling(next);
+                          } else if (activeCompany?.id && token) {
+                            const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+                              method: 'PATCH',
+                              headers: {
+                                'Content-Type': 'application/json',
+                                Authorization: `Bearer ${token}`,
+                              },
+                              body: JSON.stringify({ pos_billing_enabled: next }),
+                            });
+                            if (!res.ok) throw new Error('Failed to update POS billing setting');
+                            showToast(next ? 'POS Billing enabled.' : 'POS Billing hidden.');
+                          }
+                        } catch (err: any) {
+                          setLocalPosEnabled(!next);
+                          showToast(err?.message || 'Failed to update POS billing setting', true);
+                        } finally {
+                          setSavingPosToggle(false);
+                        }
+                      }}
+                      className={cn(
+                        'relative inline-flex h-7 w-12 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-60',
+                        localPosEnabled ? 'bg-primary' : 'bg-muted-foreground/30'
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition-transform',
+                          localPosEnabled ? 'translate-x-5' : 'translate-x-0.5'
+                        )}
+                      />
+                    </button>
                   </div>
                 </div>
 

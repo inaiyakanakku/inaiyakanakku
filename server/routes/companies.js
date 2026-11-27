@@ -847,6 +847,7 @@ export function createCompaniesRouter(db, authenticate) {
       const settings = {
         default_customer_mode: 'EMPTY',
         payment_methods: DEFAULT_PAYMENT_METHODS,
+        pos_billing_enabled: true,
       };
       result.rows.forEach((r) => {
         let val = r.setting_value;
@@ -855,6 +856,9 @@ export function createCompaniesRouter(db, authenticate) {
         }
         if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
           val = val.value;
+        }
+        if (r.setting_key === 'pos_billing_enabled') {
+          val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
         }
         settings[r.setting_key] = val;
       });
@@ -879,6 +883,8 @@ export function createCompaniesRouter(db, authenticate) {
       invoiceFilenameDateFormat,
       payment_methods,
       paymentMethods,
+      pos_billing_enabled,
+      posBillingEnabled,
     } = req.body || {};
     const mode = (default_customer_mode || defaultCustomerMode || '').toUpperCase();
 
@@ -946,6 +952,20 @@ export function createCompaniesRouter(db, authenticate) {
         );
       }
 
+      const posEnabledVal = pos_billing_enabled !== undefined ? pos_billing_enabled : posBillingEnabled;
+      if (posEnabledVal !== undefined) {
+        const normalizedPos = typeof posEnabledVal === 'boolean'
+          ? posEnabledVal
+          : !['false', '0', 'no'].includes(String(posEnabledVal).trim().toLowerCase());
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'pos_billing_enabled', $2, 'BOOLEAN', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify({ value: normalizedPos })]
+        );
+      }
+
       const updatedResult = await db.query(
         `SELECT setting_key, setting_value FROM company_settings WHERE company_id = $1;`,
         [req.params.companyId]
@@ -953,6 +973,7 @@ export function createCompaniesRouter(db, authenticate) {
       const settings = {
         default_customer_mode: mode || 'EMPTY',
         payment_methods: DEFAULT_PAYMENT_METHODS,
+        pos_billing_enabled: true,
       };
       updatedResult.rows.forEach((r) => {
         let val = r.setting_value;
@@ -961,6 +982,9 @@ export function createCompaniesRouter(db, authenticate) {
         }
         if (val && typeof val === 'object' && !Array.isArray(val) && val.value !== undefined) {
           val = val.value;
+        }
+        if (r.setting_key === 'pos_billing_enabled') {
+          val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
         }
         settings[r.setting_key] = val;
       });

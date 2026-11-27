@@ -632,9 +632,16 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
     health: 'health',
   };
 
+  if (first === 'pos') {
+    return { tab: 'invoices', subTab: 'pos' as any };
+  }
+
   if (standardModules[first]) {
     const tab = standardModules[first];
     if (parts.length === 1) return { tab, subTab: 'profile' };
+    if (tab === 'invoices' && parts[1]?.toLowerCase() === 'pos') {
+      return { tab: 'invoices', subTab: 'pos' as any };
+    }
     if (parts[1] === 'create' || parts[1] === 'new') {
       return { tab, subTab: 'profile', isCreate: true };
     }
@@ -694,6 +701,7 @@ export default function App() {
   const [permissions, setPermissions] = useState<string[]>([]);
   const [roles, setRoles] = useState<string[]>([]);
   const [isOwner, setIsOwner] = useState(false);
+  const [posBillingEnabled, setPosBillingEnabled] = useState<boolean>(true);
 
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
@@ -1567,9 +1575,22 @@ export default function App() {
     const comp = targetCompany || activeCompany;
     if (!authToken || !comp) return;
     try {
-      const res = await fetch(`/api/v1/companies/${comp.id}/profile`, {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
+      const [res, settingsRes] = await Promise.all([
+        fetch(`/api/v1/companies/${comp.id}/profile`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        }),
+        fetch(`/api/v1/companies/${comp.id}/settings`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        }).catch(() => null),
+      ]);
+      if (settingsRes && settingsRes.ok) {
+        const sJson = await settingsRes.json().catch(() => null);
+        if (sJson?.data && sJson.data.pos_billing_enabled !== undefined) {
+          setPosBillingEnabled(sJson.data.pos_billing_enabled !== false);
+        } else {
+          setPosBillingEnabled(true);
+        }
+      }
       if (res.ok) {
         const json = await res.json();
         setCompanyProfile(json.data);
@@ -1781,6 +1802,30 @@ export default function App() {
       }
     } catch (e) {
       console.error('Health probe failed:', e);
+    }
+  };
+
+  const handleTogglePosBilling = async (enabled: boolean) => {
+    if (!token || !activeCompany) return;
+    const prev = posBillingEnabled;
+    setPosBillingEnabled(enabled);
+    try {
+      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ pos_billing_enabled: enabled }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error?.message || 'Failed to update POS setting');
+      const persisted = json.data?.pos_billing_enabled !== false;
+      setPosBillingEnabled(persisted);
+      showToast(persisted ? 'POS Billing enabled on Sales & Invoices.' : 'POS Billing hidden from Sales & Invoices.');
+    } catch (err: any) {
+      setPosBillingEnabled(prev);
+      showToast(err.message || 'Failed to update POS billing setting', true);
     }
   };
 
@@ -2894,6 +2939,8 @@ export default function App() {
                 initialCreate={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isCreate}
                 initialEdit={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isEdit}
                 initialDelete={parseRouteFromLocation().tab === 'settings' && !!parseRouteFromLocation().isDelete}
+                posBillingEnabled={posBillingEnabled}
+                onTogglePosBilling={handleTogglePosBilling}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
@@ -3393,10 +3440,13 @@ export default function App() {
                 roles={roles}
                 permissions={permissions}
                 initialCreate={initialCreateTab === 'invoices' || (parseRouteFromLocation().isCreate && parseRouteFromLocation().tab === 'invoices')}
+                initialPos={parseRouteFromLocation().tab === 'invoices' && (parseRouteFromLocation().subTab as string) === 'pos'}
+                posBillingEnabled={posBillingEnabled}
                 createTrigger={createActionTrigger}
                 initialInvoiceId={parseRouteFromLocation().tab === 'invoices' ? parseRouteFromLocation().detailId : undefined}
                 isGstRegistered={gstProfile?.registration_type !== 'UNREGISTERED'}
                 onOpenTemplateBuilder={() => navigateToTab('settings', 'templates')}
+                onOpenCompanySettings={() => navigateToTab('settings', 'profile')}
               />
             )}
 

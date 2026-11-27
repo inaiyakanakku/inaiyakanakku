@@ -6997,3 +6997,17 @@ Standardized the **Totals** section across [`documentEngine.js`](file:///Users/s
 - Updated `documentEngine.js` to derive line-item discounts when `discount_total` is `0` and keep the `Discount` row rendered (`- ₹...` or `₹0.00`) in `.right-pane` while keeping `Already Paid` hidden when empty/`0`.
 - Fixed `"0.00"` truthy fallbacks in [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), and `InvoicePreviewModal.tsx`.
 - Aligned Total cards in `InvoiceDetailView.tsx` and `CreateInvoiceView.tsx` to display `Grand Total`, `Discount`, `Taxable Total` (when GST-registered), tax split, and `Net Amount`.
+
+---
+
+## 72. POS Billing Terminal & Company Settings On/Off Toggle
+
+### Overview
+Implemented a compact, keyboard-accessible **POS Billing Terminal** ([`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx)) paired with a per-company On/Off visibility toggle in **Company Settings**.
+
+### Architecture
+1. **Company Settings Toggle ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+   - Stored `pos_billing_enabled` (boolean, default `true`) in `company_settings` via `GET /api/v1/companies/:companyId/settings` and `PUT`/`PATCH /api/v1/companies/:companyId/settings`.
+   - Added an accessible `role="switch"` toggle under **Settings → Company Details → Counter & POS Billing** that persists immediately and shows or hides the **POS Billing** button on [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx).
+2. **POS Billing Terminal ([`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx))**:
+   - Accessible at `#/invoices/pos` and `#/pos` with keyboard shortcuts (`/` search, `Enter` barcode/SKU quick-add, `F8` complete sale, `Esc` dismiss/clear), category chips, compact product cards, Hold/Resume bill parking, Walk-in/customer selector, Option 1 Totals breakdown (including Discount & Cash change calculator / dynamic UPI QR), and post-sale 80mm / 58mm thermal receipt printing or full PDF preview.

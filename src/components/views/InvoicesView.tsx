@@ -38,6 +38,7 @@ import {
   Trash2,
   Edit,
   Sparkles,
+  Store,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -57,6 +58,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { DatePicker } from '@/components/ui/date-picker';
 import { CreateInvoiceView } from './CreateInvoiceView';
 import { InvoiceDetailView } from './InvoiceDetailView';
+import { POSBillingView } from './POSBillingView';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
@@ -101,10 +103,13 @@ interface InvoicesViewProps {
   roles?: string[];
   permissions?: string[];
   initialCreate?: boolean;
+  initialPos?: boolean;
+  posBillingEnabled?: boolean;
   createTrigger?: number;
   initialInvoiceId?: string;
   isGstRegistered?: boolean;
   onOpenTemplateBuilder?: () => void;
+  onOpenCompanySettings?: () => void;
 }
 
 export interface InvoiceColumnConfig {
@@ -147,10 +152,13 @@ export function InvoicesView({
   roles = [],
   permissions = [],
   initialCreate = false,
+  initialPos = false,
+  posBillingEnabled = true,
   createTrigger,
   initialInvoiceId,
   isGstRegistered,
   onOpenTemplateBuilder,
+  onOpenCompanySettings,
 }: InvoicesViewProps) {
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -158,27 +166,60 @@ export function InvoicesView({
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ISSUED' | 'PAID' | 'PARTIALLY_PAID' | 'OVERDUE' | 'CANCELLED'>('ALL');
   
-  // Full-page Create Mode & Detail (registered in browser history)
+  // Full-page Create Mode, POS Mode & Detail (registered in browser history)
   const isHashCreate = typeof window !== 'undefined' && (
     window.location.hash === '#/invoices/new' ||
     window.location.hash === '#/invoices/create' ||
     window.location.hash.startsWith('#/invoices/new?')
   );
+  const isHashPos = typeof window !== 'undefined' && (
+    window.location.hash === '#/invoices/pos' ||
+    window.location.hash === '#/pos'
+  );
   const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate);
+  const [isPosMode, setIsPosMode] = useState(initialPos || isHashPos);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
 
-  // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
+  // Sync when initialCreate, initialPos, or createTrigger changes
   useEffect(() => {
-    if (initialCreate || createTrigger) {
+    if (initialPos) {
+      setIsPosMode(true);
+      setIsCreating(false);
+      setSelectedInvoice(null);
+      setEditingInvoice(null);
+    } else if (initialCreate || createTrigger) {
       setIsCreating(true);
+      setIsPosMode(false);
       setSelectedInvoice(null);
       setEditingInvoice(null);
     }
-  }, [initialCreate, createTrigger]);
+  }, [initialCreate, initialPos, createTrigger]);
+
+  const openPosBilling = () => {
+    setIsPosMode(true);
+    setIsCreating(false);
+    setSelectedInvoice(null);
+    setEditingInvoice(null);
+    if (typeof window !== 'undefined' && window.location.hash !== '#/invoices/pos') {
+      window.history.pushState({ tab: 'invoices', isPos: true }, '', '#/invoices/pos');
+    }
+  };
+
+  const closePosBilling = () => {
+    setIsPosMode(false);
+    if (typeof window !== 'undefined') {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
+      }
+    }
+  };
 
   const openCreateInvoice = () => {
     setIsCreating(true);
+    setIsPosMode(false);
     setSelectedInvoice(null);
     setEditingInvoice(null);
     if (typeof window !== 'undefined' && !window.location.hash.includes('/invoices/create') && !window.location.hash.includes('/invoices/new')) {
@@ -262,14 +303,30 @@ export function InvoicesView({
       if (parts.length === 0) return;
 
       const first = parts[0].toLowerCase();
+      if (first === 'pos') {
+        setIsPosMode(true);
+        setIsCreating(false);
+        setSelectedInvoice(null);
+        setEditingInvoice(null);
+        setPreviewInvoice(null);
+        return;
+      }
       if (first !== 'invoices' && first !== 'invoice') return;
 
-      if (parts[1] === 'create' || parts[1] === 'new') {
+      if (parts[1] === 'pos') {
+        setIsPosMode(true);
+        setIsCreating(false);
+        setSelectedInvoice(null);
+        setEditingInvoice(null);
+        setPreviewInvoice(null);
+      } else if (parts[1] === 'create' || parts[1] === 'new') {
+        setIsPosMode(false);
         setIsCreating(true);
         setSelectedInvoice(null);
         setEditingInvoice(null);
         setPreviewInvoice(null);
       } else if (parts[1]) {
+        setIsPosMode(false);
         const id = parts[1];
         const isPreview = parts[2] === 'preview' || window.location.hash.includes('/preview');
         const isEdit = parts[2] === 'edit' || window.location.hash.endsWith('/edit');
@@ -322,6 +379,7 @@ export function InvoicesView({
           return currentInvoices;
         });
       } else {
+        setIsPosMode(false);
         setIsCreating(false);
         setSelectedInvoice(null);
         setEditingInvoice(null);
@@ -1281,6 +1339,57 @@ export function InvoicesView({
     }
   }, [selectedInvoiceIds, filteredAndSortedInvoices]);
 
+  // Full-page POS Terminal Mode (controlled by Company Settings POS toggle)
+  if (isPosMode) {
+    if (!posBillingEnabled) {
+      return (
+        <div className="max-w-lg mx-auto my-12 bg-card border border-border rounded-2xl p-6 text-center space-y-4 shadow-sm">
+          <div className="w-12 h-12 rounded-full bg-muted text-muted-foreground flex items-center justify-center mx-auto">
+            <Lock className="h-5 w-5" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-bold text-foreground">POS Billing is Turned Off</h2>
+            <p className="text-xs text-muted-foreground">
+              Enable POS Billing Terminal in Company Settings to use counter checkout.
+            </p>
+          </div>
+          <div className="flex items-center justify-center gap-2 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={closePosBilling} className="text-xs cursor-pointer">
+              Back to Invoices
+            </Button>
+            {onOpenCompanySettings && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  setIsPosMode(false);
+                  onOpenCompanySettings();
+                }}
+                className="text-xs cursor-pointer"
+              >
+                Open Company Settings
+              </Button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <POSBillingView
+        token={token}
+        companyId={companyId}
+        companyName={companyName}
+        baseCurrency={baseCurrency}
+        isGstRegistered={isGstRegistered}
+        onBack={closePosBilling}
+        onSaleCompleted={() => {
+          loadInvoices();
+        }}
+      />
+    );
+  }
+
   // If in Create Mode, render the FULL PAGE CreateInvoiceView directly (no modal!)
   if (isCreating) {
     return (
@@ -1810,15 +1919,17 @@ export function InvoicesView({
             <span>Document Settings</span>
           </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            className="gap-1.5 text-xs font-semibold bg-purple-700 hover:bg-purple-800 text-white border-transparent shadow-xs"
-            onClick={() => notifySuccess('POS Billing Terminal is ready for counter operations.')}
-          >
-            <span>POS Billing</span>
-            <Lock className="h-3 w-3" />
-          </Button>
+          {posBillingEnabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="gap-1.5 text-xs font-semibold bg-purple-700 hover:bg-purple-800 text-white border-transparent shadow-xs cursor-pointer"
+              onClick={openPosBilling}
+            >
+              <Store className="h-3.5 w-3.5" />
+              <span>POS Billing</span>
+            </Button>
+          )}
 
           <Button
             size="sm"
