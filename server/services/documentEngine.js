@@ -819,7 +819,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   if (typeof rawLines === 'string') {
     try { rawLines = JSON.parse(rawLines); } catch (_) { rawLines = []; }
   }
-  const lines = Array.isArray(rawLines) && rawLines.length > 0 ? rawLines : sampleLines;
+  const hasCallerLines = Array.isArray(rawLines) && rawLines.length > 0;
+  const lines = hasCallerLines ? rawLines : sampleLines;
   ctx.lines = lines;
   ctx.items = lines;
 
@@ -1304,10 +1305,29 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   let numCgst = toNum(cgstTotal);
   let numSgst = toNum(sgstTotal);
   let numIgst = toNum(igstTotal);
-  const numDiscount = toNum(discountTotal);
   const numRoundOff = toNum(roundOff);
   let numGrand = toNum(grandTotal);
-  const ctxLines = Array.isArray(ctx.lines) ? ctx.lines : (Array.isArray(ctx.items) ? ctx.items : []);
+  const ctxLines = hasCallerLines ? (Array.isArray(ctx.lines) ? ctx.lines : []) : [];
+  const explicitDiscount = toNum(discountTotal);
+  const derivedLineDiscount = ctxLines.reduce((sum, it) => {
+    const explicitAmt = toNum(it?.discount_amount ?? it?.discountAmount);
+    if (explicitAmt > 0) return sum + explicitAmt;
+    const qty = toNum(it?.quantity ?? it?.qty ?? 1);
+    const up = toNum(it?.unit_price ?? it?.unitPrice ?? it?.rate ?? it?.selling_price ?? it?.sellingPrice);
+    const discPct = toNum(
+      it?.discount_percent ??
+      it?.discountPercent ??
+      (typeof it?.discount === 'string' && it.discount.includes('%') ? it.discount : 0)
+    );
+    if (discPct > 0 && qty * up > 0) {
+      return sum + Math.round(qty * up * (discPct / 100) * 100) / 100;
+    }
+    return sum;
+  }, 0);
+  const extraDiscNum = toNum(flatDict['invoices.extra_discount'] || flatDict['document.extra_discount']);
+  const numDiscount = explicitDiscount > 0
+    ? explicitDiscount
+    : Math.round((derivedLineDiscount + extraDiscNum) * 100) / 100;
   const numPaid = Math.max(0, toNum(
     flatDict['invoices.amount_paid'] ||
     flatDict['document.amount_paid'] ||
@@ -1711,18 +1731,15 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   );
 
   // 3c. Clean, modern totals presentation
-  // A. Hide zero discount & zero/empty Already Paid rows
-  if (numDiscount <= 0) {
-    compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?(?:Discount|Total Discount):?(?:(?!<\/?div\b)[\s\S])*?(?:-\s*₹?\s*0(?:\.00)?|₹0(?:\.00)?|0\.00)(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
-  }
+  // A. Hide zero/empty Already Paid rows (Discount remains visible as part of the Total section)
   if (numPaid <= 0) {
     compiled = compiled.replace(/<div\b(?:(?!<\/?div\b)[\s\S])*?Already\s+Paid:?(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi, '');
     compiled = compiled.replace(/<tr\b(?:(?!<\/?tr\b)[\s\S])*?Already\s+Paid:?(?:(?!<\/?tr\b)[\s\S])*?<\/tr>/gi, '');
   }
 
   // B. Normalize standard invoice Totals pane (.right-pane) into Option 1 breakdown:
-  //    - GST enabled: Grand Total -> Discount (if > 0) -> Taxable Total -> CGST/SGST (or IGST) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
-  //    - GST disabled: Subtotal -> Discount (if > 0) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
+  //    - GST enabled: Grand Total -> Discount -> Taxable Total -> CGST/SGST (or IGST) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
+  //    - GST disabled: Subtotal -> Discount -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
   const replaceRightPaneTotals = (html, innerHtml) => {
     const openMatch = html.match(/<div\b[^>]*class=["'][^"']*\bright-pane\b[^"']*["'][^>]*>/i);
     if (!openMatch || openMatch.index === undefined) return { replaced: false, html };
@@ -1748,11 +1765,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
 
   const rightPaneInnerHtml = (() => {
     const rows = [];
+    const discountValueStr = numDiscount > 0 ? `- ₹${formattedDiscount}` : '₹0.00';
     if (orgGstEnabled) {
       rows.push(`<div class="calc-row"><span class="calc-label bold">Grand Total</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
-      if (numDiscount > 0) {
-        rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">- ₹${formattedDiscount}</span></div>`);
-      }
+      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${discountValueStr}</span></div>`);
       rows.push(`<div class="calc-row"><span class="calc-label bold">Taxable Total</span><span class="calc-value">₹${subtotal}</span></div>`);
       if (numIgst > 0) {
         rows.push(`<div class="calc-row"><span class="calc-label bold">IGST</span><span class="calc-value">₹${igstTotal}</span></div>`);
@@ -1762,9 +1778,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       }
     } else {
       rows.push(`<div class="calc-row"><span class="calc-label bold">Subtotal</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
-      if (numDiscount > 0) {
-        rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">- ₹${formattedDiscount}</span></div>`);
-      }
+      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${discountValueStr}</span></div>`);
     }
     if (numRoundOff !== 0) {
       const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;

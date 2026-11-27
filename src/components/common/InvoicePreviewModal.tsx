@@ -455,7 +455,11 @@ export function InvoicePreviewModal({
 
   const totalQty = normalizedItems.reduce((sum, it) => sum + Number(it.qty || 1), 0);
   const itemsDiscountSum = normalizedItems.reduce((sum, it) => sum + Number(it.lineDiscountAmount || 0), 0);
-  const totalDiscount = Number(invoice.discount_total || invoice.extra_discount || itemsDiscountSum || 0);
+  const rawDbDiscount = Number(invoice.discount_total || 0);
+  const rawExtraDiscount = Number(invoice.extra_discount || 0);
+  const totalDiscount = rawDbDiscount > 0
+    ? rawDbDiscount
+    : Number((itemsDiscountSum + rawExtraDiscount).toFixed(2));
   const calculatedGross = normalizedItems.reduce((sum, it) => sum + (it.rate * it.qty), 0);
   const itemsTaxSum = normalizedItems.reduce((sum, it) => sum + Number(it.taxAmount || 0), 0);
   const itemsExclusiveTaxSum = normalizedItems.reduce(
@@ -2279,14 +2283,14 @@ export function InvoicePreviewModal({
                                   </span>
                                 </div>
 
-                                {totalDiscount > 0 && (
-                                  <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                    <span className="text-slate-600">Discount</span>
-                                    <span className="font-mono text-slate-800">
-                                      - ₹{totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </span>
-                                  </div>
-                                )}
+                                <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                  <span className="text-slate-600">Discount</span>
+                                  <span className="font-mono text-slate-800">
+                                    {totalDiscount > 0
+                                      ? `- ₹${totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                      : '₹0.00'}
+                                  </span>
+                                </div>
 
                                 {isGstRegistered && (
                                   <>

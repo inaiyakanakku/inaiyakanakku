@@ -790,6 +790,20 @@ export function CreateInvoiceView({
     const taxAmount = Math.round((lineNet * (rate / 100)) * 100) / 100;
     return { taxableValue: lineNet, taxAmount };
   });
+  const itemsGrossTotal = Math.round(
+    items.reduce(
+      (sum, item) => sum + (Math.max(0, Number(item.quantity || 0)) * Math.max(0, Number(item.unitPrice || 0))),
+      0
+    ) * 100
+  ) / 100;
+  const itemsDiscountTotal = Math.round(
+    items.reduce((sum, item) => {
+      const gross = Math.max(0, Number(item.quantity || 0)) * Math.max(0, Number(item.unitPrice || 0));
+      const discPct = Math.max(0, Number(item.discountPercent || 0));
+      return sum + (discPct > 0 ? Math.round(gross * (discPct / 100) * 100) / 100 : 0);
+    }, 0) * 100
+  ) / 100;
+  const totalDiscountSummary = Math.round((itemsDiscountTotal + Number(extraDiscount || 0)) * 100) / 100;
   const taxableAmount = Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxableValue, 0) * 100) / 100;
   const taxTotal = isRegisteredGst
     ? Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxAmount, 0) * 100) / 100
@@ -2318,12 +2332,29 @@ export function CreateInvoiceView({
             {/* Totals Summary Card */}
             <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span>{isRegisteredGst ? 'Taxable Amount' : 'Subtotal'}</span>
+                <span>{isRegisteredGst ? 'Grand Total' : 'Subtotal'}</span>
                 <span className="font-mono font-semibold text-foreground">
                   {currencySymbol}
-                  {taxableAmount.toFixed(2)}
+                  {itemsGrossTotal.toFixed(2)}
                 </span>
               </div>
+
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span>Discount</span>
+                <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                  {totalDiscountSummary > 0 ? `- ${currencySymbol}${totalDiscountSummary.toFixed(2)}` : `${currencySymbol}0.00`}
+                </span>
+              </div>
+
+              {isRegisteredGst && (
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span>Taxable Total</span>
+                  <span className="font-mono font-semibold text-foreground">
+                    {currencySymbol}
+                    {taxableAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Extra Discount</span>

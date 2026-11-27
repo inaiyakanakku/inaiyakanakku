@@ -460,7 +460,23 @@ export function createDocumentsRouter(db, authenticate) {
         (acc, it) => acc + ((Number(it.unit_price ?? it.unitPrice ?? 0)) * (Number(it.quantity ?? it.qty ?? 1))),
         0
       );
-      const discountNum = Number(requestDoc.discount_total ?? requestDoc.total_discount ?? dbInvoice?.discount_total ?? dbInvoice?.extra_discount ?? 0);
+      const calcLineDiscountSum = effectiveLines.reduce((acc, it) => {
+        const explicitAmt = Number(it.discountAmount ?? it.discount_amount ?? 0);
+        if (explicitAmt > 0) return acc + explicitAmt;
+        const q = Number(it.quantity ?? it.qty ?? 1) || 0;
+        const p = Number(it.unit_price ?? it.unitPrice ?? it.rate ?? it.selling_price ?? it.sellingPrice ?? 0) || 0;
+        const pct = Number(it.discountPercent ?? it.discount_percent ?? (typeof it.discount === 'string' && it.discount.includes('%') ? parseFloat(it.discount) : 0)) || 0;
+        return acc + (pct > 0 ? Math.round(q * p * (pct / 100) * 100) / 100 : 0);
+      }, 0);
+      const reqDisc = Number(requestDoc.discount_total ?? requestDoc.total_discount ?? 0);
+      const dbDisc = Number(dbInvoice?.discount_total ?? 0);
+      const dbExtraDisc = Number(dbInvoice?.extra_discount ?? 0);
+      const discountNum = reqDisc > 0
+        ? reqDisc
+        : dbDisc > 0
+          ? dbDisc
+          : Math.round((calcLineDiscountSum + dbExtraDisc) * 100) / 100;
+      const discountTotalStr = discountNum.toFixed(2);
       const grossTotal = (requestDoc.gross_total !== undefined && Number(requestDoc.gross_total) > 0)
         ? Number(requestDoc.gross_total).toFixed(2)
         : (calcLineGrossSum > 0 ? calcLineGrossSum : (Number(subtotal) + discountNum)).toFixed(2);
@@ -553,7 +569,7 @@ export function createDocumentsRouter(db, authenticate) {
           sgst_total: sgstTotal,
           igst_total: igstTotal,
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
-          discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          discount_total: discountTotalStr,
           amount_paid: amountPaid,
           already_paid: amountPaid,
           balance_due: netAmount,
@@ -604,8 +620,8 @@ export function createDocumentsRouter(db, authenticate) {
           sgst_total: sgstTotal,
           igst_total: igstTotal,
           round_off: Number(dbInvoice?.round_off || 0).toFixed(2),
-          total_discount: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
-          discount_total: Number(dbInvoice?.discount_total || dbInvoice?.extra_discount || 0).toFixed(2),
+          total_discount: discountTotalStr,
+          discount_total: discountTotalStr,
           amount_paid: amountPaid,
           already_paid: amountPaid,
           balance_due: netAmount,

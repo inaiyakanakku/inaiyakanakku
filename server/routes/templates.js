@@ -864,7 +864,19 @@ export function createTemplatesRouter(db, authenticate) {
               (acc, it) => acc + ((Number(it.unit_price) || 0) * (Number(it.quantity) || 0)),
               0
             );
-            const discountTotalNum = Number(inv.discount_total || inv.extra_discount || 0);
+            const rawDiscountTotal = Number(inv.discount_total || 0);
+            const rawExtraDiscount = Number(inv.extra_discount || 0);
+            const lineDiscountSum = itemsSource.reduce((acc, it) => {
+              const explicitAmt = Number(it.discountAmount ?? it.discount_amount ?? 0);
+              if (explicitAmt > 0) return acc + explicitAmt;
+              const q = Number(it.quantity ?? it.qty ?? 1) || 0;
+              const p = Number(it.unit_price ?? it.unitPrice ?? it.price ?? it.rate ?? it.selling_price ?? it.sellingPrice ?? 0) || 0;
+              const pct = Number(it.discountPercent ?? it.discount_percent ?? 0) || 0;
+              return acc + (pct > 0 ? Math.round(q * p * (pct / 100) * 100) / 100 : 0);
+            }, 0);
+            const discountTotalNum = rawDiscountTotal > 0
+              ? rawDiscountTotal
+              : Math.round((lineDiscountSum + rawExtraDiscount) * 100) / 100;
             const grossTotalNum = lineGrossSum > 0
               ? lineGrossSum
               : (Number(inv.subtotal || 0) + discountTotalNum);
@@ -1045,15 +1057,15 @@ export function createTemplatesRouter(db, authenticate) {
           issue_date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           place_of_supply: '33 - Tamil Nadu',
-          gross_total: '530.00',
+          gross_total: '550.00',
           subtotal: '530.00',
           tax_total: orgGstEnabled ? '10.00' : '0.00',
           cgst_total: orgGstEnabled ? '5.00' : '0.00',
           sgst_total: orgGstEnabled ? '5.00' : '0.00',
           igst_total: '0.00',
           round_off: '0.00',
-          total_discount: '0.00',
-          discount_total: '0.00',
+          total_discount: '20.00',
+          discount_total: '20.00',
           amount_paid: '0.00',
           already_paid: '0.00',
           balance_due: orgGstEnabled ? '540.00' : '530.00',
@@ -1076,13 +1088,14 @@ export function createTemplatesRouter(db, authenticate) {
           due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           payment_due_date: new Date(Date.now() + 15 * 86400000).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
           place_of_supply: '33 - Tamil Nadu',
+          gross_total: '550.00',
           subtotal: '530.00',
           tax_total: orgGstEnabled ? '10.00' : '0.00',
           cgst_total: orgGstEnabled ? '5.00' : '0.00',
           sgst_total: orgGstEnabled ? '5.00' : '0.00',
           igst_total: '0.00',
           round_off: '0.00',
-          discount_total: '0.00',
+          discount_total: '20.00',
           grand_total: orgGstEnabled ? '540.00' : '530.00',
           total: orgGstEnabled ? '540.00' : '530.00',
           amount_in_words: orgGstEnabled ? 'Five Hundred And Forty Rupees Only' : 'Five Hundred And Thirty Rupees Only',

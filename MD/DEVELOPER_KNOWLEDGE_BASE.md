@@ -6984,3 +6984,16 @@ Standardized the **Totals** section across [`documentEngine.js`](file:///Users/s
 - Added **`Totals Section`** (`TOTALS_ONLY`) as a separate pre-designed section option in **Insert Pre-Designed Document Section** inside [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
 - Both **`Totals Section`** (`TOTALS_ONLY`) and **`Totals & Bank Details`** (`TOTALS_BLOCK`) share `option1TotalsRowsHtml` rendering Option 1 rows (`Grand Total`, `Discount`, `Taxable Total`, `CGST`, `SGST`, `Already Paid`, `Net Amount`, and `Amount in words`).
 - Updated [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) so `Taxable Total` is also stripped when compiling standalone custom `[data-block="totals"]` blocks for `UNREGISTERED` (non-GST) organizations.
+
+---
+
+## 71. Always Include Discount in Total Sections Across Views & PDF Engine
+
+### Root Cause
+1. In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), zero discounts were suppressed while `"0.00"` PostgreSQL strings bypassed fallback summation in `||` expressions (`templates.js`, `documents.js`, `InvoicePreviewModal.tsx`).
+2. [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) omitted line-item discounts from their Total Summary cards when `extra_discount` was `0`.
+
+### Resolution
+- Updated `documentEngine.js` to derive line-item discounts when `discount_total` is `0` and keep the `Discount` row rendered (`- ₹...` or `₹0.00`) in `.right-pane` while keeping `Already Paid` hidden when empty/`0`.
+- Fixed `"0.00"` truthy fallbacks in [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), and `InvoicePreviewModal.tsx`.
+- Aligned Total cards in `InvoiceDetailView.tsx` and `CreateInvoiceView.tsx` to display `Grand Total`, `Discount`, `Taxable Total` (when GST-registered), tax split, and `Net Amount`.

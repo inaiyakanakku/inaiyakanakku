@@ -497,5 +497,44 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(standaloneNoGst).not.toContain('Already Paid');
     expect(standaloneNoGst).toContain('Net Amount');
     expect(standaloneNoGst).toContain('₹335.40');
+
+    // 5. Discount row stays part of the Total section even when discount is 0.00, and derives from line items if discount_total is 0.00
+    const zeroDiscountCompiled = compileTemplateHtml(rightPaneHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total: '200.00',
+        discount_total: '0.00',
+        subtotal: '200.00',
+        tax_total: '36.00',
+        cgst_total: '18.00',
+        sgst_total: '18.00',
+        grand_total: '236.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+    });
+    expect(zeroDiscountCompiled).toContain('Discount');
+    expect(zeroDiscountCompiled).toContain('₹0.00');
+
+    const lineDiscountDerived = compileTemplateHtml(rightPaneHtml, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        discount_total: '0.00',
+        subtotal: '319.43',
+        tax_total: '15.97',
+        cgst_total: '8.00',
+        sgst_total: '7.97',
+        round_off: '-0.40',
+        grand_total: '335.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Adhirasam', quantity: 1, unit_price: '165.00', discountPercent: 22 },
+        { product_name: 'Bhadhusha', quantity: 1, unit_price: '165.00', discountPercent: 22 },
+        { product_name: 'Murukku', quantity: 1, unit_price: '100.00', discountPercent: 22 },
+      ],
+    });
+    expect(lineDiscountDerived).toContain('Discount');
+    expect(lineDiscountDerived).toContain('- ₹94.60');
+    expect(lineDiscountDerived).toContain('₹430.00');
   });
 });

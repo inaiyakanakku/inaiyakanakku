@@ -763,18 +763,48 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
       ? (rawSgst > 0 ? rawSgst : Math.round((taxTotalNum - cgstNum) * 100) / 100)
       : 0;
     const extraDiscountNum = Number(invAny.extra_discount ?? snapFin.extraDiscount ?? 0);
+    const itemsGrossNum = Math.round(
+      itemsList.reduce((sum: number, it: any) => {
+        const q = Number(it.quantity ?? it.qty ?? 1) || 0;
+        const p = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? it.sellingPrice ?? it.selling_price ?? 0) || 0;
+        return sum + (q * p);
+      }, 0) * 100
+    ) / 100;
+    const itemsDiscountNum = Math.round(
+      itemsList.reduce((sum: number, it: any) => {
+        const explicitAmt = Number(it.discountAmount ?? it.discount_amount ?? 0);
+        if (explicitAmt > 0) return sum + explicitAmt;
+        const q = Number(it.quantity ?? it.qty ?? 1) || 0;
+        const p = Number(it.unitPrice ?? it.unit_price ?? it.rate ?? it.sellingPrice ?? it.selling_price ?? 0) || 0;
+        const discPct = Number(it.discountPercent ?? it.discount_percent ?? it.discount ?? 0) || 0;
+        return sum + (discPct > 0 ? Math.round(q * p * (discPct / 100) * 100) / 100 : 0);
+      }, 0) * 100
+    ) / 100;
+    const rawDbDiscount = Number(invAny.discount_total ?? snapFin.totalDiscount ?? 0);
+    const totalDiscountNum = rawDbDiscount > 0
+      ? rawDbDiscount
+      : Math.round((itemsDiscountNum + extraDiscountNum) * 100) / 100;
+    const grossTotalNum = itemsGrossNum > 0
+      ? itemsGrossNum
+      : Math.round((subtotalNum + totalDiscountNum) * 100) / 100;
     const roundOffNum = Number(invAny.round_off ?? snapFin.roundOff ?? 0);
     const grandTotalNum = Number(invoice.grand_total ?? snapFin.grandTotal ?? 0);
+    const amountPaidNum = Math.max(0, Number(invoice.amount_paid ?? snapFin.amountPaid ?? 0));
+    const netAmountNum = Math.max(0, Math.round((grandTotalNum - amountPaidNum) * 100) / 100);
     const totalLedgerQty = itemsList.reduce((sum: number, it: any) => sum + (Number(it.quantity ?? it.qty ?? 1) || 0), 0);
     return {
+      grossTotalNum,
       subtotalNum,
       taxTotalNum,
       igstNum,
       cgstNum,
       sgstNum,
       extraDiscountNum,
+      totalDiscountNum,
       roundOffNum,
       grandTotalNum,
+      amountPaidNum,
+      netAmountNum,
       totalLedgerQty,
     };
   })();
@@ -1177,41 +1207,49 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </div>
                 <div className="leading-relaxed">
                   <span className="font-semibold text-foreground">Total amount (in words):</span>{' '}
-                  <span>{numberToWords(ledgerTotals.grandTotalNum)}</span>
+                  <span>{numberToWords(ledgerTotals.netAmountNum)}</span>
                 </div>
               </div>
 
               <div className="md:col-span-5 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
-                  <span>{isGstRegistered ? 'Subtotal (Taxable)' : 'Subtotal'}</span>
-                  <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.subtotalNum.toFixed(2)}</span>
+                  <span>{isGstRegistered ? 'Grand Total' : 'Subtotal'}</span>
+                  <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.grossTotalNum.toFixed(2)}</span>
                 </div>
 
-                {ledgerTotals.extraDiscountNum > 0 && (
-                  <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
-                    <span>Extra Discount</span>
-                    <span className="font-mono text-foreground">-₹{ledgerTotals.extraDiscountNum.toFixed(2)}</span>
-                  </div>
-                )}
+                <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                  <span>Discount</span>
+                  <span className="font-mono text-foreground">
+                    {ledgerTotals.totalDiscountNum > 0
+                      ? `-₹${ledgerTotals.totalDiscountNum.toFixed(2)}`
+                      : '₹0.00'}
+                  </span>
+                </div>
 
                 {isGstRegistered && (
-                  ledgerTotals.igstNum > 0 ? (
+                  <>
                     <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
-                      <span>IGST</span>
-                      <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
+                      <span>Taxable Total</span>
+                      <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.subtotalNum.toFixed(2)}</span>
                     </div>
-                  ) : (
-                    <>
+                    {ledgerTotals.igstNum > 0 ? (
                       <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
-                        <span>CGST</span>
-                        <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
+                        <span>IGST</span>
+                        <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
                       </div>
-                      <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
-                        <span>SGST</span>
-                        <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
-                      </div>
-                    </>
-                  )
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                          <span>CGST</span>
+                          <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
+                        </div>
+                        <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                          <span>SGST</span>
+                          <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
+                        </div>
+                      </>
+                    )}
+                  </>
                 )}
 
                 {ledgerTotals.roundOffNum !== 0 && (
@@ -1225,9 +1263,16 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   </div>
                 )}
 
+                {ledgerTotals.amountPaidNum > 0 && (
+                  <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                    <span>Already Paid</span>
+                    <span className="font-mono text-foreground">-₹{ledgerTotals.amountPaidNum.toFixed(2)}</span>
+                  </div>
+                )}
+
                 <div className="flex items-center justify-between pt-2 border-t border-foreground/20 font-bold text-sm">
-                  <span className="text-foreground">Grand Total</span>
-                  <span className="font-mono text-base text-primary">₹{ledgerTotals.grandTotalNum.toFixed(2)}</span>
+                  <span className="text-foreground">Net Amount</span>
+                  <span className="font-mono text-base text-primary">₹{ledgerTotals.netAmountNum.toFixed(2)}</span>
                 </div>
               </div>
             </div>
