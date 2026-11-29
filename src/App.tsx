@@ -103,6 +103,13 @@ import { RoleChip, type Role } from '@/components/ui/role-chip';
 import { Badge } from '@/components/ui/badge';
 import { InlineError } from '@/components/ui/inline-error';
 import { validateGSTIN, DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
+import {
+  DEFAULT_MODULE_NAV_CONFIG,
+  normalizeModuleNavigationConfig,
+  getOrderedModulesForDisplay,
+  type ModuleNavigationConfig,
+  type NavModuleGroup,
+} from '@/lib/modulesConfig';
 import { CustomersView } from '@/components/views/CustomersView';
 import { VendorsView } from '@/components/views/VendorsView';
 import { ProductsView } from '@/components/views/ProductsView';
@@ -703,6 +710,7 @@ export default function App() {
   const [isOwner, setIsOwner] = useState(false);
   const [posBillingEnabled, setPosBillingEnabled] = useState<boolean>(true);
   const [gstComplianceConfig, setGstComplianceConfig] = useState<GstComplianceConfig>(DEFAULT_GST_COMPLIANCE_CONFIG);
+  const [moduleNavigationConfig, setModuleNavigationConfig] = useState<ModuleNavigationConfig>(DEFAULT_MODULE_NAV_CONFIG);
 
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
@@ -1596,6 +1604,11 @@ export default function App() {
         } else {
           setGstComplianceConfig(DEFAULT_GST_COMPLIANCE_CONFIG);
         }
+        if (sJson?.data?.module_navigation_config) {
+          setModuleNavigationConfig(normalizeModuleNavigationConfig(sJson.data.module_navigation_config));
+        } else {
+          setModuleNavigationConfig(DEFAULT_MODULE_NAV_CONFIG);
+        }
       }
       if (res.ok) {
         const json = await res.json();
@@ -1865,6 +1878,35 @@ export default function App() {
     }
   };
 
+  const handleUpdateModuleNavigationConfig = async (nextConfig: ModuleNavigationConfig) => {
+    if (!activeCompany || !token) return;
+    const normalized = normalizeModuleNavigationConfig(nextConfig);
+    const prev = moduleNavigationConfig;
+    setModuleNavigationConfig(normalized);
+    try {
+      const res = await fetch(`/api/v1/companies/${activeCompany.id}/settings`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ module_navigation_config: normalized }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || json?.message || 'Failed to update module navigation order');
+      }
+      const persisted = json?.data?.module_navigation_config
+        ? normalizeModuleNavigationConfig(json.data.module_navigation_config)
+        : normalized;
+      setModuleNavigationConfig(persisted);
+      showToast('Module list order & visibility saved.');
+    } catch (err: any) {
+      setModuleNavigationConfig(prev);
+      showToast(err.message || 'Failed to update module navigation order', true);
+    }
+  };
+
   // Phase 2 Mutation Handlers
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2107,191 +2149,74 @@ export default function App() {
 
   const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
 
+  const sidebarModuleIcons: Record<string, React.ReactNode> = {
+    overview: <LayoutDashboard className="h-4 w-4 text-primary" />,
+    reports: <BarChart3 className="h-4 w-4 text-primary" />,
+    customers: <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
+    products: <Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+    invoices: <Receipt className="h-4 w-4 text-primary" />,
+    quotations: <FileSpreadsheet className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
+    payments: <CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />,
+    expenses: <Receipt className="h-4 w-4 text-rose-600 dark:text-rose-400" />,
+    inventory: <Boxes className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+    accounts: <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
+    orders: <ShoppingBag className="h-4 w-4 text-pink-600 dark:text-pink-400" />,
+    workflows: <Workflow className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
+    communications: <Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />,
+  };
+
+  const visibleSidebarModules = getOrderedModulesForDisplay(moduleNavigationConfig).filter((m) => !m.hidden);
+  const sidebarGroupRuns: Array<{ group: NavModuleGroup; items: typeof visibleSidebarModules }> = [];
+  for (const mod of visibleSidebarModules) {
+    const lastRun = sidebarGroupRuns[sidebarGroupRuns.length - 1];
+    if (lastRun && lastRun.group === mod.group) {
+      lastRun.items.push(mod);
+    } else {
+      sidebarGroupRuns.push({ group: mod.group, items: [mod] });
+    }
+  }
+
   const sidebarNavGroups = (
     <>
-      {/* Group 1: Workspace */}
-      <SidebarGroup label="WORKSPACE">
-        <SidebarItem
-          icon={<LayoutDashboard className="h-4 w-4 text-primary" />}
-          active={currentTab === 'overview'}
-          href={buildPermalink('overview')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('overview');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Dashboard
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<BarChart3 className="h-4 w-4 text-primary" />}
-          active={currentTab === 'reports'}
-          href={buildPermalink('reports')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('reports');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Reports
-        </SidebarItem>
-      </SidebarGroup>
-
-      {/* Group 2: System Modules (Customers, Products, Invoice, Payment, Accounts, Orders) */}
-      <SidebarGroup label="SYSTEM MODULES">
-        <SidebarItem
-          icon={<Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
-          active={currentTab === 'customers'}
-          href={buildPermalink('customers')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('customers');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Customers
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
-          active={currentTab === 'products'}
-          href={buildPermalink('products')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('products');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Products
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Receipt className="h-4 w-4 text-primary" />}
-          active={currentTab === 'invoices'}
-          href={buildPermalink('invoices')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('invoices');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Invoices
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<FileSpreadsheet className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
-          active={currentTab === 'quotations'}
-          href={buildPermalink('quotations')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('quotations');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Quotations
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" />}
-          active={currentTab === 'payments'}
-          href={buildPermalink('payments')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('payments');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Payments
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Receipt className="h-4 w-4 text-rose-600 dark:text-rose-400" />}
-          active={currentTab === 'expenses'}
-          href={buildPermalink('expenses')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('expenses');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Expenses
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Boxes className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
-          active={currentTab === 'inventory'}
-          href={buildPermalink('inventory')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('inventory');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Inventory
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />}
-          active={currentTab === 'accounts'}
-          href={buildPermalink('accounts')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('accounts');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Accounts
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<ShoppingBag className="h-4 w-4 text-pink-600 dark:text-pink-400" />}
-          active={currentTab === 'orders'}
-          href={buildPermalink('orders')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('orders');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Orders
-        </SidebarItem>
-      </SidebarGroup>
-
-      {/* Group: Automation & Messaging */}
-      <SidebarGroup label="AUTOMATION & MESSAGING">
-        <SidebarItem
-          icon={<Workflow className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
-          active={currentTab === 'workflows'}
-          href={buildPermalink('workflows')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('workflows');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Workflows
-        </SidebarItem>
-
-        <SidebarItem
-          icon={<Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
-          active={currentTab === 'communications'}
-          href={buildPermalink('communications')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('communications');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Communications
-        </SidebarItem>
-      </SidebarGroup>
+      {sidebarGroupRuns.map((run, runIdx) => (
+        <SidebarGroup key={`${run.group}-${runIdx}`} label={run.group}>
+          {run.items.map((mod) => {
+            const tabKey = mod.key as AppTab;
+            return (
+              <SidebarItem
+                key={mod.key}
+                icon={sidebarModuleIcons[mod.key] || <Boxes className="h-4 w-4 text-primary" />}
+                active={currentTab === tabKey}
+                href={buildPermalink(tabKey)}
+                onClick={(e?: React.MouseEvent) => {
+                  e?.preventDefault();
+                  navigateToTab(tabKey);
+                  setMobileSidebarOpen(false);
+                }}
+              >
+                {mod.label}
+              </SidebarItem>
+            );
+          })}
+        </SidebarGroup>
+      ))}
     </>
   );
 
   const sidebarFooterContent = (
     <div className="pt-2 border-t border-[var(--sidebar-border)]/60">
-      <ul className="list-none m-0 p-0 border-0">
+      <ul className="list-none m-0 p-0 border-0 space-y-0.5">
+        <SidebarItem
+          icon={<SlidersHorizontal className="h-4 w-4 text-primary" />}
+          active={showSidebarCustomizer}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            setShowSidebarCustomizer(true);
+            setMobileSidebarOpen(false);
+          }}
+        >
+          Order &amp; Hide Modules
+        </SidebarItem>
         <SidebarItem
           icon={<Settings className="h-4 w-4" />}
           active={currentTab === 'settings' || currentTab === 'users' || currentTab === 'rbac' || currentTab === 'audit' || currentTab === 'health' || currentTab === 'modules' || currentTab === 'module-builder' || currentTab === 'template-builder'}
@@ -2981,6 +2906,8 @@ export default function App() {
                 onTogglePosBilling={handleTogglePosBilling}
                 gstComplianceConfig={gstComplianceConfig}
                 onUpdateGstComplianceConfig={handleUpdateGstComplianceConfig}
+                moduleNavigationConfig={moduleNavigationConfig}
+                onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
@@ -3596,6 +3523,8 @@ export default function App() {
                 initialModuleId={parseRouteFromLocation().tab === 'module-builder' ? parseRouteFromLocation().detailId : undefined}
                 initialCreate={parseRouteFromLocation().tab === 'module-builder' && !!parseRouteFromLocation().isCreate}
                 initialEdit={parseRouteFromLocation().tab === 'module-builder' && !!parseRouteFromLocation().isEdit}
+                moduleNavigationConfig={moduleNavigationConfig}
+                onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
               />
             )}
 
@@ -3671,6 +3600,8 @@ export default function App() {
           setSidebarHeaderStyle(style);
           localStorage.setItem('app-sidebar-header-style', style);
         }}
+        moduleNavigationConfig={moduleNavigationConfig}
+        onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
       />
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}

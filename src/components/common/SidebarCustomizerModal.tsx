@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { ModuleOrderOrganizer } from '@/components/common/ModuleOrderOrganizer';
+import { DEFAULT_MODULE_NAV_CONFIG, type ModuleNavigationConfig } from '@/lib/modulesConfig';
 import {
   type SidebarActiveStyle,
   type SidebarHoverStyle,
@@ -40,6 +42,8 @@ interface SidebarCustomizerModalProps {
   setSidebarShowGroupLabels: (show: boolean) => void;
   sidebarHeaderStyle?: SidebarHeaderStyle;
   setSidebarHeaderStyle?: (style: SidebarHeaderStyle) => void;
+  moduleNavigationConfig?: ModuleNavigationConfig;
+  onUpdateModuleNavigationConfig?: (config: ModuleNavigationConfig) => void;
 }
 
 export function SidebarCustomizerModal({
@@ -61,6 +65,8 @@ export function SidebarCustomizerModal({
   setSidebarShowGroupLabels,
   sidebarHeaderStyle = 'line',
   setSidebarHeaderStyle,
+  moduleNavigationConfig = DEFAULT_MODULE_NAV_CONFIG,
+  onUpdateModuleNavigationConfig,
 }: SidebarCustomizerModalProps) {
   if (!open) return null;
 
@@ -416,6 +422,17 @@ export function SidebarCustomizerModal({
             </div>
           )}
         </div>
+
+        {/* 5. Modules Order & Visibility */}
+        {onUpdateModuleNavigationConfig && (
+          <div className="p-3.5 rounded-xl border border-border/70 bg-muted/20">
+            <ModuleOrderOrganizer
+              config={moduleNavigationConfig}
+              onChange={onUpdateModuleNavigationConfig}
+              compact
+            />
+          </div>
+        )}
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/50">

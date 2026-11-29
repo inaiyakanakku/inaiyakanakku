@@ -7021,3 +7021,18 @@ Added per-company configuration and structured GST compliance export endpoints f
 1. **Company Settings (`gst_compliance_config`)**: Stored in `company_settings` via [`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js) and configurable in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) with an On/Off toggle switch, Filing Frequency (`MONTHLY` / `QUARTERLY`), Default Format (`GSTN_JSON` / `CSV`), CA Email, and per-schedule checkboxes (`B2B`, `B2C`, `Credit Notes`, `HSN Table 12`, `E-Invoice JSON`, `E-Waybill JSON`).
 2. **Compliance Export Payloads ([`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js))**: Upgraded `POST /api/v1/data/export` to support date/return-period filtering and generate `GSTR1_GSTN_JSON`, `GSTR3B_SUMMARY`, `HSN_SUMMARY` (with CGST/SGST/IGST split), `EINVOICE_JSON` (NIC v1.1), `EWAYBILL_JSON` (NIC v1.0.0420), and `ONE_CLICK_FILING_PACK`.
 3. **Reports Workspace ([`ReportsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ReportsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**: Wired company `gstComplianceConfig` into **Reports → GSTR-1 & HSN Returns**, exposing the One-Click Filing Pack and configured export buttons (or a Settings enable prompt when disabled).
+
+---
+
+## 74. Customizable Module Navigation Ordering & Visibility
+
+### Summary
+Implemented per-company sidebar module reordering and removal/restoration (`module_navigation_config`) persisted in PostgreSQL and synced across Settings, Customize Navigation, and the main sidebar:
+1. **Backend Persistence ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
+   - Stored `module_navigation_config: { order: string[], hidden: string[] }` inside `company_settings` via `GET /api/v1/companies/:companyId/settings` and `PUT`/`PATCH /api/v1/companies/:companyId/settings`.
+   - Normalized `order` against `DEFAULT_MODULE_NAVIGATION_CONFIG` (13 built-in modules) and validated that at least one module remains visible (`400 VALIDATION_ERROR` if all modules are hidden).
+2. **Shared Catalog & Organizer UI ([`modulesConfig.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/modulesConfig.ts), [`ModuleOrderOrganizer.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ModuleOrderOrganizer.tsx))**:
+   - Supports HTML5 drag-and-drop reordering, accessible Move Up / Move Down buttons, one-click Remove (`hidden`) / Restore pool, and Reset to Default.
+3. **App & Settings Integration ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`SidebarCustomizerModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/SidebarCustomizerModal.tsx))**:
+   - Dynamic sidebar rendering in `App.tsx` filters out hidden modules and preserves section headers across contiguous group runs, with a direct **Order & Hide Modules** trigger in the sidebar footer.
+   - Accessible both from **Settings → Modules** ("Order & Remove Modules" view + inline Visible/Hidden buttons) and from the **Customize Left Navigation Panel** modal.

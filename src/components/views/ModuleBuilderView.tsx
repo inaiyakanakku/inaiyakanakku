@@ -75,6 +75,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { ModuleOrderOrganizer } from '@/components/common/ModuleOrderOrganizer';
+import {
+  DEFAULT_MODULE_NAV_CONFIG,
+  normalizeModuleNavigationConfig,
+  type ModuleNavigationConfig,
+} from '@/lib/modulesConfig';
 import { notifySuccess, notifyError } from '@/lib/notify';
 
 export type ModuleViewMode = 'create' | 'quick-create' | 'detail-view' | 'quick-view' | 'canvas-free-flow';
@@ -187,6 +193,8 @@ interface ModuleBuilderViewProps {
   initialModuleId?: string;
   initialCreate?: boolean;
   initialEdit?: boolean;
+  moduleNavigationConfig?: ModuleNavigationConfig;
+  onUpdateModuleNavigationConfig?: (config: ModuleNavigationConfig) => void;
 }
 
 // 23 curated field types grouped by functional domain
@@ -414,8 +422,11 @@ export function ModuleBuilderView({
   initialModuleId,
   initialCreate,
   initialEdit,
+  moduleNavigationConfig = DEFAULT_MODULE_NAV_CONFIG,
+  onUpdateModuleNavigationConfig,
 }: ModuleBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
+  const [directoryTab, setDirectoryTab] = useState<'list' | 'organize'>('list');
 
   // Modules directory & active studio state
   const [modules, setModules] = useState<CustomModule[]>([]);
@@ -2070,6 +2081,18 @@ export function ModuleBuilderView({
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
+              {onUpdateModuleNavigationConfig && (
+                <Button
+                  type="button"
+                  variant={directoryTab === 'organize' ? 'primary' : 'outline'}
+                  size="sm"
+                  onClick={() => setDirectoryTab((prev) => (prev === 'organize' ? 'list' : 'organize'))}
+                  className="text-xs h-8 gap-1.5 cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>{directoryTab === 'organize' ? 'Back to Modules' : 'Order & Remove Modules'}</span>
+                </Button>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -2095,6 +2118,15 @@ export function ModuleBuilderView({
         {/* INDEPENDENT SCROLLABLE BODY */}
         <div className="flex-1 min-w-0 overflow-y-auto bg-background">
           <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
+            {directoryTab === 'organize' && onUpdateModuleNavigationConfig ? (
+              <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+                <ModuleOrderOrganizer
+                  config={moduleNavigationConfig}
+                  onChange={onUpdateModuleNavigationConfig}
+                />
+              </div>
+            ) : (
+            <>
             {/* Filter Toolbar */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-2xs">
           <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
@@ -2249,13 +2281,56 @@ export function ModuleBuilderView({
                     {/* Status Toggle Switch */}
                     <td className="py-2 px-5 text-right" onClick={(e) => e.stopPropagation()}>
                       {mod.is_system ? (
-                        <span
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
-                          title="System modules are permanently active"
-                        >
-                          <Check className="h-3 w-3" />
-                          <span>Active</span>
-                        </span>
+                        onUpdateModuleNavigationConfig ? (() => {
+                          const norm = normalizeModuleNavigationConfig(moduleNavigationConfig);
+                          const navKey = mod.api_name === 'invoices' || mod.api_name === 'customers' || mod.api_name === 'products' || mod.api_name === 'quotations' || mod.api_name === 'payments' || mod.api_name === 'expenses' || mod.api_name === 'inventory' || mod.api_name === 'accounts' || mod.api_name === 'orders'
+                            ? mod.api_name
+                            : null;
+                          const isHidden = navKey ? norm.hidden.includes(navKey) : false;
+                          return navKey ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const visibleCount = norm.order.filter((k) => !norm.hidden.includes(k)).length;
+                                if (!isHidden && visibleCount <= 1) {
+                                  notifyError('At least one module must remain visible in navigation.');
+                                  return;
+                                }
+                                onUpdateModuleNavigationConfig({
+                                  order: norm.order,
+                                  hidden: isHidden
+                                    ? norm.hidden.filter((k) => k !== navKey)
+                                    : [...norm.hidden, navKey],
+                                });
+                              }}
+                              title={isHidden ? 'Restore module to sidebar menu' : 'Remove module from sidebar menu'}
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border cursor-pointer transition-colors ${
+                                isHidden
+                                  ? 'bg-muted text-muted-foreground border-border hover:bg-primary/10 hover:text-primary'
+                                  : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
+                              }`}
+                            >
+                              <Check className="h-3 w-3" />
+                              <span>{isHidden ? 'Hidden (Restore)' : 'Visible'}</span>
+                            </button>
+                          ) : (
+                            <span
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                              title="System modules are permanently active"
+                            >
+                              <Check className="h-3 w-3" />
+                              <span>Active</span>
+                            </span>
+                          );
+                        })() : (
+                          <span
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800"
+                            title="System modules are permanently active"
+                          >
+                            <Check className="h-3 w-3" />
+                            <span>Active</span>
+                          </span>
+                        )
                       ) : (
                         <button
                           type="button"
@@ -2278,6 +2353,8 @@ export function ModuleBuilderView({
             </table>
           </div>
         </div>
+            </>
+            )}
           </div>
         </div>
 

@@ -850,12 +850,50 @@ export function createCompaniesRouter(db, authenticate) {
     caEmail: '',
   };
 
+  const DEFAULT_MODULE_NAVIGATION_CONFIG = {
+    order: [
+      'overview',
+      'reports',
+      'customers',
+      'products',
+      'invoices',
+      'quotations',
+      'payments',
+      'expenses',
+      'inventory',
+      'accounts',
+      'orders',
+      'workflows',
+      'communications',
+    ],
+    hidden: [],
+  };
+
+  const normalizeModuleNavConfig = (raw) => {
+    const baseOrder = [...DEFAULT_MODULE_NAVIGATION_CONFIG.order];
+    const incomingOrder = Array.isArray(raw?.order)
+      ? Array.from(new Set(raw.order.map((k) => String(k || '').trim()).filter(Boolean)))
+      : [];
+    const mergedOrder = [
+      ...incomingOrder,
+      ...baseOrder.filter((k) => !incomingOrder.includes(k)),
+    ];
+    const incomingHidden = Array.isArray(raw?.hidden)
+      ? Array.from(new Set(raw.hidden.map((k) => String(k || '').trim()).filter(Boolean)))
+      : [];
+    return {
+      order: mergedOrder,
+      hidden: incomingHidden,
+    };
+  };
+
   const buildCompanySettingsPayload = (rows, fallbackMode = 'EMPTY') => {
     const settings = {
       default_customer_mode: fallbackMode,
       payment_methods: DEFAULT_PAYMENT_METHODS,
       pos_billing_enabled: true,
       gst_compliance_config: { ...DEFAULT_GST_COMPLIANCE_CONFIG },
+      module_navigation_config: normalizeModuleNavConfig(null),
     };
     rows.forEach((r) => {
       let val = r.setting_value;
@@ -869,6 +907,8 @@ export function createCompaniesRouter(db, authenticate) {
         val = typeof val === 'boolean' ? val : !['false', '0', 'no'].includes(String(val).trim().toLowerCase());
       } else if (r.setting_key === 'gst_compliance_config' && val && typeof val === 'object') {
         val = { ...DEFAULT_GST_COMPLIANCE_CONFIG, ...val };
+      } else if (r.setting_key === 'module_navigation_config' && val && typeof val === 'object') {
+        val = normalizeModuleNavConfig(val);
       }
       settings[r.setting_key] = val;
     });
@@ -907,6 +947,8 @@ export function createCompaniesRouter(db, authenticate) {
       posBillingEnabled,
       gst_compliance_config,
       gstComplianceConfig,
+      module_navigation_config,
+      moduleNavigationConfig,
     } = req.body || {};
     const mode = (default_customer_mode || defaultCustomerMode || '').toUpperCase();
 
@@ -1023,6 +1065,29 @@ export function createCompaniesRouter(db, authenticate) {
            ON CONFLICT (company_id, setting_key)
            DO UPDATE SET setting_value = $2, updated_at = now();`,
           [req.params.companyId, JSON.stringify(sanitizedCfg)]
+        );
+      }
+
+      const rawModNavCfg = module_navigation_config !== undefined ? module_navigation_config : moduleNavigationConfig;
+      if (rawModNavCfg !== undefined && rawModNavCfg !== null) {
+        if (typeof rawModNavCfg !== 'object' || Array.isArray(rawModNavCfg)) {
+          return res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: 'module_navigation_config must be an object with order and hidden arrays.' },
+          });
+        }
+        const normalizedNav = normalizeModuleNavConfig(rawModNavCfg);
+        const visibleCount = normalizedNav.order.filter((k) => !normalizedNav.hidden.includes(k)).length;
+        if (visibleCount === 0) {
+          return res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: 'At least one module must remain visible in navigation.' },
+          });
+        }
+        await db.query(
+          `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+           VALUES ($1, 'module_navigation_config', $2, 'JSON', now())
+           ON CONFLICT (company_id, setting_key)
+           DO UPDATE SET setting_value = $2, updated_at = now();`,
+          [req.params.companyId, JSON.stringify(normalizedNav)]
         );
       }
 
