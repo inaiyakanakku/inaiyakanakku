@@ -79,6 +79,7 @@ import { ModuleOrderOrganizer } from '@/components/common/ModuleOrderOrganizer';
 import {
   DEFAULT_MODULE_NAV_CONFIG,
   normalizeModuleNavigationConfig,
+  type CustomModuleSummary,
   type ModuleNavigationConfig,
 } from '@/lib/modulesConfig';
 import { notifySuccess, notifyError } from '@/lib/notify';
@@ -195,6 +196,9 @@ interface ModuleBuilderViewProps {
   initialEdit?: boolean;
   moduleNavigationConfig?: ModuleNavigationConfig;
   onUpdateModuleNavigationConfig?: (config: ModuleNavigationConfig) => void;
+  customModules?: CustomModuleSummary[];
+  onPermanentDeleteCustomModule?: (mod: CustomModuleSummary) => Promise<void> | void;
+  onModulesChanged?: () => void;
 }
 
 // 23 curated field types grouped by functional domain
@@ -424,6 +428,9 @@ export function ModuleBuilderView({
   initialEdit,
   moduleNavigationConfig = DEFAULT_MODULE_NAV_CONFIG,
   onUpdateModuleNavigationConfig,
+  customModules,
+  onPermanentDeleteCustomModule,
+  onModulesChanged,
 }: ModuleBuilderViewProps) {
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
   const [directoryTab, setDirectoryTab] = useState<'list' | 'organize'>('list');
@@ -978,19 +985,23 @@ export function ModuleBuilderView({
 
     if (token) {
       try {
-        await fetch('/api/v1/custom-modules', {
+        const res = await fetch('/api/v1/custom-modules', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             Authorization: `Bearer ${token}`,
           },
           body: JSON.stringify({
-            api_name: slug,
-            label_singular: singular,
-            label_plural: plural,
+            apiName: slug,
+            labelSingular: singular,
+            labelPlural: plural,
             icon: 'FolderKanban',
           }),
         });
+        if (res.ok) {
+          onModulesChanged?.();
+          loadModules();
+        }
       } catch (e) {
         console.error('Failed to persist custom module to backend:', e);
       }
@@ -1027,27 +1038,31 @@ export function ModuleBuilderView({
     }
   };
 
-  // Delete Custom Module
+  // Permanent Delete Custom Module
   const handleDeleteModule = async () => {
     if (!moduleToDelete) return;
     if (moduleToDelete.is_system) {
-      notifyError('Core system modules cannot be deleted.');
+      notifyError('System modules cannot be permanently deleted. Use Remove to hide them from the sidebar.');
       return;
     }
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const res = await fetch(`/api/v1/custom-modules/${moduleToDelete.id || moduleToDelete.api_name}`, {
+      const targetId = moduleToDelete.id && !String(moduleToDelete.id).startsWith('mod-')
+        ? moduleToDelete.id
+        : moduleToDelete.api_name;
+      const res = await fetch(`/api/v1/custom-modules/${encodeURIComponent(targetId)}?force=true`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 404) {
         throw new Error(data.error?.message || 'Failed to delete module.');
       }
-      notifySuccess(`Module '${moduleToDelete.label_plural}' deleted successfully.`);
+      notifySuccess(`Custom module '${moduleToDelete.label_plural}' permanently deleted.`);
       setModuleToDelete(null);
-      loadModules();
+      await loadModules();
+      onModulesChanged?.();
     } catch (err: any) {
       const msg = err.message || 'Failed to delete module.';
       setDeleteError(msg);
@@ -2123,6 +2138,41 @@ export function ModuleBuilderView({
                 <ModuleOrderOrganizer
                   config={moduleNavigationConfig}
                   onChange={onUpdateModuleNavigationConfig}
+                  customModules={
+                    customModules ||
+                    modules
+                      .filter((m) => !m.is_system && !String(m.id).startsWith('mod-'))
+                      .map((m) => ({
+                        id: m.id,
+                        api_name: m.api_name,
+                        label_plural: m.label_plural,
+                        label_singular: m.label_singular,
+                        description: m.description,
+                        icon: m.icon,
+                        status: m.status,
+                      }))
+                  }
+                  onPermanentDeleteCustomModule={async (mod) => {
+                    if (onPermanentDeleteCustomModule) {
+                      await onPermanentDeleteCustomModule(mod);
+                    } else {
+                      const res = await fetch(
+                        `/api/v1/custom-modules/${encodeURIComponent(mod.id || mod.api_name)}?force=true`,
+                        {
+                          method: 'DELETE',
+                          headers: { Authorization: `Bearer ${token}` },
+                        }
+                      );
+                      const data = await res.json().catch(() => ({}));
+                      if (!res.ok && res.status !== 404) {
+                        notifyError(data.error?.message || 'Failed to delete custom module.');
+                        return;
+                      }
+                      notifySuccess(`Custom module '${mod.label_plural}' permanently deleted.`);
+                    }
+                    await loadModules();
+                    onModulesChanged?.();
+                  }}
                 />
               </div>
             ) : (
@@ -2291,11 +2341,6 @@ export function ModuleBuilderView({
                             <button
                               type="button"
                               onClick={() => {
-                                const visibleCount = norm.order.filter((k) => !norm.hidden.includes(k)).length;
-                                if (!isHidden && visibleCount <= 1) {
-                                  notifyError('At least one module must remain visible in navigation.');
-                                  return;
-                                }
                                 onUpdateModuleNavigationConfig({
                                   order: norm.order,
                                   hidden: isHidden
@@ -2303,7 +2348,7 @@ export function ModuleBuilderView({
                                     : [...norm.hidden, navKey],
                                 });
                               }}
-                              title={isHidden ? 'Restore module to sidebar menu' : 'Remove module from sidebar menu'}
+                              title={isHidden ? 'Add module back to sidebar menu' : 'Remove module from sidebar menu'}
                               className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold border cursor-pointer transition-colors ${
                                 isHidden
                                   ? 'bg-muted text-muted-foreground border-border hover:bg-primary/10 hover:text-primary'
@@ -2311,7 +2356,7 @@ export function ModuleBuilderView({
                               }`}
                             >
                               <Check className="h-3 w-3" />
-                              <span>{isHidden ? 'Hidden (Restore)' : 'Visible'}</span>
+                              <span>{isHidden ? 'Hidden (Add Back)' : 'Visible'}</span>
                             </button>
                           ) : (
                             <span
@@ -2395,8 +2440,8 @@ export function ModuleBuilderView({
                 <div className="p-3 bg-destructive/5 border border-destructive/20 rounded-xl text-xs text-destructive flex items-start gap-2">
                   <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
                   <span>
-                    This action is permanent and cannot be undone. Modules with active commercial
-                    records cannot be deleted.
+                    This action is permanent and cannot be undone. All custom fields, page layouts,
+                    and records in this custom module will be permanently deleted.
                   </span>
                 </div>
 
@@ -2417,7 +2462,7 @@ export function ModuleBuilderView({
                   className="bg-destructive hover:bg-destructive/90 text-destructive-foreground font-semibold cursor-pointer shadow-xs gap-1.5"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>{isDeleting ? 'Deleting...' : 'Delete Module'}</span>
+                  <span>{isDeleting ? 'Deleting...' : 'Delete Permanently'}</span>
                 </Button>
                 <Button
                   type="button"

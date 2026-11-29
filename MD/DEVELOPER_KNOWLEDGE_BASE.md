@@ -7024,15 +7024,16 @@ Added per-company configuration and structured GST compliance export endpoints f
 
 ---
 
-## 74. Customizable Module Navigation Ordering & Visibility
+## 74. Form Modules Navigation Ordering, System Add-Back & Custom Module Permanent Delete
 
 ### Summary
-Implemented per-company sidebar module reordering and removal/restoration (`module_navigation_config`) persisted in PostgreSQL and synced across Settings, Customize Navigation, and the main sidebar:
-1. **Backend Persistence ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
-   - Stored `module_navigation_config: { order: string[], hidden: string[] }` inside `company_settings` via `GET /api/v1/companies/:companyId/settings` and `PUT`/`PATCH /api/v1/companies/:companyId/settings`.
-   - Normalized `order` against `DEFAULT_MODULE_NAVIGATION_CONFIG` (13 built-in modules) and validated that at least one module remains visible (`400 VALIDATION_ERROR` if all modules are hidden).
+Implemented per-company form module reordering, system module removal/add-back, and permanent custom module deletion synced across PostgreSQL, Settings, Customize Navigation, and the left sidebar:
+1. **Backend Persistence ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js), [`customModules.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customModules.js))**:
+   - Stored `module_navigation_config: { order: string[], hidden: string[] }` inside `company_settings` via `GET`, `PUT`, and `PATCH /api/v1/companies/:companyId/settings`.
+   - Scoped the form modules list strictly to the 9 system form modules (`customers`, `products`, `invoices`, `quotations`, `payments`, `expenses`, `inventory`, `accounts`, `orders`) plus company custom modules (`custom:<api_name>`). Fixed shell items (`overview`/Dashboard, `reports`/Reports, `workflows`/Workflows, `communications`/Communications) remain permanently in their sidebar groups and are stripped from `module_navigation_config`.
+   - Enhanced `DELETE /api/v1/custom-modules/:idOrApiName?force=true` to permanently cascade-delete custom modules (fields, layouts, and records) and strip `custom:<api_name>` from `module_navigation_config`.
 2. **Shared Catalog & Organizer UI ([`modulesConfig.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/modulesConfig.ts), [`ModuleOrderOrganizer.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ModuleOrderOrganizer.tsx))**:
-   - Supports HTML5 drag-and-drop reordering, accessible Move Up / Move Down buttons, one-click Remove (`hidden`) / Restore pool, and Reset to Default.
-3. **App & Settings Integration ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`SidebarCustomizerModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/SidebarCustomizerModal.tsx))**:
-   - Dynamic sidebar rendering in `App.tsx` filters out hidden modules and preserves section headers across contiguous group runs, with a direct **Order & Hide Modules** trigger in the sidebar footer.
-   - Accessible both from **Settings → Modules** ("Order & Remove Modules" view + inline Visible/Hidden buttons) and from the **Customize Left Navigation Panel** modal.
+   - Supports HTML5 drag-and-drop and Up/Down arrow reordering across both system form modules and active custom modules.
+   - **System Form Modules** offer **Remove** (hide) and a **Removed System Modules — Add Back** pool; **Custom Modules** offer an explicit confirmation flow for **Permanent Delete**.
+3. **App & Settings Integration ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`SidebarCustomizerModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/SidebarCustomizerModal.tsx), [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx))**:
+   - Dynamic sidebar rendering keeps **Workspace** (`Dashboard`, `Reports`) and **Automation & Messaging** (`Workflows`, `Communications`) fixed while rendering visible system and custom form modules in their configured order.

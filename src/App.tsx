@@ -107,8 +107,8 @@ import {
   DEFAULT_MODULE_NAV_CONFIG,
   normalizeModuleNavigationConfig,
   getOrderedModulesForDisplay,
+  type CustomModuleSummary,
   type ModuleNavigationConfig,
-  type NavModuleGroup,
 } from '@/lib/modulesConfig';
 import { CustomersView } from '@/components/views/CustomersView';
 import { VendorsView } from '@/components/views/VendorsView';
@@ -711,6 +711,7 @@ export default function App() {
   const [posBillingEnabled, setPosBillingEnabled] = useState<boolean>(true);
   const [gstComplianceConfig, setGstComplianceConfig] = useState<GstComplianceConfig>(DEFAULT_GST_COMPLIANCE_CONFIG);
   const [moduleNavigationConfig, setModuleNavigationConfig] = useState<ModuleNavigationConfig>(DEFAULT_MODULE_NAV_CONFIG);
+  const [customModulesList, setCustomModulesList] = useState<CustomModuleSummary[]>([]);
 
   // App UI state - restored from permalink URL hash or localStorage upon reload
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
@@ -1580,18 +1581,65 @@ export default function App() {
     }
   };
 
+  const loadCustomModules = async (authToken = token) => {
+    const activeToken = authToken || token;
+    if (!activeToken) return;
+    try {
+      const res = await fetch('/api/v1/custom-modules', {
+        headers: { Authorization: `Bearer ${activeToken}` },
+      });
+      if (res.ok) {
+        const json = await res.json().catch(() => null);
+        const rows = Array.isArray(json?.data) ? json.data : [];
+        setCustomModulesList(
+          rows.map((m: any) => ({
+            id: m.id,
+            api_name: m.api_name,
+            label_plural: m.label_plural,
+            label_singular: m.label_singular,
+            description: m.description,
+            icon: m.icon,
+            status: m.status,
+          }))
+        );
+      }
+    } catch (e) {
+      console.error('Failed to load custom modules:', e);
+    }
+  };
+
   const loadCompanyProfile = async (authToken = token, targetCompany = activeCompany) => {
     const comp = targetCompany || activeCompany;
     if (!authToken || !comp) return;
     try {
-      const [res, settingsRes] = await Promise.all([
+      const [res, settingsRes, customModRes] = await Promise.all([
         fetch(`/api/v1/companies/${comp.id}/profile`, {
           headers: { Authorization: `Bearer ${authToken}` },
         }),
         fetch(`/api/v1/companies/${comp.id}/settings`, {
           headers: { Authorization: `Bearer ${authToken}` },
         }).catch(() => null),
+        fetch('/api/v1/custom-modules', {
+          headers: { Authorization: `Bearer ${authToken}` },
+        }).catch(() => null),
       ]);
+      if (customModRes && customModRes.ok) {
+        const cmJson = await customModRes.json().catch(() => null);
+        const cmRows = Array.isArray(cmJson?.data) ? cmJson.data : [];
+        setCustomModulesList(
+          cmRows.map((m: any) => ({
+            id: m.id,
+            api_name: m.api_name,
+            label_plural: m.label_plural,
+            label_singular: m.label_singular,
+            description: m.description,
+            icon: m.icon,
+            status: m.status,
+          }))
+        );
+      } else {
+        setCustomModulesList([]);
+      }
       if (settingsRes && settingsRes.ok) {
         const sJson = await settingsRes.json().catch(() => null);
         if (sJson?.data && sJson.data.pos_billing_enabled !== undefined) {
@@ -1880,7 +1928,7 @@ export default function App() {
 
   const handleUpdateModuleNavigationConfig = async (nextConfig: ModuleNavigationConfig) => {
     if (!activeCompany || !token) return;
-    const normalized = normalizeModuleNavigationConfig(nextConfig);
+    const normalized = normalizeModuleNavigationConfig(nextConfig, customModulesList);
     const prev = moduleNavigationConfig;
     setModuleNavigationConfig(normalized);
     try {
@@ -1897,13 +1945,49 @@ export default function App() {
         throw new Error(json?.error?.message || json?.message || 'Failed to update module navigation order');
       }
       const persisted = json?.data?.module_navigation_config
-        ? normalizeModuleNavigationConfig(json.data.module_navigation_config)
+        ? normalizeModuleNavigationConfig(json.data.module_navigation_config, customModulesList)
         : normalized;
       setModuleNavigationConfig(persisted);
-      showToast('Module list order & visibility saved.');
+      showToast('Form modules order & visibility saved.');
     } catch (err: any) {
       setModuleNavigationConfig(prev);
       showToast(err.message || 'Failed to update module navigation order', true);
+    }
+  };
+
+  const handlePermanentDeleteCustomModule = async (mod: CustomModuleSummary) => {
+    if (!activeCompany || !token) return;
+    const targetId = mod.id || mod.api_name;
+    try {
+      const res = await fetch(`/api/v1/custom-modules/${encodeURIComponent(targetId)}?force=true`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok && res.status !== 404) {
+        throw new Error(json?.error?.message || json?.message || 'Failed to permanently delete custom module');
+      }
+      const remaining = customModulesList.filter(
+        (m) => m.id !== mod.id && m.api_name !== mod.api_name
+      );
+      setCustomModulesList(remaining);
+      const removedKey = `custom:${mod.api_name}`;
+      setModuleNavigationConfig((prev) =>
+        normalizeModuleNavigationConfig(
+          {
+            order: prev.order.filter((k) => k !== removedKey),
+            hidden: prev.hidden.filter((k) => k !== removedKey),
+          },
+          remaining
+        )
+      );
+      if (currentTab === 'custom-records' && parseRouteFromLocation().customModule === mod.api_name) {
+        navigateToTab('overview', undefined, { replace: true });
+      }
+      showToast(`Custom module "${mod.label_plural}" permanently deleted.`);
+    } catch (err: any) {
+      showToast(err.message || 'Failed to delete custom module', true);
+      throw err;
     }
   };
 
@@ -2150,8 +2234,6 @@ export default function App() {
   const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
 
   const sidebarModuleIcons: Record<string, React.ReactNode> = {
-    overview: <LayoutDashboard className="h-4 w-4 text-primary" />,
-    reports: <BarChart3 className="h-4 w-4 text-primary" />,
     customers: <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
     products: <Package className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
     invoices: <Receipt className="h-4 w-4 text-primary" />,
@@ -2161,26 +2243,82 @@ export default function App() {
     inventory: <Boxes className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
     accounts: <Building2 className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />,
     orders: <ShoppingBag className="h-4 w-4 text-pink-600 dark:text-pink-400" />,
-    workflows: <Workflow className="h-4 w-4 text-amber-600 dark:text-amber-400" />,
-    communications: <Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />,
   };
 
-  const visibleSidebarModules = getOrderedModulesForDisplay(moduleNavigationConfig).filter((m) => !m.hidden);
-  const sidebarGroupRuns: Array<{ group: NavModuleGroup; items: typeof visibleSidebarModules }> = [];
-  for (const mod of visibleSidebarModules) {
-    const lastRun = sidebarGroupRuns[sidebarGroupRuns.length - 1];
-    if (lastRun && lastRun.group === mod.group) {
-      lastRun.items.push(mod);
-    } else {
-      sidebarGroupRuns.push({ group: mod.group, items: [mod] });
+  const navigateToCustomModule = (apiName: string) => {
+    const permalink = buildPermalink('custom-records', undefined, undefined, undefined, apiName);
+    setCurrentTab('custom-records');
+    setInitialCreateTab(null);
+    setMobileSidebarOpen(false);
+    try {
+      localStorage.setItem('billing_active_tab', 'custom-records');
+    } catch {
+      // ignore
     }
-  }
+    if (typeof window !== 'undefined' && window.location.hash !== permalink) {
+      window.history.pushState({ tab: 'custom-records', customModule: apiName }, '', permalink);
+    }
+  };
+
+  const visibleFormModules = getOrderedModulesForDisplay(moduleNavigationConfig, customModulesList).filter(
+    (m) => !m.hidden
+  );
+  const currentCustomModuleSlug =
+    currentTab === 'custom-records' ? parseRouteFromLocation().customModule : undefined;
 
   const sidebarNavGroups = (
     <>
-      {sidebarGroupRuns.map((run, runIdx) => (
-        <SidebarGroup key={`${run.group}-${runIdx}`} label={run.group}>
-          {run.items.map((mod) => {
+      {/* Fixed Group 1: Workspace */}
+      <SidebarGroup label="WORKSPACE">
+        <SidebarItem
+          icon={<LayoutDashboard className="h-4 w-4 text-primary" />}
+          active={currentTab === 'overview'}
+          href={buildPermalink('overview')}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            navigateToTab('overview');
+            setMobileSidebarOpen(false);
+          }}
+        >
+          Dashboard
+        </SidebarItem>
+
+        <SidebarItem
+          icon={<BarChart3 className="h-4 w-4 text-primary" />}
+          active={currentTab === 'reports'}
+          href={buildPermalink('reports')}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            navigateToTab('reports');
+            setMobileSidebarOpen(false);
+          }}
+        >
+          Reports
+        </SidebarItem>
+      </SidebarGroup>
+
+      {/* Group 2: Ordered & Customizable Form Modules (System + Custom) */}
+      {visibleFormModules.length > 0 && (
+        <SidebarGroup label="SYSTEM MODULES">
+          {visibleFormModules.map((mod) => {
+            if (!mod.isSystem && mod.apiName) {
+              const targetHref = buildPermalink('custom-records', undefined, undefined, undefined, mod.apiName);
+              return (
+                <SidebarItem
+                  key={mod.key}
+                  icon={<Layers className="h-4 w-4 text-primary" />}
+                  active={currentTab === 'custom-records' && currentCustomModuleSlug === mod.apiName}
+                  href={targetHref}
+                  onClick={(e?: React.MouseEvent) => {
+                    e?.preventDefault();
+                    navigateToCustomModule(mod.apiName!);
+                  }}
+                >
+                  {mod.label}
+                </SidebarItem>
+              );
+            }
+
             const tabKey = mod.key as AppTab;
             return (
               <SidebarItem
@@ -2199,7 +2337,36 @@ export default function App() {
             );
           })}
         </SidebarGroup>
-      ))}
+      )}
+
+      {/* Fixed Group 3: Automation & Messaging */}
+      <SidebarGroup label="AUTOMATION & MESSAGING">
+        <SidebarItem
+          icon={<Workflow className="h-4 w-4 text-amber-600 dark:text-amber-400" />}
+          active={currentTab === 'workflows'}
+          href={buildPermalink('workflows')}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            navigateToTab('workflows');
+            setMobileSidebarOpen(false);
+          }}
+        >
+          Workflows
+        </SidebarItem>
+
+        <SidebarItem
+          icon={<Send className="h-4 w-4 text-sky-600 dark:text-sky-400" />}
+          active={currentTab === 'communications'}
+          href={buildPermalink('communications')}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            navigateToTab('communications');
+            setMobileSidebarOpen(false);
+          }}
+        >
+          Communications
+        </SidebarItem>
+      </SidebarGroup>
     </>
   );
 
@@ -2215,7 +2382,7 @@ export default function App() {
             setMobileSidebarOpen(false);
           }}
         >
-          Order &amp; Hide Modules
+          Order &amp; Remove Modules
         </SidebarItem>
         <SidebarItem
           icon={<Settings className="h-4 w-4" />}
@@ -2908,6 +3075,9 @@ export default function App() {
                 onUpdateGstComplianceConfig={handleUpdateGstComplianceConfig}
                 moduleNavigationConfig={moduleNavigationConfig}
                 onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
+                customModules={customModulesList}
+                onPermanentDeleteCustomModule={handlePermanentDeleteCustomModule}
+                onModulesChanged={() => loadCustomModules()}
                 onBackToHome={() => navigateToTab('overview')}
                 activeCompany={activeCompany}
                 companyProfile={companyProfile}
@@ -3525,6 +3695,9 @@ export default function App() {
                 initialEdit={parseRouteFromLocation().tab === 'module-builder' && !!parseRouteFromLocation().isEdit}
                 moduleNavigationConfig={moduleNavigationConfig}
                 onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
+                customModules={customModulesList}
+                onPermanentDeleteCustomModule={handlePermanentDeleteCustomModule}
+                onModulesChanged={() => loadCustomModules()}
               />
             )}
 
@@ -3602,6 +3775,8 @@ export default function App() {
         }}
         moduleNavigationConfig={moduleNavigationConfig}
         onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
+        customModules={customModulesList}
+        onPermanentDeleteCustomModule={handlePermanentDeleteCustomModule}
       />
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}

@@ -97,10 +97,11 @@ export function createCustomModulesRouter(db, authenticate) {
 
   // 2. POST /api/v1/custom-modules
   const handleCreateModule = async (req, res) => {
+    const body = req.body || {};
+    const apiName = body.apiName ?? body.api_name;
+    const labelSingular = body.labelSingular ?? body.label_singular;
+    const labelPlural = body.labelPlural ?? body.label_plural;
     const {
-      apiName,
-      labelSingular,
-      labelPlural,
       description,
       icon = 'Layers',
       hasAutoNumber = false,
@@ -108,7 +109,7 @@ export function createCustomModulesRouter(db, authenticate) {
       hasOwner = true,
       hasTimeline = true,
       hasAttachments = true
-    } = req.body || {};
+    } = body;
     const companyId = req.company.id;
 
     if (!apiName || !labelSingular || !labelPlural) {
@@ -346,29 +347,51 @@ export function createCustomModulesRouter(db, authenticate) {
   router.patch('/:idOrApiName/edit', authenticate, requirePermission('modules:manage'), handleUpdateModule);
   router.put('/:idOrApiName/edit', authenticate, requirePermission('modules:manage'), handleUpdateModule);
 
-  // 6. DELETE /api/v1/custom-modules/:idOrApiName (Safe Delete lifecycle)
+  // 6. DELETE /api/v1/custom-modules/:idOrApiName (Safe Delete or ?force=true Permanent Delete)
   const handleDeleteModule = async (req, res) => {
     try {
       const module = await resolveModule(req.company.id, req.params.idOrApiName);
       if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      // Safe check: Do custom records exist for this module?
-      const countRes = await db.query(
-        `SELECT COUNT(id) AS cnt FROM custom_records WHERE module_id = $1 AND status != 'ARCHIVED';`,
-        [module.id]
-      );
-      const recordCount = parseInt(countRes.rows[0].cnt, 10);
+      const forceDelete = req.query?.force === 'true' || req.body?.force === true;
 
-      if (recordCount > 0) {
-        return res.status(400).json({
-          error: {
-            code: 'MODULE_HAS_RECORDS',
-            message: `Cannot delete module '${module.label_singular}' because it contains ${recordCount} active record(s). Deactivate or archive the module instead.`
-          }
-        });
+      if (!forceDelete) {
+        // Safe check: Do custom records exist for this module?
+        const countRes = await db.query(
+          `SELECT COUNT(id) AS cnt FROM custom_records WHERE module_id = $1 AND status != 'ARCHIVED';`,
+          [module.id]
+        );
+        const recordCount = parseInt(countRes.rows[0].cnt, 10);
+
+        if (recordCount > 0) {
+          return res.status(400).json({
+            error: {
+              code: 'MODULE_HAS_RECORDS',
+              message: `Cannot delete module '${module.label_singular}' because it contains ${recordCount} active record(s). Pass ?force=true to permanently delete.`
+            }
+          });
+        }
       }
 
       await db.query(`DELETE FROM custom_modules WHERE id = $1;`, [module.id]);
+
+      // Clean up custom module key from company_settings.module_navigation_config if present
+      const customKey = `custom:${module.api_name}`;
+      const navRow = await db.query(
+        `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'module_navigation_config' LIMIT 1;`,
+        [req.company.id]
+      );
+      if (navRow.rows.length > 0 && navRow.rows[0].setting_value && typeof navRow.rows[0].setting_value === 'object') {
+        const navVal = navRow.rows[0].setting_value;
+        const nextNav = {
+          order: Array.isArray(navVal.order) ? navVal.order.filter((k) => k !== customKey) : [],
+          hidden: Array.isArray(navVal.hidden) ? navVal.hidden.filter((k) => k !== customKey) : [],
+        };
+        await db.query(
+          `UPDATE company_settings SET setting_value = $1::jsonb, updated_at = NOW() WHERE company_id = $2 AND setting_key = 'module_navigation_config';`,
+          [JSON.stringify(nextNav), req.company.id]
+        );
+      }
 
       await recordAudit(db, {
         companyId: req.company.id,
@@ -376,11 +399,11 @@ export function createCustomModulesRouter(db, authenticate) {
         action: 'CUSTOM_MODULE_DELETE',
         targetType: 'custom_module',
         targetId: module.id,
-        details: { apiName: module.api_name },
+        details: { apiName: module.api_name, forceDelete },
         ipAddress: req.ip
       });
 
-      return res.status(200).json({ data: { success: true, deletedModuleId: module.id } });
+      return res.status(200).json({ data: { success: true, deletedModuleId: module.id, apiName: module.api_name } });
     } catch (err) {
       return res.status(500).json({ error: { code: 'DELETE_ERROR' } });
     }

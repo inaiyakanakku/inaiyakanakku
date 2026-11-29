@@ -1,4 +1,4 @@
-export type NavModuleGroup = 'WORKSPACE' | 'SYSTEM MODULES' | 'AUTOMATION & MESSAGING';
+export type NavModuleGroup = 'SYSTEM MODULES';
 
 export interface NavModuleMeta {
   key: string;
@@ -6,6 +6,17 @@ export interface NavModuleMeta {
   group: NavModuleGroup;
   description: string;
   apiName?: string;
+  isSystem: true;
+}
+
+export interface CustomModuleSummary {
+  id: string;
+  api_name: string;
+  label_plural: string;
+  label_singular?: string;
+  description?: string;
+  icon?: string;
+  status?: string;
 }
 
 export interface ModuleNavigationConfig {
@@ -13,20 +24,38 @@ export interface ModuleNavigationConfig {
   hidden: string[];
 }
 
+export interface OrderedFormModuleItem {
+  key: string;
+  label: string;
+  description: string;
+  isSystem: boolean;
+  hidden: boolean;
+  apiName?: string;
+  customModule?: CustomModuleSummary;
+}
+
+/** Fixed shell sections that are never part of the reorderable/removable form modules list. */
+export const FIXED_NON_FORM_MODULE_KEYS = new Set([
+  'overview',
+  'reports',
+  'workflows',
+  'communications',
+]);
+
+export function customModuleNavKey(apiName: string): string {
+  return `custom:${String(apiName || '').trim()}`;
+}
+
 export const NAV_MODULES_META: NavModuleMeta[] = [
-  { key: 'overview', label: 'Dashboard', group: 'WORKSPACE', description: 'KPI overview and billing setup checklist' },
-  { key: 'reports', label: 'Reports', group: 'WORKSPACE', description: 'Financial, GSTR-1/3B & operational reports' },
-  { key: 'customers', label: 'Customers', group: 'SYSTEM MODULES', description: 'Buyers, contacts & GST profiles', apiName: 'customers' },
-  { key: 'products', label: 'Products', group: 'SYSTEM MODULES', description: 'Item catalog, HSN codes & pricing', apiName: 'products' },
-  { key: 'invoices', label: 'Invoices', group: 'SYSTEM MODULES', description: 'Sales invoices, PDF studio & POS billing', apiName: 'invoices' },
-  { key: 'quotations', label: 'Quotations', group: 'SYSTEM MODULES', description: 'Estimates, quotes & 1-click conversion', apiName: 'quotations' },
-  { key: 'payments', label: 'Payments', group: 'SYSTEM MODULES', description: 'Collections, receipts & refunds', apiName: 'payments' },
-  { key: 'expenses', label: 'Expenses', group: 'SYSTEM MODULES', description: 'Bills, vendor payouts & overhead tracking', apiName: 'expenses' },
-  { key: 'inventory', label: 'Inventory', group: 'SYSTEM MODULES', description: 'Stock levels & movement ledger', apiName: 'inventory' },
-  { key: 'accounts', label: 'Accounts', group: 'SYSTEM MODULES', description: 'Chart of accounts & bank/cash balances', apiName: 'accounts' },
-  { key: 'orders', label: 'Orders', group: 'SYSTEM MODULES', description: 'Sales orders & fulfillment tracking', apiName: 'orders' },
-  { key: 'workflows', label: 'Workflows', group: 'AUTOMATION & MESSAGING', description: 'Automated billing rules & triggers' },
-  { key: 'communications', label: 'Communications', group: 'AUTOMATION & MESSAGING', description: 'Email, WhatsApp & notification logs' },
+  { key: 'customers', label: 'Customers', group: 'SYSTEM MODULES', description: 'Buyers, contacts & GST profiles', apiName: 'customers', isSystem: true },
+  { key: 'products', label: 'Products', group: 'SYSTEM MODULES', description: 'Item catalog, HSN codes & pricing', apiName: 'products', isSystem: true },
+  { key: 'invoices', label: 'Invoices', group: 'SYSTEM MODULES', description: 'Sales invoices, PDF studio & POS billing', apiName: 'invoices', isSystem: true },
+  { key: 'quotations', label: 'Quotations', group: 'SYSTEM MODULES', description: 'Estimates, quotes & 1-click conversion', apiName: 'quotations', isSystem: true },
+  { key: 'payments', label: 'Payments', group: 'SYSTEM MODULES', description: 'Collections, receipts & refunds', apiName: 'payments', isSystem: true },
+  { key: 'expenses', label: 'Expenses', group: 'SYSTEM MODULES', description: 'Bills, vendor payouts & overhead tracking', apiName: 'expenses', isSystem: true },
+  { key: 'inventory', label: 'Inventory', group: 'SYSTEM MODULES', description: 'Stock levels & movement ledger', apiName: 'inventory', isSystem: true },
+  { key: 'accounts', label: 'Accounts', group: 'SYSTEM MODULES', description: 'Chart of accounts & bank/cash balances', apiName: 'accounts', isSystem: true },
+  { key: 'orders', label: 'Orders', group: 'SYSTEM MODULES', description: 'Sales orders & fulfillment tracking', apiName: 'orders', isSystem: true },
 ];
 
 export const DEFAULT_MODULE_NAV_CONFIG: ModuleNavigationConfig = {
@@ -34,17 +63,47 @@ export const DEFAULT_MODULE_NAV_CONFIG: ModuleNavigationConfig = {
   hidden: [],
 };
 
-export function normalizeModuleNavigationConfig(raw?: Partial<ModuleNavigationConfig> | null): ModuleNavigationConfig {
+export function normalizeModuleNavigationConfig(
+  raw?: Partial<ModuleNavigationConfig> | null,
+  customModules?: CustomModuleSummary[]
+): ModuleNavigationConfig {
   const defaultOrder = DEFAULT_MODULE_NAV_CONFIG.order;
+  const activeCustomKeys = Array.isArray(customModules)
+    ? customModules
+        .filter((m) => !m.status || String(m.status).toUpperCase() === 'ACTIVE')
+        .map((m) => customModuleNavKey(m.api_name))
+    : [];
+  const activeCustomSet = new Set(activeCustomKeys);
+  const hasCustomCatalog = Array.isArray(customModules);
+
   const incomingOrder = Array.isArray(raw?.order)
     ? Array.from(new Set(raw.order.map((k) => String(k || '').trim()).filter(Boolean)))
     : [];
+
+  const filteredIncoming = incomingOrder.filter((k) => {
+    if (FIXED_NON_FORM_MODULE_KEYS.has(k)) return false;
+    if (defaultOrder.includes(k)) return true;
+    if (k.startsWith('custom:')) {
+      return hasCustomCatalog ? activeCustomSet.has(k) : true;
+    }
+    return false;
+  });
+
   const mergedOrder = [
-    ...incomingOrder.filter((k) => defaultOrder.includes(k) || k.startsWith('custom:')),
-    ...defaultOrder.filter((k) => !incomingOrder.includes(k)),
+    ...filteredIncoming,
+    ...defaultOrder.filter((k) => !filteredIncoming.includes(k)),
+    ...activeCustomKeys.filter((k) => !filteredIncoming.includes(k)),
   ];
+
+  // Only system form modules can be hidden and added back; custom modules use permanent delete.
   const incomingHidden = Array.isArray(raw?.hidden)
-    ? Array.from(new Set(raw.hidden.map((k) => String(k || '').trim()).filter(Boolean)))
+    ? Array.from(
+        new Set(
+          raw.hidden
+            .map((k) => String(k || '').trim())
+            .filter((k) => Boolean(k) && defaultOrder.includes(k))
+        )
+      )
     : [];
 
   return {
@@ -53,16 +112,43 @@ export function normalizeModuleNavigationConfig(raw?: Partial<ModuleNavigationCo
   };
 }
 
-export function getOrderedModulesForDisplay(config?: Partial<ModuleNavigationConfig> | null): Array<NavModuleMeta & { hidden: boolean }> {
-  const normalized = normalizeModuleNavigationConfig(config);
-  const metaMap = new Map(NAV_MODULES_META.map((m) => [m.key, m]));
+export function getOrderedModulesForDisplay(
+  config?: Partial<ModuleNavigationConfig> | null,
+  customModules: CustomModuleSummary[] = []
+): OrderedFormModuleItem[] {
+  const normalized = normalizeModuleNavigationConfig(config, customModules);
+  const systemMap = new Map(NAV_MODULES_META.map((m) => [m.key, m]));
+  const customMap = new Map(
+    customModules.map((m) => [customModuleNavKey(m.api_name), m])
+  );
   const hiddenSet = new Set(normalized.hidden);
 
   return normalized.order
-    .map((key) => {
-      const meta = metaMap.get(key);
-      if (!meta) return null;
-      return { ...meta, hidden: hiddenSet.has(key) };
+    .map((key): OrderedFormModuleItem | null => {
+      const sysMeta = systemMap.get(key);
+      if (sysMeta) {
+        return {
+          key: sysMeta.key,
+          label: sysMeta.label,
+          description: sysMeta.description,
+          isSystem: true,
+          hidden: hiddenSet.has(key),
+          apiName: sysMeta.apiName,
+        };
+      }
+      const customMod = customMap.get(key);
+      if (customMod) {
+        return {
+          key,
+          label: customMod.label_plural || customMod.label_singular || customMod.api_name,
+          description: customMod.description || `Custom module (${customMod.api_name})`,
+          isSystem: false,
+          hidden: false,
+          apiName: customMod.api_name,
+          customModule: customMod,
+        };
+      }
+      return null;
     })
-    .filter(Boolean) as Array<NavModuleMeta & { hidden: boolean }>;
+    .filter(Boolean) as OrderedFormModuleItem[];
 }

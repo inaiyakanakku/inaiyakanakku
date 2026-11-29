@@ -268,6 +268,12 @@ export function CustomRecordsView({
     loadModules();
   }, []);
 
+  useEffect(() => {
+    if (initialModuleApi && initialModuleApi !== selectedModuleApi) {
+      setSelectedModuleApi(initialModuleApi);
+    }
+  }, [initialModuleApi]);
+
   // 2. Load fields metadata & records when selected module changes
   const loadModuleData = async () => {
     if (!selectedModuleApi) return;

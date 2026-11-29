@@ -850,10 +850,15 @@ export function createCompaniesRouter(db, authenticate) {
     caEmail: '',
   };
 
+  const FIXED_NON_FORM_MODULE_KEYS = new Set([
+    'overview',
+    'reports',
+    'workflows',
+    'communications',
+  ]);
+
   const DEFAULT_MODULE_NAVIGATION_CONFIG = {
     order: [
-      'overview',
-      'reports',
       'customers',
       'products',
       'invoices',
@@ -863,8 +868,6 @@ export function createCompaniesRouter(db, authenticate) {
       'inventory',
       'accounts',
       'orders',
-      'workflows',
-      'communications',
     ],
     hidden: [],
   };
@@ -872,14 +875,26 @@ export function createCompaniesRouter(db, authenticate) {
   const normalizeModuleNavConfig = (raw) => {
     const baseOrder = [...DEFAULT_MODULE_NAVIGATION_CONFIG.order];
     const incomingOrder = Array.isArray(raw?.order)
-      ? Array.from(new Set(raw.order.map((k) => String(k || '').trim()).filter(Boolean)))
+      ? Array.from(
+          new Set(
+            raw.order
+              .map((k) => String(k || '').trim())
+              .filter((k) => Boolean(k) && !FIXED_NON_FORM_MODULE_KEYS.has(k) && (baseOrder.includes(k) || k.startsWith('custom:')))
+          )
+        )
       : [];
     const mergedOrder = [
       ...incomingOrder,
       ...baseOrder.filter((k) => !incomingOrder.includes(k)),
     ];
     const incomingHidden = Array.isArray(raw?.hidden)
-      ? Array.from(new Set(raw.hidden.map((k) => String(k || '').trim()).filter(Boolean)))
+      ? Array.from(
+          new Set(
+            raw.hidden
+              .map((k) => String(k || '').trim())
+              .filter((k) => Boolean(k) && baseOrder.includes(k))
+          )
+        )
       : [];
     return {
       order: mergedOrder,
@@ -1076,12 +1091,6 @@ export function createCompaniesRouter(db, authenticate) {
           });
         }
         const normalizedNav = normalizeModuleNavConfig(rawModNavCfg);
-        const visibleCount = normalizedNav.order.filter((k) => !normalizedNav.hidden.includes(k)).length;
-        if (visibleCount === 0) {
-          return res.status(400).json({
-            error: { code: 'VALIDATION_ERROR', message: 'At least one module must remain visible in navigation.' },
-          });
-        }
         await db.query(
           `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
            VALUES ($1, 'module_navigation_config', $2, 'JSON', now())

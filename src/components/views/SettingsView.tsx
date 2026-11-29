@@ -76,7 +76,11 @@ import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZ
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { generatePaymentQrCode, validateUpiId, type UpiValidationResult } from '@/lib/qrCodeHelper';
 import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
-import { DEFAULT_MODULE_NAV_CONFIG, type ModuleNavigationConfig } from '@/lib/modulesConfig';
+import {
+  DEFAULT_MODULE_NAV_CONFIG,
+  type CustomModuleSummary,
+  type ModuleNavigationConfig,
+} from '@/lib/modulesConfig';
 
 export interface PaymentMethodSetting {
   id: string;
@@ -291,6 +295,9 @@ export interface SettingsViewProps {
   onUpdateGstComplianceConfig?: (config: GstComplianceConfig) => Promise<void> | void;
   moduleNavigationConfig?: ModuleNavigationConfig;
   onUpdateModuleNavigationConfig?: (config: ModuleNavigationConfig) => Promise<void> | void;
+  customModules?: CustomModuleSummary[];
+  onPermanentDeleteCustomModule?: (mod: CustomModuleSummary) => Promise<void> | void;
+  onModulesChanged?: () => void;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
@@ -392,6 +399,9 @@ export function SettingsView({
   onUpdateGstComplianceConfig,
   moduleNavigationConfig = DEFAULT_MODULE_NAV_CONFIG,
   onUpdateModuleNavigationConfig,
+  customModules = [],
+  onPermanentDeleteCustomModule,
+  onModulesChanged,
   onLogoUpdated,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
@@ -2328,6 +2338,9 @@ export function SettingsView({
                 initialEdit={currentSection === 'modules' && !!initialEdit}
                 moduleNavigationConfig={moduleNavigationConfig}
                 onUpdateModuleNavigationConfig={onUpdateModuleNavigationConfig}
+                customModules={customModules}
+                onPermanentDeleteCustomModule={onPermanentDeleteCustomModule}
+                onModulesChanged={onModulesChanged}
                 hideInnerBackButton
               />
             )}
