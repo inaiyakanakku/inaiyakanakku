@@ -71,6 +71,7 @@ import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { CopyCustomizationsSection } from './settings/CopyCustomizationsSection';
+import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
@@ -1584,6 +1585,29 @@ export function SettingsView({
       ],
     },
     {
+      group: 'Data Administration',
+      items: [
+        {
+          id: 'data_import',
+          label: 'Import Data (CSV)',
+          icon: Upload,
+          keywords: 'data administration import csv upload field mapping mandatory bulk records customers products expenses accounts custom modules',
+        },
+        {
+          id: 'data_export',
+          label: 'Export Data',
+          icon: Download,
+          keywords: 'data administration export csv json download backup customers products expenses accounts invoices gstr',
+        },
+        {
+          id: 'audit',
+          label: 'Audit Log',
+          icon: ShieldCheck,
+          keywords: 'data administration audit trail log security events user actions immutable timestamp history',
+        },
+      ],
+    },
+    {
       group: 'System & Security',
       items: [
         {
@@ -1591,12 +1615,6 @@ export function SettingsView({
           label: 'System Health',
           icon: Activity,
           keywords: 'system health database postgresql latency api probe status diagnostics',
-        },
-        {
-          id: 'audit',
-          label: 'Audit Trail',
-          icon: ShieldCheck,
-          keywords: 'audit trail security events log user actions immutable timestamp history',
         },
       ],
     },
@@ -2017,6 +2035,8 @@ export function SettingsView({
           </div>
         );
 
+      case 'data_import':
+      case 'data_export':
       case 'audit':
         return (
           <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
@@ -2024,19 +2044,19 @@ export function SettingsView({
               <div>
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-lg">
-                    <ShieldCheck className="h-5 w-5" />
+                    <Database className="h-5 w-5" />
                   </div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground">Security Audit Trail</h1>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Data Administration</h1>
                   <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
-                    System Logs
+                    Import &bull; Export &bull; Audit
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Immutable event log persisted in PostgreSQL for {activeCompany?.displayName}.
+                  Import CSV records with smart field mapping, export datasets, and inspect immutable audit logs for {activeCompany?.displayName}.
                 </p>
               </div>
 
-              {onRefreshAudit && (
+              {currentSection === 'audit' && onRefreshAudit && (
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                   <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer h-8 text-xs gap-1.5">
                     <RefreshCw className="h-3.5 w-3.5" />
@@ -5278,53 +5298,27 @@ export function SettingsView({
             </div>
           )}
 
-          {/* TAB 11: AUDIT TRAIL */}
-          {currentSection === 'audit' && (
-            <div className="space-y-6 animate-in fade-in duration-200">
-              <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-border bg-muted/50 text-muted-foreground font-semibold">
-                      <th className="py-2.5 px-4">Timestamp</th>
-                      <th className="py-2.5 px-4">Action</th>
-                      <th className="py-2.5 px-4">Actor</th>
-                      <th className="py-2.5 px-4">Target</th>
-                      <th className="py-2.5 px-4">Details</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/40">
-                    {auditEvents.map((evt: any) => (
-                      <tr key={evt.id} className="hover:bg-muted/20 transition-colors">
-                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] whitespace-nowrap">
-                          {new Date(evt.occurred_at || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          <span className="font-semibold text-primary font-mono text-[11px] bg-primary/10 px-1.5 py-0.5 rounded">
-                            {evt.action}
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-4 text-foreground font-medium">
-                          {evt.actor_name || evt.actor_email || 'System Admin'}
-                        </td>
-                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px]">
-                          {evt.target_type}:{evt.target_id ? evt.target_id.slice(0, 8) : 'company'}
-                        </td>
-                        <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] max-w-xs truncate" title={JSON.stringify(evt.details)}>
-                          {JSON.stringify(evt.details || {})}
-                        </td>
-                      </tr>
-                    ))}
-                    {auditEvents.length === 0 && (
-                      <tr>
-                        <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                          No audit events recorded yet for this company.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+          {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG) */}
+          {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit') && activeCompany && token && (
+            <DataAdministrationSection
+              token={token}
+              activeCompany={activeCompany}
+              activeTab={
+                currentSection === 'data_export'
+                  ? 'export'
+                  : currentSection === 'audit'
+                  ? 'audit'
+                  : 'import'
+              }
+              onChangeTab={(tab: DataAdminTab) => {
+                const target = tab === 'export' ? 'data_export' : tab === 'audit' ? 'audit' : 'data_import';
+                selectSection(target);
+              }}
+              customModules={customModules}
+              auditEvents={auditEvents}
+              onRefreshAudit={onRefreshAudit}
+              showToast={showToast}
+            />
           )}
         </div>
       </div>

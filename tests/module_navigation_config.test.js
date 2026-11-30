@@ -123,8 +123,15 @@ describe('Form Modules Ordering, System Add-Back & Custom Module Permanent Delet
     expect(restoreRes.body.data.module_navigation_config.hidden).toEqual(['orders']);
   });
 
-  it('supports reordering custom modules alongside system form modules and permanently deleting custom modules', async () => {
+  it('starts with no phantom custom modules, supports toggling status, reordering custom modules, and permanently deleting custom modules', async () => {
     const authHeaders = { Authorization: `Bearer ${ownerToken}` };
+
+    // Fresh DB should contain no phantom hardcoded custom modules (no vendor_contracts / delivery_challans)
+    const emptyRes = await request(app, 'GET', '/api/v1/custom-modules?status=ALL', {
+      headers: authHeaders,
+    });
+    expect(emptyRes.status).toBe(200);
+    expect((emptyRes.body.data || []).some((m) => m.api_name === 'vendor_contracts' || m.api_name === 'delivery_challans')).toBe(false);
 
     const createModRes = await request(app, 'POST', '/api/v1/custom-modules', {
       headers: authHeaders,
@@ -137,6 +144,28 @@ describe('Form Modules Ordering, System Add-Back & Custom Module Permanent Delet
     });
     expect(createModRes.status).toBe(201);
     const modId = createModRes.body.data.id;
+
+    // Toggling status to INACTIVE keeps it under ?status=ALL while omitting it from active sidebar list
+    const inactiveRes = await request(app, 'PATCH', `/api/v1/custom-modules/${modId}`, {
+      headers: authHeaders,
+      body: { status: 'INACTIVE' },
+    });
+    expect(inactiveRes.status).toBe(200);
+    expect(inactiveRes.body.data.status).toBe('INACTIVE');
+
+    const activeOnly = await request(app, 'GET', '/api/v1/custom-modules', { headers: authHeaders });
+    expect((activeOnly.body.data || []).some((m) => m.id === modId)).toBe(false);
+
+    const allMods = await request(app, 'GET', '/api/v1/custom-modules?status=ALL', { headers: authHeaders });
+    expect((allMods.body.data || []).some((m) => m.id === modId && m.status === 'INACTIVE')).toBe(true);
+
+    // Re-activate custom module
+    const activeRes = await request(app, 'PATCH', `/api/v1/custom-modules/${modId}`, {
+      headers: authHeaders,
+      body: { status: 'ACTIVE' },
+    });
+    expect(activeRes.status).toBe(200);
+    expect(activeRes.body.data.status).toBe('ACTIVE');
 
     // Save custom module inside ordered form modules list (trying to hide custom module is ignored)
     const patchRes = await request(app, 'PATCH', `/api/v1/companies/${companyId}/settings`, {

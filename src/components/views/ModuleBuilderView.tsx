@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Hash,
   Eye,
+  EyeOff,
   Sliders,
   Sparkles,
   ArrowRight,
@@ -68,6 +69,7 @@ import {
   CreditCard,
   Building2,
   ShoppingBag,
+  FileSpreadsheet,
   Lock,
   Save,
 } from 'lucide-react';
@@ -415,6 +417,77 @@ export const SYSTEM_MODULES_CATALOG: CustomModule[] = [
       { id: 'ord-7', api_name: 'shipping_notes', label: 'Dispatch Notes', field_type: 'MULTI_LINE', is_required: false, display_order: 7, colSpan: 1 },
     ],
   },
+  {
+    id: 'sys-quotations',
+    api_name: 'quotations',
+    label_singular: 'Quotation',
+    label_plural: 'Quotations',
+    description: 'Sales estimates, customer quotes, validity tracking, and 1-click invoice conversion.',
+    icon: 'FileSpreadsheet',
+    status: 'ACTIVE',
+    version: 1,
+    is_system: true,
+    module_type: 'SYSTEM',
+    shared_to: 'All Profiles',
+    last_modified: 'Core System',
+    last_modified_by: 'System Core',
+    field_count: 6,
+    fields: [
+      { id: 'quo-1', api_name: 'quote_number', label: 'Quote #', field_type: 'AUTO_NUMBER', is_required: true, display_order: 1, colSpan: 1 },
+      { id: 'quo-2', api_name: 'customer_id', label: 'Customer', field_type: 'LOOKUP', is_required: true, display_order: 2, colSpan: 1 },
+      { id: 'quo-3', api_name: 'quote_date', label: 'Quote Date', field_type: 'DATE', is_required: true, display_order: 3, colSpan: 1 },
+      { id: 'quo-4', api_name: 'valid_until', label: 'Valid Until', field_type: 'DATE', is_required: false, display_order: 4, colSpan: 1 },
+      { id: 'quo-5', api_name: 'total_amount', label: 'Quote Total', field_type: 'CURRENCY', is_required: true, display_order: 5, colSpan: 1 },
+      { id: 'quo-6', api_name: 'notes', label: 'Terms & Notes', field_type: 'MULTI_LINE', is_required: false, display_order: 6, colSpan: 2 },
+    ],
+  },
+  {
+    id: 'sys-expenses',
+    api_name: 'expenses',
+    label_singular: 'Expense',
+    label_plural: 'Expenses',
+    description: 'Bills, vendor payouts, GST input expenses, and operating overheads.',
+    icon: 'Receipt',
+    status: 'ACTIVE',
+    version: 1,
+    is_system: true,
+    module_type: 'SYSTEM',
+    shared_to: 'All Profiles',
+    last_modified: 'Core System',
+    last_modified_by: 'System Core',
+    field_count: 6,
+    fields: [
+      { id: 'exp-1', api_name: 'expense_number', label: 'Expense #', field_type: 'AUTO_NUMBER', is_required: true, display_order: 1, colSpan: 1 },
+      { id: 'exp-2', api_name: 'category', label: 'Category', field_type: 'PICK_LIST', is_required: true, display_order: 2, colSpan: 1 },
+      { id: 'exp-3', api_name: 'expense_date', label: 'Expense Date', field_type: 'DATE', is_required: true, display_order: 3, colSpan: 1 },
+      { id: 'exp-4', api_name: 'amount', label: 'Amount', field_type: 'CURRENCY', is_required: true, display_order: 4, colSpan: 1 },
+      { id: 'exp-5', api_name: 'vendor_name', label: 'Vendor / Payee', field_type: 'SINGLE_LINE', is_required: false, display_order: 5, colSpan: 1 },
+      { id: 'exp-6', api_name: 'notes', label: 'Memo', field_type: 'MULTI_LINE', is_required: false, display_order: 6, colSpan: 2 },
+    ],
+  },
+  {
+    id: 'sys-inventory',
+    api_name: 'inventory',
+    label_singular: 'Inventory Item',
+    label_plural: 'Inventory',
+    description: 'Stock quantities, low-stock thresholds, adjustments, and warehouse movement ledger.',
+    icon: 'Boxes',
+    status: 'ACTIVE',
+    version: 1,
+    is_system: true,
+    module_type: 'SYSTEM',
+    shared_to: 'All Profiles',
+    last_modified: 'Core System',
+    last_modified_by: 'System Core',
+    field_count: 5,
+    fields: [
+      { id: 'st-1', api_name: 'product_id', label: 'Product', field_type: 'LOOKUP', is_required: true, display_order: 1, colSpan: 1 },
+      { id: 'st-2', api_name: 'sku', label: 'SKU', field_type: 'SINGLE_LINE', is_required: false, display_order: 2, colSpan: 1 },
+      { id: 'st-3', api_name: 'quantity_on_hand', label: 'Quantity On Hand', field_type: 'NUMBER', is_required: true, display_order: 3, colSpan: 1 },
+      { id: 'st-4', api_name: 'reorder_level', label: 'Reorder Level', field_type: 'NUMBER', is_required: false, display_order: 4, colSpan: 1 },
+      { id: 'st-5', api_name: 'notes', label: 'Adjustment Notes', field_type: 'MULTI_LINE', is_required: false, display_order: 5, colSpan: 2 },
+    ],
+  },
 ];
 
 export function ModuleBuilderView({
@@ -693,54 +766,15 @@ export function ModuleBuilderView({
     return () => document.removeEventListener('click', handleDocumentClick);
   }, []);
 
-  // Default seed custom blueprints for commercial enterprise billing
-  const defaultCustomModules: CustomModule[] = useMemo(
-    () => [
-      {
-        id: 'mod-contracts',
-        api_name: 'vendor_contracts',
-        label_singular: 'Vendor Contract',
-        label_plural: 'Vendor Contracts',
-        description: 'Vendor service agreements, terms, SLA clauses, and renewal schedules.',
-        icon: 'FolderKanban',
-        status: 'ACTIVE',
-        version: 1,
-        is_system: false,
-        module_type: 'CUSTOM',
-        shared_to: 'All Profiles',
-        last_modified: 'Oct 26, 2026',
-        last_modified_by: 'Admin',
-        field_count: 8,
-      },
-      {
-        id: 'mod-delivery-challans',
-        api_name: 'delivery_challans',
-        label_singular: 'Delivery Challan',
-        label_plural: 'Delivery Challans',
-        description: 'Material dispatch notes, carrier tracking numbers, and delivery verifications.',
-        icon: 'FolderKanban',
-        status: 'ACTIVE',
-        version: 1,
-        is_system: false,
-        module_type: 'CUSTOM',
-        shared_to: 'Logistics & Billing',
-        last_modified: 'Oct 22, 2026',
-        last_modified_by: 'Admin',
-        field_count: 10,
-      },
-    ],
-    []
-  );
-
-  // Load modules from backend API and combine with System Core modules
+  // Load user-created custom modules from PostgreSQL API and combine with System Core Form Modules
   const loadModules = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/custom-modules', {
+      const res = await fetch('/api/v1/custom-modules?status=ALL', {
         headers: { Authorization: `Bearer ${token}` },
       });
-      const data = await res.json();
-      const customList = Array.isArray(data.data) ? data.data : [];
+      const data = await res.json().catch(() => ({}));
+      const customList = res.ok && Array.isArray(data.data) ? data.data : [];
 
       const backendMods: CustomModule[] = customList.map((m: any) => ({
         ...m,
@@ -753,18 +787,9 @@ export function ModuleBuilderView({
           : 'Today',
       }));
 
-      // Combine default custom modules
-      const mergedCustom = [...defaultCustomModules];
-      backendMods.forEach((bm) => {
-        if (!mergedCustom.some((m) => m.api_name === bm.api_name)) {
-          mergedCustom.push(bm);
-        }
-      });
-
-      // Combine System Modules + Custom Modules
-      setModules([...SYSTEM_MODULES_CATALOG, ...mergedCustom]);
+      setModules([...SYSTEM_MODULES_CATALOG, ...backendMods]);
     } catch {
-      setModules([...SYSTEM_MODULES_CATALOG, ...defaultCustomModules]);
+      setModules([...SYSTEM_MODULES_CATALOG]);
     } finally {
       setLoading(false);
     }
@@ -954,7 +979,7 @@ export function ModuleBuilderView({
     }
   };
 
-  // Confirm Create Custom Module
+  // Confirm Create Custom Module (persist in PostgreSQL before adding to directory)
   const handleConfirmCreateNewModule = async () => {
     const plural = newModPlural.trim();
     const singular = newModSingular.trim() || plural;
@@ -962,49 +987,60 @@ export function ModuleBuilderView({
       notifyError('Please enter a plural module name.');
       return;
     }
-    const slug = (newModApiName.trim() || plural.toLowerCase().replace(/[^a-z0-9]/g, '_')).replace(/_+/g, '_');
-    const newMod: CustomModule = {
-      id: `mod-${Date.now()}`,
-      api_name: slug,
-      label_singular: singular,
-      label_plural: plural,
-      icon: 'FolderKanban',
-      status: 'ACTIVE',
-      version: 1,
-      is_system: false,
-      module_type: 'CUSTOM',
-      shared_to: 'All Profiles',
-      last_modified: 'Just now',
-      field_count: 7,
-    };
+    const slug = (newModApiName.trim() || plural.toLowerCase().replace(/[^a-z0-9]/g, '_'))
+      .replace(/_+/g, '_')
+      .replace(/^_+|_+$/g, '');
 
-    setModules((prev) => [newMod, ...prev]);
-    setShowNewModuleModal(false);
-    handleOpenStudio(newMod);
-    notifySuccess(`Created custom module '${plural}'`);
+    if (!token) {
+      notifyError('Authentication required to create a custom module.');
+      return;
+    }
 
-    if (token) {
-      try {
-        const res = await fetch('/api/v1/custom-modules', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            apiName: slug,
-            labelSingular: singular,
-            labelPlural: plural,
-            icon: 'FolderKanban',
-          }),
-        });
-        if (res.ok) {
-          onModulesChanged?.();
-          loadModules();
-        }
-      } catch (e) {
-        console.error('Failed to persist custom module to backend:', e);
+    try {
+      const res = await fetch('/api/v1/custom-modules', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          apiName: slug,
+          labelSingular: singular,
+          labelPlural: plural,
+          icon: 'FolderKanban',
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        notifyError(json?.error?.message || json?.message || 'Failed to create custom module.');
+        return;
       }
+
+      const created = json?.data || {};
+      const persistedMod: CustomModule = {
+        ...created,
+        id: created.id || slug,
+        api_name: created.api_name || slug,
+        label_singular: created.label_singular || singular,
+        label_plural: created.label_plural || plural,
+        icon: created.icon || 'FolderKanban',
+        status: created.status || 'ACTIVE',
+        version: created.version || 1,
+        is_system: false,
+        module_type: 'CUSTOM',
+        shared_to: 'All Profiles',
+        last_modified: 'Just now',
+        field_count: 0,
+      };
+
+      setModules((prev) => [...prev.filter((m) => m.api_name !== persistedMod.api_name), persistedMod]);
+      setShowNewModuleModal(false);
+      handleOpenStudio(persistedMod);
+      notifySuccess(`Created custom module '${persistedMod.label_plural}'`);
+      onModulesChanged?.();
+      loadModules();
+    } catch (e: any) {
+      notifyError(e?.message || 'Failed to persist custom module.');
     }
   };
 
@@ -1015,16 +1051,18 @@ export function ModuleBuilderView({
   const handleToggleModuleStatus = async (mod: CustomModule, e: React.MouseEvent) => {
     e.stopPropagation();
     if (mod.is_system) {
-      notifyError('System modules are permanently active and protected.');
+      notifyError('System modules cannot be deactivated here. Use Remove / Add Back to hide from sidebar.');
       return;
     }
+    const prevStatus = mod.status;
     const newStatus = mod.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     setModules((prev) =>
       prev.map((m) => (m.id === mod.id ? { ...m, status: newStatus } : m))
     );
 
     try {
-      await fetch(`/api/v1/custom-modules/${mod.api_name}`, {
+      const targetId = mod.id || mod.api_name;
+      const res = await fetch(`/api/v1/custom-modules/${encodeURIComponent(targetId)}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
@@ -1032,9 +1070,17 @@ export function ModuleBuilderView({
         },
         body: JSON.stringify({ status: newStatus }),
       });
-      notifySuccess(`Status updated to ${newStatus}`);
-    } catch {
-      notifyError('Failed to persist status change');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || json?.message || 'Failed to update module status.');
+      }
+      notifySuccess(`Custom module status updated to ${newStatus}`);
+      onModulesChanged?.();
+    } catch (err: any) {
+      setModules((prev) =>
+        prev.map((m) => (m.id === mod.id ? { ...m, status: prevStatus } : m))
+      );
+      notifyError(err?.message || 'Failed to persist status change');
     }
   };
 
@@ -1048,21 +1094,22 @@ export function ModuleBuilderView({
     setIsDeleting(true);
     setDeleteError(null);
     try {
-      const targetId = moduleToDelete.id && !String(moduleToDelete.id).startsWith('mod-')
-        ? moduleToDelete.id
-        : moduleToDelete.api_name;
+      const targetId = moduleToDelete.id || moduleToDelete.api_name;
       const res = await fetch(`/api/v1/custom-modules/${encodeURIComponent(targetId)}?force=true`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok && res.status !== 404) {
+      if (!res.ok) {
         throw new Error(data.error?.message || 'Failed to delete module.');
       }
+      const deletedId = moduleToDelete.id;
+      const deletedApi = moduleToDelete.api_name;
+      setModules((prev) => prev.filter((m) => m.id !== deletedId && m.api_name !== deletedApi));
       notifySuccess(`Custom module '${moduleToDelete.label_plural}' permanently deleted.`);
       setModuleToDelete(null);
-      await loadModules();
       onModulesChanged?.();
+      await loadModules();
     } catch (err: any) {
       const msg = err.message || 'Failed to delete module.';
       setDeleteError(msg);
@@ -2064,6 +2111,10 @@ export function ModuleBuilderView({
         return <Building2 className="h-4.5 w-4.5" />;
       case 'ShoppingBag':
         return <ShoppingBag className="h-4.5 w-4.5" />;
+      case 'FileSpreadsheet':
+        return <FileSpreadsheet className="h-4.5 w-4.5" />;
+      case 'Boxes':
+        return <Boxes className="h-4.5 w-4.5" />;
       default:
         return <FolderKanban className="h-4.5 w-4.5" />;
     }
@@ -2355,7 +2406,7 @@ export function ModuleBuilderView({
                                   : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-200'
                               }`}
                             >
-                              <Check className="h-3 w-3" />
+                              {isHidden ? <EyeOff className="h-3 w-3" /> : <Check className="h-3 w-3" />}
                               <span>{isHidden ? 'Hidden (Add Back)' : 'Visible'}</span>
                             </button>
                           ) : (
@@ -2377,19 +2428,35 @@ export function ModuleBuilderView({
                           </span>
                         )
                       ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => handleToggleModuleStatus(mod, e)}
-                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
-                            mod.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-muted-foreground/30'
-                          }`}
-                        >
-                          <span
-                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                              mod.status === 'ACTIVE' ? 'translate-x-4' : 'translate-x-0'
+                        <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={(e) => handleToggleModuleStatus(mod, e)}
+                            title={mod.status === 'ACTIVE' ? 'Deactivate custom module' : 'Activate custom module'}
+                            className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-hidden ${
+                              mod.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-muted-foreground/30'
                             }`}
-                          />
-                        </button>
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
+                                mod.status === 'ACTIVE' ? 'translate-x-4' : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteError(null);
+                              setModuleToDelete(mod);
+                            }}
+                            title="Permanently delete custom module"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-200 dark:border-rose-800/70 bg-rose-50/70 dark:bg-rose-950/30 hover:bg-rose-100 dark:hover:bg-rose-950/60 text-rose-700 dark:text-rose-300 text-[10.5px] font-medium cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       )}
                     </td>
                   </tr>

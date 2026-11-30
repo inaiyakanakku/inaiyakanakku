@@ -296,6 +296,8 @@ export type SettingsSubTab =
   | 'copy_customizations'
   | 'users'
   | 'rbac'
+  | 'data_import'
+  | 'data_export'
   | 'audit'
   | 'health';
 
@@ -368,6 +370,13 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'settings/all-users': { tab: 'settings', subTab: 'all_users' },
   'settings/all_users': { tab: 'settings', subTab: 'all_users' },
   'settings/rbac': { tab: 'settings', subTab: 'rbac' },
+  'settings/data_import': { tab: 'settings', subTab: 'data_import' },
+  'settings/data-import': { tab: 'settings', subTab: 'data_import' },
+  'settings/data_export': { tab: 'settings', subTab: 'data_export' },
+  'settings/data-export': { tab: 'settings', subTab: 'data_export' },
+  'settings/data-administration': { tab: 'settings', subTab: 'data_import' },
+  'settings/data_administration': { tab: 'settings', subTab: 'data_import' },
+  'data-administration': { tab: 'settings', subTab: 'data_import' },
   'settings/audit': { tab: 'settings', subTab: 'audit' },
   'settings/health': { tab: 'settings', subTab: 'health' },
   'settings/thermal-print': { tab: 'settings', subTab: 'thermal_print' },
@@ -586,7 +595,12 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
   if (first === 'settings') {
     const rawSub = parts[1] || 'profile';
     const normalizedSub = rawSub.replace(/-/g, '_').toLowerCase();
-    const cleanSub = (normalizedSub === 'preferences' ? 'appearance' : normalizedSub) as SettingsSubTab;
+    const mappedSub = normalizedSub === 'preferences'
+      ? 'appearance'
+      : normalizedSub === 'data_administration'
+      ? 'data_import'
+      : normalizedSub;
+    const cleanSub = mappedSub as SettingsSubTab;
     if (cleanSub === 'templates' || (cleanSub as any) === 'template_builder') {
       if (parts[2] === 'create' || parts[2] === 'new') {
         return { tab: 'settings', subTab: 'templates', isCreate: true };
@@ -1268,6 +1282,7 @@ export default function App() {
       loadCompanyProfile(token);
       loadGstProfile(token);
       loadSequences(token);
+      loadAuditEvents(token);
     } else if (currentTab === 'users') {
       loadMembers(token);
       loadAvailableRoles(token);
@@ -1623,23 +1638,21 @@ export default function App() {
           headers: { Authorization: `Bearer ${authToken}` },
         }).catch(() => null),
       ]);
+      let loadedCustomMods: CustomModuleSummary[] = [];
       if (customModRes && customModRes.ok) {
         const cmJson = await customModRes.json().catch(() => null);
         const cmRows = Array.isArray(cmJson?.data) ? cmJson.data : [];
-        setCustomModulesList(
-          cmRows.map((m: any) => ({
-            id: m.id,
-            api_name: m.api_name,
-            label_plural: m.label_plural,
-            label_singular: m.label_singular,
-            description: m.description,
-            icon: m.icon,
-            status: m.status,
-          }))
-        );
-      } else {
-        setCustomModulesList([]);
+        loadedCustomMods = cmRows.map((m: any) => ({
+          id: m.id,
+          api_name: m.api_name,
+          label_plural: m.label_plural,
+          label_singular: m.label_singular,
+          description: m.description,
+          icon: m.icon,
+          status: m.status,
+        }));
       }
+      setCustomModulesList(loadedCustomMods);
       if (settingsRes && settingsRes.ok) {
         const sJson = await settingsRes.json().catch(() => null);
         if (sJson?.data && sJson.data.pos_billing_enabled !== undefined) {
@@ -1653,9 +1666,9 @@ export default function App() {
           setGstComplianceConfig(DEFAULT_GST_COMPLIANCE_CONFIG);
         }
         if (sJson?.data?.module_navigation_config) {
-          setModuleNavigationConfig(normalizeModuleNavigationConfig(sJson.data.module_navigation_config));
+          setModuleNavigationConfig(normalizeModuleNavigationConfig(sJson.data.module_navigation_config, loadedCustomMods));
         } else {
-          setModuleNavigationConfig(DEFAULT_MODULE_NAV_CONFIG);
+          setModuleNavigationConfig(normalizeModuleNavigationConfig(DEFAULT_MODULE_NAV_CONFIG, loadedCustomMods));
         }
       }
       if (res.ok) {

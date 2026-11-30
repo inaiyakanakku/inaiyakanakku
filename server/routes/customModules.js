@@ -83,6 +83,8 @@ export function createCustomModulesRouter(db, authenticate) {
       if (status !== 'ALL') {
         query += ` AND cm.status = $2`;
         params.push(status);
+      } else {
+        query += ` AND cm.status != 'ARCHIVED'`;
       }
 
       query += ` GROUP BY cm.id, u_upd.display_name, u_cr.display_name ORDER BY cm.label_singular ASC;`;

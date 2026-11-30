@@ -1,5 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
+import { allocateOrgRecordId, generatePublicId, serializeRecord } from '../services/idAllocator.js';
+import { recordAudit } from '../middleware/audit.js';
 
 export function createDataManagementRouter(db, authenticate) {
   const router = express.Router();
@@ -23,18 +25,36 @@ export function createDataManagementRouter(db, authenticate) {
         const rowNum = i + 1;
 
         if (targetEntity === 'CUSTOMERS') {
-          if (!row.displayName || !row.displayName.trim()) {
+          if (!row.displayName || !String(row.displayName).trim()) {
             errors.push({ row: rowNum, field: 'displayName', message: 'Customer name is required.' });
           }
-          if (row.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(row.gstin.trim())) {
+          if (row.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/.test(String(row.gstin).trim().toUpperCase())) {
             errors.push({ row: rowNum, field: 'gstin', message: `Invalid GSTIN format: "${row.gstin}". Must be 15 chars.` });
           }
         } else if (targetEntity === 'PRODUCTS') {
-          if (!row.name || !row.name.trim()) {
+          if (!row.name || !String(row.name).trim()) {
             errors.push({ row: rowNum, field: 'name', message: 'Product name is required.' });
           }
-          if (row.sellingPrice !== undefined && isNaN(parseFloat(row.sellingPrice))) {
+          if (row.sellingPrice !== undefined && row.sellingPrice !== '' && isNaN(parseFloat(row.sellingPrice))) {
             errors.push({ row: rowNum, field: 'sellingPrice', message: 'Selling price must be a valid number.' });
+          }
+          if (row.taxRate !== undefined && row.taxRate !== '' && isNaN(parseFloat(row.taxRate))) {
+            errors.push({ row: rowNum, field: 'taxRate', message: 'Tax rate must be a valid number.' });
+          }
+        } else if (targetEntity === 'EXPENSES') {
+          if (!row.categoryName || !String(row.categoryName).trim()) {
+            errors.push({ row: rowNum, field: 'categoryName', message: 'Expense category is required.' });
+          }
+          const amt = parseFloat(row.amount);
+          if (isNaN(amt) || amt <= 0) {
+            errors.push({ row: rowNum, field: 'amount', message: 'Expense amount must be a positive number.' });
+          }
+        } else if (targetEntity === 'ACCOUNTS') {
+          if (!row.accountCode || !String(row.accountCode).trim()) {
+            errors.push({ row: rowNum, field: 'accountCode', message: 'Account code is required.' });
+          }
+          if (!row.accountName || !String(row.accountName).trim()) {
+            errors.push({ row: rowNum, field: 'accountName', message: 'Account name is required.' });
           }
         }
 
@@ -81,44 +101,69 @@ export function createDataManagementRouter(db, authenticate) {
 
         try {
           if (targetEntity === 'CUSTOMERS') {
-            if (!row.displayName) {
+            if (!row.displayName || !String(row.displayName).trim()) {
               throw new Error('Customer display name is required.');
             }
-            const code = row.customerCode || `CUST-IMP-${Date.now()}-${i}`;
+            const code = (row.customerCode && String(row.customerCode).trim()) || `CUST-IMP-${Date.now()}-${i}`;
+            const rawCustType = String(row.customerType || 'RETAIL').trim().toUpperCase();
+            const custType = ['RETAIL', 'WHOLESALE', 'CORPORATE'].includes(rawCustType) ? rawCustType : 'RETAIL';
+            const cleanGstin = row.gstin && String(row.gstin).trim() ? String(row.gstin).trim().toUpperCase() : null;
+            const orgRecordId = await allocateOrgRecordId(companyId, 'customers', db);
+            const publicId = generatePublicId();
             await db.query(
               `INSERT INTO customers (
-                company_id, customer_code, display_name, customer_type, gstin, phone, email
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+                company_id, customer_code, display_name, legal_name, customer_type,
+                gstin, gst_registration_status, phone, email, billing_address, shipping_address, notes,
+                created_by, public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
               ON CONFLICT (company_id, customer_code) DO NOTHING;`,
               [
                 companyId,
-                code.trim(),
-                row.displayName.trim(),
-                row.customerType || 'RETAIL',
-                row.gstin ? row.gstin.trim() : null,
-                row.phone || null,
-                row.email || null,
+                code,
+                String(row.displayName).trim(),
+                row.legalName ? String(row.legalName).trim() : null,
+                custType,
+                cleanGstin,
+                cleanGstin ? 'REGISTERED' : 'UNREGISTERED',
+                row.phone ? String(row.phone).trim() : null,
+                row.email ? String(row.email).trim().toLowerCase() : null,
+                row.billingAddress ? String(row.billingAddress).trim() : null,
+                row.shippingAddress ? String(row.shippingAddress).trim() : null,
+                row.notes ? String(row.notes).trim() : null,
+                userId,
+                publicId,
+                orgRecordId,
               ]
             );
             successCount++;
           } else if (targetEntity === 'PRODUCTS') {
-            if (!row.name) {
+            if (!row.name || !String(row.name).trim()) {
               throw new Error('Product name is required.');
             }
-            const sku = row.sku || `SKU-IMP-${Date.now()}-${i}`;
-            const price = parseFloat(row.sellingPrice || 100);
+            const sku = (row.sku && String(row.sku).trim()) || `SKU-IMP-${Date.now()}-${i}`;
+            const price = parseFloat(row.sellingPrice !== undefined && row.sellingPrice !== '' ? row.sellingPrice : 100);
+            const rawMeas = String(row.measurementType || 'QUANTITY').trim().toUpperCase();
+            const measType = ['WEIGHT', 'VOLUME', 'QUANTITY'].includes(rawMeas) ? rawMeas : 'QUANTITY';
+            const taxVal = parseFloat(row.taxRate !== undefined && row.taxRate !== '' ? row.taxRate : 5);
+            const orgRecordId = await allocateOrgRecordId(companyId, 'products', db);
+            const publicId = generatePublicId();
             const prodRes = await db.query(
               `INSERT INTO products (
-                company_id, name, sku, hsn_sac, measurement_type, tax_rate, sale_status
-              ) VALUES ($1, $2, $3, $4, 'QUANTITY', $5, 'AVAILABLE')
-              ON CONFLICT (company_id, sku) DO UPDATE SET name = EXCLUDED.name
+                company_id, name, description, sku, hsn_sac, measurement_type, tax_rate, sale_status,
+                public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'AVAILABLE', $8, $9)
+              ON CONFLICT (company_id, sku) DO UPDATE SET name = EXCLUDED.name, tax_rate = EXCLUDED.tax_rate
               RETURNING id;`,
               [
                 companyId,
-                row.name.trim(),
-                sku.trim(),
-                row.hsnSac || '1904',
-                parseFloat(row.taxRate || 5),
+                String(row.name).trim(),
+                row.description ? String(row.description).trim() : null,
+                sku,
+                row.hsnSac ? String(row.hsnSac).trim() : '1904',
+                measType,
+                isNaN(taxVal) ? 5 : taxVal,
+                publicId,
+                orgRecordId,
               ]
             );
 
@@ -127,23 +172,101 @@ export function createDataManagementRouter(db, authenticate) {
               await db.query(
                 `INSERT INTO product_pricing_profiles (
                   company_id, product_id, measurement_type, selling_mode, unit_rate
-                ) VALUES ($1, $2, 'QUANTITY', 'UNIT_RATE', $3)
+                ) VALUES ($1, $2, $3, 'UNIT_RATE', $4)
                 ON CONFLICT (company_id, product_id) DO UPDATE SET unit_rate = EXCLUDED.unit_rate;`,
-                [companyId, prodId, price]
+                [companyId, prodId, measType, isNaN(price) ? 100 : price]
               );
 
-              const stockQty = parseFloat(row.stockQuantity || 50);
-              if (stockQty > 0) {
+              const stockQty = parseFloat(row.stockQuantity !== undefined && row.stockQuantity !== '' ? row.stockQuantity : 0);
+              if (!isNaN(stockQty) && stockQty > 0) {
                 const movNum = `MOV-IMP-${Date.now()}-${i}`;
                 await db.query(
                   `INSERT INTO stock_movements (
                     company_id, movement_number, product_id, product_name, movement_type, quantity, unit_cost, notes
                   ) VALUES ($1, $2, $3, $4, 'OPENING_STOCK', $5, $6, 'Imported opening balance')
                   ON CONFLICT (company_id, movement_number) DO NOTHING;`,
-                  [companyId, movNum, prodId, row.name.trim(), stockQty, price * 0.7]
+                  [companyId, movNum, prodId, String(row.name).trim(), stockQty, (isNaN(price) ? 100 : price) * 0.7]
                 );
               }
             }
+            successCount++;
+          } else if (targetEntity === 'EXPENSES') {
+            if (!row.categoryName || !String(row.categoryName).trim()) {
+              throw new Error('Expense category name is required.');
+            }
+            const amountVal = parseFloat(row.amount);
+            if (isNaN(amountVal) || amountVal <= 0) {
+              throw new Error('Expense amount must be a positive number.');
+            }
+            const catName = String(row.categoryName).trim();
+            const catRes = await db.query(
+              `INSERT INTO expense_categories (company_id, name, is_tax_deductible)
+               VALUES ($1, $2, true)
+               ON CONFLICT (company_id, name) DO UPDATE SET name = EXCLUDED.name
+               RETURNING id;`,
+              [companyId, catName]
+            );
+            const categoryId = catRes.rows[0]?.id || null;
+            const taxVal = parseFloat(row.taxAmount !== undefined && row.taxAmount !== '' ? row.taxAmount : 0) || 0;
+            const totalAmount = Math.round((amountVal + taxVal) * 100) / 100;
+            const rawMethod = String(row.paymentMethod || 'BANK_TRANSFER').trim().toUpperCase();
+            const payMethod = ['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'OTHER'].includes(rawMethod) ? rawMethod : 'BANK_TRANSFER';
+            const expNum = (row.expenseNumber && String(row.expenseNumber).trim()) || `EXP-IMP-${Date.now()}-${i}`;
+            const expDate = row.expenseDate && String(row.expenseDate).trim() ? String(row.expenseDate).trim().slice(0, 10) : new Date().toISOString().slice(0, 10);
+            const orgRecordId = await allocateOrgRecordId(companyId, 'expenses', db);
+            const publicId = generatePublicId();
+            await db.query(
+              `INSERT INTO expenses (
+                company_id, expense_number, category_id, category_name, vendor_name,
+                amount, tax_amount, total_amount, payment_method, reference_number, expense_date, notes, status,
+                public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'PAID', $13, $14)
+              ON CONFLICT (company_id, expense_number) DO NOTHING;`,
+              [
+                companyId,
+                expNum,
+                categoryId,
+                catName,
+                row.vendorName ? String(row.vendorName).trim() : null,
+                amountVal,
+                taxVal,
+                totalAmount,
+                payMethod,
+                row.referenceNumber ? String(row.referenceNumber).trim() : null,
+                expDate,
+                row.notes ? String(row.notes).trim() : null,
+                publicId,
+                orgRecordId,
+              ]
+            );
+            successCount++;
+          } else if (targetEntity === 'ACCOUNTS') {
+            if (!row.accountCode || !String(row.accountCode).trim() || !row.accountName || !String(row.accountName).trim()) {
+              throw new Error('Account code and account name are required.');
+            }
+            const rawAccType = String(row.accountType || 'ASSET').trim().toUpperCase();
+            const accType = ['ASSET', 'LIABILITY', 'EQUITY', 'REVENUE', 'EXPENSE'].includes(rawAccType) ? rawAccType : 'ASSET';
+            const balanceVal = parseFloat(row.balance !== undefined && row.balance !== '' ? row.balance : 0) || 0;
+            const orgRecordId = await allocateOrgRecordId(companyId, 'accounts', db);
+            const publicId = generatePublicId();
+            await db.query(
+              `INSERT INTO accounts (
+                company_id, account_code, account_name, account_type, classification, balance, currency, status,
+                public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, 'ACTIVE', $8, $9)
+              ON CONFLICT (company_id, account_code) DO UPDATE SET account_name = EXCLUDED.account_name;`,
+              [
+                companyId,
+                String(row.accountCode).trim(),
+                String(row.accountName).trim(),
+                accType,
+                row.classification ? String(row.classification).trim().toUpperCase() : 'CURRENT_ASSET',
+                balanceVal,
+                row.currency ? String(row.currency).trim().toUpperCase() : 'INR',
+                publicId,
+                orgRecordId,
+              ]
+            );
             successCount++;
           }
         } catch (itemErr) {
@@ -173,6 +296,16 @@ export function createDataManagementRouter(db, authenticate) {
           userId,
         ]
       );
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: userId,
+        action: 'DATA_IMPORT',
+        targetType: 'import_job',
+        targetId: jobRes.rows[0]?.id || null,
+        details: { targetEntity, fileName, totalRows: rows.length, successCount, errorCount: errors.length },
+        ipAddress: req.ip,
+      });
 
       return res.status(201).json({
         data: {
@@ -692,6 +825,108 @@ export function createDataManagementRouter(db, authenticate) {
         };
         rowCount = invoicesRows.length + cnRows.length;
         exportData = JSON.stringify(pack, null, 2);
+      } else if (exportType === 'CUSTOMERS_CSV' || exportType === 'CUSTOMERS') {
+        const custRes = await db.query(
+          `SELECT customer_code, display_name, legal_name, customer_type, phone, email, gstin, billing_address, status
+           FROM customers WHERE company_id = $1 AND status != 'ARCHIVED' ORDER BY display_name ASC;`,
+          [companyId]
+        );
+        const rows = serializeRecord(custRes.rows);
+        rowCount = rows.length;
+        if (format === 'CSV') {
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const lines = ['Customer Code,Customer Name,Legal Name,Type,Phone,Email,GSTIN,Billing Address,Status'];
+          rows.forEach((r) => {
+            lines.push([esc(r.customer_code), esc(r.display_name), esc(r.legal_name), esc(r.customer_type), esc(r.phone), esc(r.email), esc(r.gstin), esc(r.billing_address), esc(r.status)].join(','));
+          });
+          exportData = lines.join('\n');
+        } else {
+          exportData = JSON.stringify(rows, null, 2);
+        }
+      } else if (exportType === 'PRODUCTS_CSV' || exportType === 'PRODUCTS') {
+        const prodRes = await db.query(
+          `SELECT p.name, p.sku, p.hsn_sac, p.measurement_type, p.tax_rate, p.sale_status, p.description, pp.unit_rate AS selling_price
+           FROM products p
+           LEFT JOIN product_pricing_profiles pp ON pp.product_id = p.id
+           WHERE p.company_id = $1 AND p.sale_status != 'ARCHIVED' ORDER BY p.name ASC;`,
+          [companyId]
+        );
+        const rows = serializeRecord(prodRes.rows);
+        rowCount = rows.length;
+        if (format === 'CSV') {
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const lines = ['Product Name,SKU,HSN/SAC,Measurement Type,Selling Price,Tax Rate,Status,Description'];
+          rows.forEach((r) => {
+            lines.push([esc(r.name), esc(r.sku), esc(r.hsn_sac), esc(r.measurement_type), esc(r.selling_price), esc(r.tax_rate), esc(r.sale_status), esc(r.description)].join(','));
+          });
+          exportData = lines.join('\n');
+        } else {
+          exportData = JSON.stringify(rows, null, 2);
+        }
+      } else if (exportType === 'EXPENSES_CSV' || exportType === 'EXPENSES') {
+        const expRes = await db.query(
+          `SELECT expense_number, category_name, vendor_name, amount, tax_amount, total_amount, payment_method, expense_date, reference_number, notes, status
+           FROM expenses WHERE company_id = $1 ORDER BY expense_date DESC, created_at DESC;`,
+          [companyId]
+        );
+        const rows = serializeRecord(expRes.rows);
+        rowCount = rows.length;
+        if (format === 'CSV') {
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const lines = ['Expense #,Category,Vendor,Amount,Tax Amount,Total Amount,Payment Method,Date,Reference,Notes,Status'];
+          rows.forEach((r) => {
+            lines.push([esc(r.expense_number), esc(r.category_name), esc(r.vendor_name), esc(r.amount), esc(r.tax_amount), esc(r.total_amount), esc(r.payment_method), esc(r.expense_date), esc(r.reference_number), esc(r.notes), esc(r.status)].join(','));
+          });
+          exportData = lines.join('\n');
+        } else {
+          exportData = JSON.stringify(rows, null, 2);
+        }
+      } else if (exportType === 'ACCOUNTS_CSV' || exportType === 'ACCOUNTS') {
+        const accRes = await db.query(
+          `SELECT account_code, account_name, account_type, classification, balance, currency, status
+           FROM accounts WHERE company_id = $1 ORDER BY account_code ASC;`,
+          [companyId]
+        );
+        const rows = serializeRecord(accRes.rows);
+        rowCount = rows.length;
+        if (format === 'CSV') {
+          const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+          const lines = ['Account Code,Account Name,Account Type,Classification,Balance,Currency,Status'];
+          rows.forEach((r) => {
+            lines.push([esc(r.account_code), esc(r.account_name), esc(r.account_type), esc(r.classification), esc(r.balance), esc(r.currency), esc(r.status)].join(','));
+          });
+          exportData = lines.join('\n');
+        } else {
+          exportData = JSON.stringify(rows, null, 2);
+        }
+      } else if (String(exportType).startsWith('CUSTOM_MODULE:')) {
+        const modApi = String(exportType).slice('CUSTOM_MODULE:'.length).trim();
+        const modRes = await db.query(
+          `SELECT id, api_name FROM custom_modules WHERE company_id = $1 AND api_name = $2 LIMIT 1;`,
+          [companyId, modApi]
+        );
+        if (modRes.rows.length > 0) {
+          const modId = modRes.rows[0].id;
+          const [fieldsRes, recRes] = await Promise.all([
+            db.query(`SELECT api_name, label FROM custom_fields WHERE module_id = $1 AND status != 'ARCHIVED' ORDER BY display_order ASC;`, [modId]),
+            db.query(`SELECT record_number, data, status, created_at FROM custom_records WHERE company_id = $1 AND module_id = $2 AND status != 'ARCHIVED' ORDER BY created_at DESC;`, [companyId, modId]),
+          ]);
+          const fields = fieldsRes.rows;
+          const records = recRes.rows;
+          rowCount = records.length;
+          if (format === 'CSV') {
+            const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+            const headers = ['Record #', ...fields.map((f) => f.label || f.api_name), 'Status'];
+            const lines = [headers.map(esc).join(',')];
+            records.forEach((rec) => {
+              const payload = typeof rec.data === 'string' ? (() => { try { return JSON.parse(rec.data); } catch { return {}; } })() : (rec.data || {});
+              lines.push([esc(rec.record_number || ''), ...fields.map((f) => esc(payload[f.api_name] ?? '')), esc(rec.status)].join(','));
+            });
+            exportData = lines.join('\n');
+          } else {
+            exportData = JSON.stringify(records, null, 2);
+          }
+        }
       }
 
       // Record in export_jobs
@@ -702,6 +937,16 @@ export function createDataManagementRouter(db, authenticate) {
         RETURNING *;`,
         [companyId, jobNumber, exportType, format, rowCount, exportData, userId]
       );
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: userId,
+        action: 'DATA_EXPORT',
+        targetType: 'export_job',
+        targetId: jobRes.rows[0]?.id || null,
+        details: { exportType, format, rowCount },
+        ipAddress: req.ip,
+      });
 
       return res.status(201).json({
         data: {
