@@ -639,11 +639,12 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     const allTokens = mergeGroups.flatMap((g) => (g.tokens || []).map((t) => t.token));
     expect(allTokens).toContain('${document.gross_total_incl_gst}');
 
-    // 4. Template renders Total Amount (Incl. GST) -> Discount -> GST Breakup (Taxable Total, CGST, SGST) -> Already Paid -> Total / Balance Due
+    // 4. Template renders Total Amount (Incl. GST) -> Discount -> Taxable Total -> CGST -> SGST -> Invoice Total -> Already Paid -> Total / Balance Due
     const templateHtml = `
-      <div data-block="totals" data-totals-mode="inclusive">
+      <div data-block="totals" data-totals-mode="inclusive" style="display: flex; justify-content: flex-end; width: 100%;">
         <div class="right-pane">
           <div class="grand-total-row"><span>Total</span><span>₹\${document.net_amount}</span></div>
+          <div>Amount in words: \${document.amount_in_words}</div>
         </div>
       </div>
     `;
@@ -666,25 +667,26 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
       ],
     });
 
-    const idxGross = compiledPaid.indexOf('Total Amount (Incl. GST)');
-    const idxDisc = compiledPaid.indexOf('Discount');
-    const idxBreakup = compiledPaid.indexOf('GST Breakup (Post-Discount)');
-    const idxTaxable = compiledPaid.indexOf('Taxable Total');
-    const idxCgst = compiledPaid.indexOf('CGST');
-    const idxSgst = compiledPaid.indexOf('SGST');
-    const idxInvTotal = compiledPaid.indexOf('Invoice Total');
-    const idxPaid = compiledPaid.indexOf('Already Paid');
-    const idxBalance = compiledPaid.indexOf('Total / Balance Due');
+    const idxGross = compiledPaid.indexOf('Total Amount (Incl. GST):');
+    const idxDisc = compiledPaid.indexOf('Discount:');
+    const idxTaxable = compiledPaid.indexOf('Taxable Total:');
+    const idxCgst = compiledPaid.indexOf('CGST:');
+    const idxSgst = compiledPaid.indexOf('SGST:');
+    const idxInvTotal = compiledPaid.indexOf('Invoice Total:');
+    const idxPaid = compiledPaid.indexOf('Already Paid:');
+    const idxBalance = compiledPaid.indexOf('Total / Balance Due:');
 
     expect(idxGross).toBeGreaterThan(-1);
     expect(idxDisc).toBeGreaterThan(idxGross);
-    expect(idxBreakup).toBeGreaterThan(idxDisc);
-    expect(idxTaxable).toBeGreaterThan(idxBreakup);
+    expect(idxTaxable).toBeGreaterThan(idxDisc);
     expect(idxCgst).toBeGreaterThan(idxTaxable);
     expect(idxSgst).toBeGreaterThan(idxCgst);
     expect(idxInvTotal).toBeGreaterThan(idxSgst);
     expect(idxPaid).toBeGreaterThan(idxInvTotal);
     expect(idxBalance).toBeGreaterThan(idxPaid);
+    expect(compiledPaid).toContain('margin-left: auto');
+    expect(compiledPaid).toContain('display: flex; justify-content: space-between');
+    expect(compiledPaid).toContain('Amount in words:');
     expect(compiledPaid).toContain('₹1050.00');
     expect(compiledPaid).toContain('- ₹50.00');
     expect(compiledPaid).toContain('₹952.38');
@@ -692,7 +694,7 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(compiledPaid).toContain('- ₹400.00');
     expect(compiledPaid).toContain('₹600.00');
 
-    // 5. Unpaid invoice collapses Invoice Total + Balance Due into a single "Total" row
+    // 5. Unpaid invoice collapses Invoice Total + Balance Due into a single "Total:" row
     const compiledUnpaid = compileTemplateHtml(templateHtml, {
       company: { legal_name: 'AK Millets', gstin: '33AABCU9603R1ZM', gst_enabled: true },
       document: {
@@ -712,7 +714,7 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     });
     expect(compiledUnpaid).not.toContain('Already Paid');
     expect(compiledUnpaid).not.toContain('Invoice Total');
-    expect(compiledUnpaid).toContain('<span class="total-label bold">Total</span>');
+    expect(compiledUnpaid).toContain('Total:</span>');
     expect(compiledUnpaid).toContain('₹1000.00');
   });
 });

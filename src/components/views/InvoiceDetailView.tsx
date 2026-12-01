@@ -563,6 +563,16 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               margin-bottom: 0 !important;
               box-sizing: border-box !important;
             }
+            .invoice-tab-preview-container [data-block="totals"] > div:only-child,
+            .invoice-tab-preview-container [data-block="totals"] > .right-pane:last-child {
+              margin-left: auto !important;
+            }
+            .invoice-tab-preview-container .right-pane .calc-row,
+            .invoice-tab-preview-container .right-pane .grand-total-row {
+              display: flex !important;
+              justify-content: space-between !important;
+              align-items: center !important;
+            }
             .invoice-tab-preview-container [data-block="totals"] > div:first-child:not(:last-child):not([style*="margin-left"]),
             .invoice-tab-preview-container [data-block="bank-details"]:not([style*="margin-left"]),
             .invoice-tab-preview-container .bank-details-box:not([style*="margin-left"]) {
@@ -1348,34 +1358,29 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="my-1 px-2.5 py-2 rounded-md border border-border bg-muted/30 space-y-1">
-                      <div className="text-[10px] font-semibold text-muted-foreground">
-                        GST Breakup (Post-Discount)
-                      </div>
-                      <div className="flex items-center justify-between text-muted-foreground">
-                        <span>Taxable Total</span>
-                        <span className="font-mono font-semibold text-foreground">
-                          ₹{ledgerTotals.subtotalNum.toFixed(2)}
-                        </span>
-                      </div>
-                      {ledgerTotals.igstNum > 0 ? (
-                        <div className="flex items-center justify-between text-muted-foreground">
-                          <span>IGST</span>
-                          <span className="font-mono text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="flex items-center justify-between text-muted-foreground">
-                            <span>CGST</span>
-                            <span className="font-mono text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
-                          </div>
-                          <div className="flex items-center justify-between text-muted-foreground">
-                            <span>SGST</span>
-                            <span className="font-mono text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
-                          </div>
-                        </>
-                      )}
+                    <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                      <span>Taxable Total</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        ₹{ledgerTotals.subtotalNum.toFixed(2)}
+                      </span>
                     </div>
+                    {ledgerTotals.igstNum > 0 ? (
+                      <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                        <span>IGST</span>
+                        <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                          <span>CGST</span>
+                          <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
+                        </div>
+                        <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
+                          <span>SGST</span>
+                          <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
+                        </div>
+                      </>
+                    )}
                   </>
                 ) : (
                   <>

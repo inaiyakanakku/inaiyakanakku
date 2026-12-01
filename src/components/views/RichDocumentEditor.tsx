@@ -8336,15 +8336,12 @@ export function RichDocumentEditor({
         <span>- ₹\${document.already_paid}</span>
       </div>`
         : isInclusiveSummaryFormat
-          ? `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Total Amount (Incl. GST):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total_incl_gst}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.total_discount}</span></div>
-      <div class="gst-breakup-box" style="margin: 6px 0; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f8fafc;">
-        <div style="font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 2px;">GST Breakup (Post-Discount)</div>
-        <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
-        <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-        <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>`
+          ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount (Incl. GST):</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.gross_total_incl_gst}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Taxable Total:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.subtotal}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">CGST:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.cgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">SGST:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.sgst_total}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Already Paid:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.already_paid}</span></div>`
           : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Grand Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.item_discount_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
@@ -17051,17 +17048,14 @@ export function RichDocumentEditor({
       sectionHtml = getLineItemsSnippet();
     } else if (sectionType === 'TOTALS_BLOCK' || sectionType === 'TOTALS_ONLY' || sectionType === 'TOTALS_INCLUSIVE') {
       const inclusiveTotalsRowsHtml = `
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Total Amount (Incl. GST):</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total_incl_gst}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.total_discount}</span></div>
-    <div class="gst-breakup-box" style="margin: 6px 0; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f8fafc;">
-      <div style="font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 2px;">GST Breakup (Post-Discount)</div>
-      <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 2px 0; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
-    </div>
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
-      <span>Total:</span><span style="font-size: 16px;">₹\${document.net_amount}</span>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount (Incl. GST):</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.gross_total_incl_gst}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Taxable Total:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.subtotal}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">CGST:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.cgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">SGST:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.sgst_total}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Already Paid:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.already_paid}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
+      <span>Total:</span><span style="font-size: 16px; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.net_amount}</span>
     </div>
     <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>`;
 
@@ -24809,17 +24803,23 @@ export function RichDocumentEditor({
                               <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[240px] ml-auto'}`}>
                                 <div className="flex justify-between pb-1 border-b border-slate-100">
                                   <span className="text-slate-500 font-medium">Total Amount (Incl. GST):</span>
-                                  <span className="font-semibold">₹1,050.00</span>
+                                  <span className="font-semibold text-slate-800">₹1,050.00</span>
                                 </div>
                                 <div className="flex justify-between pb-1 border-b border-slate-100 text-emerald-600">
                                   <span className="font-medium">Discount:</span>
                                   <span className="font-semibold">- ₹50.00</span>
                                 </div>
-                                <div className="my-1 px-2 py-1 rounded border border-slate-200 bg-slate-50 space-y-0.5 text-[11px]">
-                                  <div className="text-[10px] font-semibold text-slate-500">GST Breakup (Post-Discount)</div>
-                                  <div className="flex justify-between"><span>Taxable Total:</span><span className="font-medium">₹952.38</span></div>
-                                  <div className="flex justify-between text-slate-600"><span>CGST:</span><span>₹23.81</span></div>
-                                  <div className="flex justify-between text-slate-600"><span>SGST:</span><span>₹23.81</span></div>
+                                <div className="flex justify-between pb-1 border-b border-slate-100">
+                                  <span className="text-slate-500">Taxable Total:</span>
+                                  <span className="font-semibold text-slate-800">₹952.38</span>
+                                </div>
+                                <div className="flex justify-between pb-1 border-b border-slate-100 text-slate-600">
+                                  <span className="text-slate-500">CGST:</span>
+                                  <span className="font-semibold text-slate-800">₹23.81</span>
+                                </div>
+                                <div className="flex justify-between pb-1 border-b border-slate-100 text-slate-600">
+                                  <span className="text-slate-500">SGST:</span>
+                                  <span className="font-semibold text-slate-800">₹23.81</span>
                                 </div>
                                 <div
                                   className="flex justify-between pt-1.5 font-bold text-sm text-slate-900 border-t-[1.5px]"

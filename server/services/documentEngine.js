@@ -1795,10 +1795,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     compiled = compiled.replace(/<tr\b(?:(?!<\/?tr\b)[\s\S])*?Already\s+Paid:?(?:(?!<\/?tr\b)[\s\S])*?<\/tr>/gi, '');
   }
 
-  // B. Normalize standard invoice Totals pane (.right-pane) into Option 1 breakdown:
-  //    - GST enabled: Grand Total -> Discount -> Taxable Total -> Extra Discount -> CGST/SGST (or IGST) -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
-  //    - GST disabled: Subtotal -> Discount -> Extra Discount -> Round Off (if != 0) -> Already Paid (if > 0) -> Net Amount
-  const replaceRightPaneTotals = (html, innerHtml) => {
+  const hasCalcRowCss = /\.calc-row\s*\{/i.test(`${String(css || '')}\n${compiled}`);
+
+  // B. Normalize invoice Totals pane (.right-pane) cleanly (supporting both CSS-grid templates and RichDocumentEditor inline templates)
+  const replaceRightPaneTotals = (html, buildInnerHtml) => {
     const openMatch = html.match(/<div\b[^>]*class=["'][^"']*\bright-pane\b[^"']*["'][^>]*>/i);
     if (!openMatch || openMatch.index === undefined) return { replaced: false, html };
     const startIdx = openMatch.index;
@@ -1811,7 +1811,29 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       if (m[0].startsWith('</')) {
         depth -= 1;
         if (depth === 0) {
-          const updated = `${html.slice(0, contentStart)}\n      ${innerHtml}\n    ${html.slice(m.index)}`;
+          const origInner = html.slice(contentStart, m.index);
+          const hadWords = /Amount\s+in\s+words/i.test(origInner);
+          let openTag = openMatch[0];
+          const isGridTemplate = /\.totals-bank-grid/i.test(html) && html.slice(Math.max(0, startIdx - 1200), startIdx).includes('totals-bank-grid');
+          if (!isGridTemplate) {
+            const styleMatch = openTag.match(/\bstyle=(["'])([\s\S]*?)\1/i);
+            const hasExplicitWidth = styleMatch && /(?:^|;)\s*(?:width|flex)\s*:/i.test(styleMatch[2]);
+            const rightPaneExtra = hasExplicitWidth
+              ? 'margin-left: auto; text-align: left;'
+              : 'flex: 0 0 320px; width: 320px; max-width: 100%; margin-left: auto; text-align: left; box-sizing: border-box;';
+            if (styleMatch) {
+              const cleaned = styleMatch[2]
+                .replace(/\bmargin-left\s*:\s*[^;]+;?/gi, '')
+                .replace(/\btext-align\s*:\s*[^;]+;?/gi, '')
+                .trim();
+              const sep = cleaned && !cleaned.endsWith(';') ? '; ' : (cleaned ? ' ' : '');
+              openTag = openTag.replace(styleMatch[0], `style=${styleMatch[1]}${cleaned}${sep}${rightPaneExtra}${styleMatch[1]}`);
+            } else {
+              openTag = openTag.replace(/>$/, ` style="${rightPaneExtra}">`);
+            }
+          }
+          const innerHtml = buildInnerHtml({ hadWords });
+          const updated = `${html.slice(0, startIdx)}${openTag}\n      ${innerHtml}\n    ${html.slice(m.index)}`;
           return { replaced: true, html: updated };
         }
       } else {
@@ -1828,69 +1850,107 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   ).toLowerCase();
   const useInclusiveTotalsLayout = orgGstEnabled && (explicitTotalsMode === 'inclusive' || (explicitTotalsMode !== 'exclusive' && hasTaxInclusiveLines));
 
-  const rightPaneInnerHtml = (() => {
+  const buildRightPaneInnerHtml = ({ hadWords = false } = {}) => {
+    const inlineRowStyle = hasCalcRowCss
+      ? 'display: flex; justify-content: space-between; align-items: center; gap: 12px;'
+      : 'display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569; box-sizing: border-box;';
+    const inlineDiscountRowStyle = hasCalcRowCss
+      ? 'display: flex; justify-content: space-between; align-items: center; gap: 12px;'
+      : 'display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a; box-sizing: border-box;';
+    const inlineFinalRowStyle = hasCalcRowCss
+      ? 'display: flex; justify-content: space-between; align-items: center; gap: 12px;'
+      : 'display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; border-bottom: none; margin-top: 4px; font-size: 14px; font-weight: 700; color: #0f172a; box-sizing: border-box;';
+    const valStyle = hasCalcRowCss
+      ? 'text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;'
+      : 'font-weight: 600; color: #1e293b; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;';
+    const discValStyle = hasCalcRowCss
+      ? 'text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;'
+      : 'font-weight: 600; color: #16a34a; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;';
+    const finalValStyle = hasCalcRowCss
+      ? 'text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;'
+      : 'font-size: 15px; font-weight: 700; color: #0f172a; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;';
+
+    const makeRow = (label, value, { cls = 'calc-row', isDiscount = false, boldLabel = false, boldVal = true } = {}) => {
+      const rStyle = isDiscount ? inlineDiscountRowStyle : inlineRowStyle;
+      const lStyle = isDiscount
+        ? 'font-weight: 500; color: #16a34a;'
+        : boldLabel
+          ? 'font-weight: 500; color: #475569;'
+          : 'color: #475569;';
+      const vStyle = isDiscount
+        ? discValStyle
+        : boldVal
+          ? valStyle
+          : (hasCalcRowCss ? valStyle : 'font-weight: 500; color: #1e293b; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;');
+      const displayLabel = hasCalcRowCss ? label : (label.endsWith(':') ? label : `${label}:`);
+      return `<div class="${cls}" style="${rStyle}"><span class="calc-label${boldLabel ? ' bold' : ''}" style="${lStyle}">${displayLabel}</span><span class="calc-value${boldVal ? ' bold' : ''}" style="${vStyle}">${value}</span></div>`;
+    };
+
+    const makeFinalRow = (label, value) => {
+      const displayLabel = hasCalcRowCss ? label : (label.endsWith(':') ? label : `${label}:`);
+      return `<div class="calc-row payable-row grand-total-row" style="${inlineFinalRowStyle}"><span class="total-label bold" style="${hasCalcRowCss ? '' : 'font-weight: 700; color: #0f172a;'}">${displayLabel}</span><span class="total-value bold" style="${finalValStyle}">${value}</span></div>`;
+    };
+
     const rows = [];
     const discountValueStr = itemDiscountNum > 0 ? `- ₹${formattedItemDiscount}` : '₹0.00';
     const combinedDiscountValueStr = numDiscount > 0 ? `- ₹${formattedDiscount}` : '₹0.00';
     const extraDiscountValueStr = extraDiscNum > 0 ? `- ₹${formattedExtraDiscount}` : '₹0.00';
+
     if (useInclusiveTotalsLayout) {
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Total Amount (Incl. GST)</span><span class="calc-value bold">₹${grossTotalInclGst}</span></div>`);
-      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${combinedDiscountValueStr}</span></div>`);
-
-      const splitRows = [
-        `<div style="font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 2px;">GST Breakup (Post-Discount)</div>`,
-        `<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">Taxable Total</span><span class="calc-value">₹${subtotal}</span></div>`,
-      ];
+      rows.push(makeRow('Total Amount (Incl. GST)', `₹${grossTotalInclGst}`, { boldLabel: true, boldVal: true }));
+      rows.push(makeRow('Discount', combinedDiscountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
+      rows.push(makeRow('Taxable Total', `₹${subtotal}`, { boldLabel: false, boldVal: true }));
       if (numIgst > 0) {
-        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">IGST</span><span class="calc-value">₹${igstTotal}</span></div>`);
+        rows.push(makeRow('IGST', `₹${igstTotal}`, { boldVal: true }));
       } else {
-        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">CGST</span><span class="calc-value">₹${cgstTotal}</span></div>`);
-        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">SGST</span><span class="calc-value">₹${sgstTotal}</span></div>`);
+        rows.push(makeRow('CGST', `₹${cgstTotal}`, { boldVal: true }));
+        rows.push(makeRow('SGST', `₹${sgstTotal}`, { boldVal: true }));
       }
-      rows.push(`<div class="gst-breakup-box" style="margin: 4px 0; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f8fafc;">${splitRows.join('\n      ')}</div>`);
-
       if (numRoundOff !== 0) {
         const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
-        rows.push(`<div class="calc-row"><span class="calc-label bold">Round Off</span><span class="calc-value">${roundStr}</span></div>`);
+        rows.push(makeRow('Round Off', roundStr, { boldVal: false }));
       }
       if (numPaid > 0) {
-        rows.push(`<div class="calc-row"><span class="calc-label bold">Invoice Total</span><span class="calc-value bold">₹${grandTotal}</span></div>`);
-        rows.push(`<div class="calc-row"><span class="calc-label bold">Already Paid</span><span class="calc-value">- ₹${amountPaid}</span></div>`);
-        rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Total / Balance Due</span><span class="total-value bold">₹${netAmount}</span></div>`);
+        rows.push(makeRow('Invoice Total', `₹${grandTotal}`, { boldLabel: true, boldVal: true }));
+        rows.push(makeRow('Already Paid', `- ₹${amountPaid}`, { boldVal: true }));
+        rows.push(makeFinalRow('Total / Balance Due', `₹${netAmount}`));
       } else {
-        rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Total</span><span class="total-value bold">₹${netAmount}</span></div>`);
-      }
-      return rows.join('\n      ');
-    }
-
-    if (orgGstEnabled) {
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Grand Total</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
-      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${discountValueStr}</span></div>`);
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Taxable Total</span><span class="calc-value">₹${subtotal}</span></div>`);
-      rows.push(`<div class="calc-row extra-discount-row"><span class="calc-label bold">Extra Discount</span><span class="calc-value">${extraDiscountValueStr}</span></div>`);
-      if (numIgst > 0) {
-        rows.push(`<div class="calc-row"><span class="calc-label bold">IGST</span><span class="calc-value">₹${igstTotal}</span></div>`);
-      } else {
-        rows.push(`<div class="calc-row"><span class="calc-label bold">CGST</span><span class="calc-value">₹${cgstTotal}</span></div>`);
-        rows.push(`<div class="calc-row"><span class="calc-label bold">SGST</span><span class="calc-value">₹${sgstTotal}</span></div>`);
+        rows.push(makeFinalRow('Total', `₹${netAmount}`));
       }
     } else {
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Subtotal</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
-      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${discountValueStr}</span></div>`);
-      rows.push(`<div class="calc-row extra-discount-row"><span class="calc-label bold">Extra Discount</span><span class="calc-value">${extraDiscountValueStr}</span></div>`);
+      if (orgGstEnabled) {
+        rows.push(makeRow('Grand Total', `₹${grossTotal}`, { boldLabel: true, boldVal: true }));
+        rows.push(makeRow('Discount', discountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
+        rows.push(makeRow('Taxable Total', `₹${subtotal}`, { boldLabel: true, boldVal: true }));
+        rows.push(makeRow('Extra Discount', extraDiscountValueStr, { cls: 'calc-row extra-discount-row', isDiscount: extraDiscNum > 0 }));
+        if (numIgst > 0) {
+          rows.push(makeRow('IGST', `₹${igstTotal}`, { boldVal: true }));
+        } else {
+          rows.push(makeRow('CGST', `₹${cgstTotal}`, { boldVal: true }));
+          rows.push(makeRow('SGST', `₹${sgstTotal}`, { boldVal: true }));
+        }
+      } else {
+        rows.push(makeRow('Subtotal', `₹${grossTotal}`, { boldLabel: true, boldVal: true }));
+        rows.push(makeRow('Discount', discountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
+        rows.push(makeRow('Extra Discount', extraDiscountValueStr, { cls: 'calc-row extra-discount-row', isDiscount: extraDiscNum > 0 }));
+      }
+      if (numRoundOff !== 0) {
+        const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
+        rows.push(makeRow('Round Off', roundStr, { boldVal: false }));
+      }
+      if (numPaid > 0) {
+        rows.push(makeRow('Already Paid', `- ₹${amountPaid}`, { boldVal: true }));
+      }
+      rows.push(makeFinalRow('Net Amount', `₹${netAmount}`));
     }
-    if (numRoundOff !== 0) {
-      const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Round Off</span><span class="calc-value">${roundStr}</span></div>`);
-    }
-    if (numPaid > 0) {
-      rows.push(`<div class="calc-row"><span class="calc-label bold">Already Paid</span><span class="calc-value">- ₹${amountPaid}</span></div>`);
-    }
-    rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Net Amount</span><span class="total-value bold">₹${netAmount}</span></div>`);
-    return rows.join('\n      ');
-  })();
 
-  const rightPaneApplied = replaceRightPaneTotals(compiled, rightPaneInnerHtml);
+    if (hadWords && words) {
+      rows.push(`<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4; text-align: left;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> ${escapeHtml(words)}</div>`);
+    }
+    return rows.join('\n      ');
+  };
+
+  const rightPaneApplied = replaceRightPaneTotals(compiled, buildRightPaneInnerHtml);
   compiled = rightPaneApplied.html;
 
   // C. Fallback Org-level GST & Already Paid presentation for custom templates without .right-pane
@@ -2793,6 +2853,17 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       }
       .items-grid-table {
         width: 100% !important;
+      }
+      [data-block="totals"] > div:only-child,
+      [data-block="totals"] > .right-pane:last-child {
+        margin-left: auto !important;
+      }
+      .right-pane .calc-row,
+      .right-pane .grand-total-row {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+      }
         border: 1px solid #000000 !important;
         border-collapse: collapse !important;
       }

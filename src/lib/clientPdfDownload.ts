@@ -844,6 +844,16 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       .totals-bank-grid .right-pane .grand-total-row {
         padding-right: 24px !important;
       }
+      [data-block="totals"] > div:only-child,
+      [data-block="totals"] > .right-pane:last-child {
+        margin-left: auto !important;
+      }
+      .right-pane .calc-row,
+      .right-pane .grand-total-row {
+        display: flex !important;
+        justify-content: space-between !important;
+        align-items: center !important;
+      }
       [data-block="columns"] {
         margin-top: 16px !important;
         margin-bottom: 16px !important;
