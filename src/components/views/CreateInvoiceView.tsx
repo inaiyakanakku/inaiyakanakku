@@ -2400,7 +2400,7 @@ export function CreateInvoiceView({
               {hasTaxInclusiveItems ? (
                 <>
                   <div className="flex items-center justify-between text-muted-foreground">
-                    <span>Total Amount (Incl. GST)</span>
+                    <span>Total Amount</span>
                     <span className="font-mono font-semibold text-foreground">
                       {currencySymbol}
                       {itemsGrossTotalInclGst.toFixed(2)}

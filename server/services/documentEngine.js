@@ -1870,7 +1870,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       ? 'text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;'
       : 'font-size: 15px; font-weight: 700; color: #0f172a; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;';
 
-    const makeRow = (label, value, { cls = 'calc-row', isDiscount = false, boldLabel = false, boldVal = true } = {}) => {
+    const makeRow = (label, value, { cls = 'calc-row', isDiscount = false, boldLabel = false, boldVal = true, noColon = false } = {}) => {
       const rStyle = isDiscount ? inlineDiscountRowStyle : inlineRowStyle;
       const lStyle = isDiscount
         ? 'font-weight: 500; color: #16a34a;'
@@ -1882,7 +1882,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         : boldVal
           ? valStyle
           : (hasCalcRowCss ? valStyle : 'font-weight: 500; color: #1e293b; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;');
-      const displayLabel = hasCalcRowCss ? label : (label.endsWith(':') ? label : `${label}:`);
+      const displayLabel = hasCalcRowCss || noColon ? label : (label.endsWith(':') ? label : `${label}:`);
       return `<div class="${cls}" style="${rStyle}"><span class="calc-label${boldLabel ? ' bold' : ''}" style="${lStyle}">${displayLabel}</span><span class="calc-value${boldVal ? ' bold' : ''}" style="${vStyle}">${value}</span></div>`;
     };
 
@@ -1897,15 +1897,26 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const extraDiscountValueStr = extraDiscNum > 0 ? `- ₹${formattedExtraDiscount}` : '₹0.00';
 
     if (useInclusiveTotalsLayout) {
-      rows.push(makeRow('Total Amount (Incl. GST)', `₹${grossTotalInclGst}`, { boldLabel: true, boldVal: true }));
+      rows.push(makeRow('Total Amount', `₹${grossTotalInclGst}`, { boldLabel: true, boldVal: true, noColon: true }));
       rows.push(makeRow('Discount', combinedDiscountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
-      rows.push(makeRow('Taxable Total', `₹${subtotal}`, { boldLabel: false, boldVal: true }));
+
+      const groupRowStyle = 'display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; padding: 2.5px 0; font-size: 11.5px; color: #475569; box-sizing: border-box;';
+      const groupValStyle = 'font-weight: 600; color: #1e293b; text-align: right; margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap;';
+      const makeGroupRow = (label, value) => {
+        const displayLabel = label.endsWith(':') ? label : `${label}:`;
+        return `<div style="${groupRowStyle}"><span style="color: #475569;">${displayLabel}</span><span style="${groupValStyle}">${value}</span></div>`;
+      };
+      const splitRows = [
+        `<div style="font-size: 10px; font-weight: 600; color: #64748b; text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 3px;">GST Breakup (Post-Discount)</div>`,
+        makeGroupRow('Taxable Total', `₹${subtotal}`),
+      ];
       if (numIgst > 0) {
-        rows.push(makeRow('IGST', `₹${igstTotal}`, { boldVal: true }));
+        splitRows.push(makeGroupRow('IGST', `₹${igstTotal}`));
       } else {
-        rows.push(makeRow('CGST', `₹${cgstTotal}`, { boldVal: true }));
-        rows.push(makeRow('SGST', `₹${sgstTotal}`, { boldVal: true }));
+        splitRows.push(makeGroupRow('CGST', `₹${cgstTotal}`));
+        splitRows.push(makeGroupRow('SGST', `₹${sgstTotal}`));
       }
+      rows.push(`<div class="gst-breakup-box" data-custom-bg="true" style="margin: 6px 0; padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 6px; background: rgba(248, 250, 252, 0.75); width: 100%; box-sizing: border-box;">\n        ${splitRows.join('\n        ')}\n      </div>`);
       if (numRoundOff !== 0) {
         const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
         rows.push(makeRow('Round Off', roundStr, { boldVal: false }));

@@ -2307,7 +2307,7 @@ export function InvoicePreviewModal({
                                 {isGstRegistered && hasTaxInclusiveItems ? (
                                   <>
                                     <div className="flex justify-between items-center py-1">
-                                      <span className="font-bold text-slate-700">Total Amount (Incl. GST)</span>
+                                      <span className="font-bold text-slate-700">Total Amount</span>
                                       <span className="font-mono font-bold text-slate-900">
                                         ₹{grossTotalInclGstAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                       </span>
@@ -2322,35 +2322,40 @@ export function InvoicePreviewModal({
                                       </span>
                                     </div>
 
-                                    <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                      <span className="text-slate-600">Taxable Total</span>
-                                      <span className="font-mono text-slate-800">
-                                        ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                      </span>
-                                    </div>
-                                    {effectiveIgstTotal > 0 ? (
-                                      <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                        <span className="text-slate-600">IGST</span>
-                                        <span className="font-mono text-slate-800">
-                                          ₹{effectiveIgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    <div className="my-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50/75 space-y-1">
+                                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                        GST Breakup (Post-Discount)
+                                      </div>
+                                      <div className="flex justify-between items-center">
+                                        <span className="text-slate-600">Taxable Total</span>
+                                        <span className="font-mono font-semibold text-slate-800">
+                                          ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                         </span>
                                       </div>
-                                    ) : (
-                                      <>
-                                        <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                          <span className="text-slate-600">CGST</span>
-                                          <span className="font-mono text-slate-800">
-                                            ₹{effectiveCgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      {effectiveIgstTotal > 0 ? (
+                                        <div className="flex justify-between items-center">
+                                          <span className="text-slate-600">IGST</span>
+                                          <span className="font-mono font-semibold text-slate-800">
+                                            ₹{effectiveIgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                           </span>
                                         </div>
-                                        <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                          <span className="text-slate-600">SGST</span>
-                                          <span className="font-mono text-slate-800">
-                                            ₹{effectiveSgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                          </span>
-                                        </div>
-                                      </>
-                                    )}
+                                      ) : (
+                                        <>
+                                          <div className="flex justify-between items-center">
+                                            <span className="text-slate-600">CGST</span>
+                                            <span className="font-mono font-semibold text-slate-800">
+                                              ₹{effectiveCgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </span>
+                                          </div>
+                                          <div className="flex justify-between items-center">
+                                            <span className="text-slate-600">SGST</span>
+                                            <span className="font-mono font-semibold text-slate-800">
+                                              ₹{effectiveSgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </span>
+                                          </div>
+                                        </>
+                                      )}
+                                    </div>
                                   </>
                                 ) : (
                                   <>

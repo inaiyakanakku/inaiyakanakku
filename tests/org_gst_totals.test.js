@@ -639,7 +639,7 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     const allTokens = mergeGroups.flatMap((g) => (g.tokens || []).map((t) => t.token));
     expect(allTokens).toContain('${document.gross_total_incl_gst}');
 
-    // 4. Template renders Total Amount (Incl. GST) -> Discount -> Taxable Total -> CGST -> SGST -> Invoice Total -> Already Paid -> Total / Balance Due
+    // 4. Template renders Total Amount -> Discount -> GST Breakup (Taxable Total, CGST, SGST) -> Invoice Total -> Already Paid -> Total / Balance Due
     const templateHtml = `
       <div data-block="totals" data-totals-mode="inclusive" style="display: flex; justify-content: flex-end; width: 100%;">
         <div class="right-pane">
@@ -667,7 +667,7 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
       ],
     });
 
-    const idxGross = compiledPaid.indexOf('Total Amount (Incl. GST):');
+    const idxGross = compiledPaid.indexOf('Total Amount');
     const idxDisc = compiledPaid.indexOf('Discount:');
     const idxTaxable = compiledPaid.indexOf('Taxable Total:');
     const idxCgst = compiledPaid.indexOf('CGST:');
@@ -684,6 +684,8 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(idxInvTotal).toBeGreaterThan(idxSgst);
     expect(idxPaid).toBeGreaterThan(idxInvTotal);
     expect(idxBalance).toBeGreaterThan(idxPaid);
+    expect(compiledPaid).toContain('class="gst-breakup-box"');
+    expect(compiledPaid).toContain('GST Breakup (Post-Discount)');
     expect(compiledPaid).toContain('margin-left: auto');
     expect(compiledPaid).toContain('display: flex; justify-content: space-between');
     expect(compiledPaid).toContain('Amount in words:');
