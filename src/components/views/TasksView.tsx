@@ -30,6 +30,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 
 export interface TaskItem {
@@ -193,6 +194,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
     setErrorMessage(null);
     try {
       const params = new URLSearchParams();
+      params.append('limit', '1000');
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
       if (priorityFilter !== 'ALL') params.append('priority', priorityFilter);
 
@@ -351,6 +353,16 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
     );
   });
 
+  const {
+    page: taskPage,
+    setPage: setTaskPage,
+    pageSize: taskPageSize,
+    setPageSize: setTaskPageSize,
+    pageCount: taskPageCount,
+    total: taskTotal,
+    paginatedItems: paginatedTasks,
+  } = usePagination(filteredTasks, 'tasks');
+
   // Multi-select & Bulk operations
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -369,11 +381,17 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
   };
 
   const toggleSelectAll = () => {
-    if (selectedTaskIds.size === filteredTasks.length && filteredTasks.length > 0) {
-      setSelectedTaskIds(new Set());
-    } else {
-      setSelectedTaskIds(new Set(filteredTasks.map((t) => t.id)));
-    }
+    const pageIds = paginatedTasks.map((t) => t.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedTaskIds.has(id));
+    setSelectedTaskIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkComplete = async () => {
@@ -717,16 +735,16 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
           <div className="flex items-center gap-2">
             <Checkbox
               checked={
-                filteredTasks.length > 0 && selectedTaskIds.size === filteredTasks.length
+                paginatedTasks.length > 0 && paginatedTasks.every((t) => selectedTaskIds.has(t.id))
                   ? true
-                  : selectedTaskIds.size > 0
+                  : paginatedTasks.some((t) => selectedTaskIds.has(t.id))
                   ? 'indeterminate'
                   : false
               }
               onCheckedChange={toggleSelectAll}
               aria-label="Select all tasks"
             />
-            <span className="font-medium text-foreground">Select All ({filteredTasks.length} tasks)</span>
+            <span className="font-medium text-foreground">Select Page ({paginatedTasks.length} of {filteredTasks.length} tasks)</span>
           </div>
           {selectedTaskIds.size > 0 && (
             <span className="font-semibold text-primary">{selectedTaskIds.size} selected</span>
@@ -758,7 +776,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
         </div>
       ) : (
         <div className="space-y-3">
-          {filteredTasks.map((task) => {
+          {paginatedTasks.map((task) => {
             const isSelected = selectedTaskIds.has(task.id);
             return (
             <div
@@ -872,6 +890,16 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
           })}
         </div>
       )}
+
+      <ListPaginationBar
+        page={taskPage}
+        pageCount={taskPageCount}
+        total={taskTotal}
+        pageSize={taskPageSize}
+        onPageChange={setTaskPage}
+        onPageSizeChange={setTaskPageSize}
+        entityLabel="tasks"
+      />
 
       {/* New Task Modal */}
       {showModal && (

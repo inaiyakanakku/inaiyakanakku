@@ -2342,7 +2342,7 @@ export function CreateInvoiceView({
               <div className="flex items-center justify-between text-muted-foreground">
                 <span>Discount</span>
                 <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                  {totalDiscountSummary > 0 ? `- ${currencySymbol}${totalDiscountSummary.toFixed(2)}` : `${currencySymbol}0.00`}
+                  {itemsDiscountTotal > 0 ? `- ${currencySymbol}${itemsDiscountTotal.toFixed(2)}` : `${currencySymbol}0.00`}
                 </span>
               </div>
 

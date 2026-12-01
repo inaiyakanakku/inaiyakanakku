@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
 import { calculateInvoiceTaxes } from '../server/services/taxEngine.js';
-import { compileTemplateHtml, formatLineDiscount } from '../server/services/documentEngine.js';
+import { compileTemplateHtml, formatLineDiscount, getMergeFieldsForModule } from '../server/services/documentEngine.js';
 
 let db;
 let app;
@@ -536,5 +536,63 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(lineDiscountDerived).toContain('Discount');
     expect(lineDiscountDerived).toContain('- ₹94.60');
     expect(lineDiscountDerived).toContain('₹430.00');
+  });
+
+  it('includes Grand Total, Discount, Taxable Total, and Extra Discount in Totals sections and exposes merge tokens without double-counting', async () => {
+    const { groups: mergeGroups } = await getMergeFieldsForModule(db, companyId, 'invoices');
+    const docGroup = mergeGroups.find((g) => g.tokens?.some((t) => t.token === '${document.grand_total}'));
+    const allTokens = mergeGroups.flatMap((g) => (g.tokens || []).map((t) => t.token));
+    expect(allTokens).toContain('${document.gross_total}');
+    expect(allTokens).toContain('${document.discount_total}');
+    expect(allTokens).toContain('${document.taxable_total}');
+    expect(allTokens).toContain('${document.extra_discount}');
+    expect(docGroup).toBeDefined();
+
+    const html = `
+      <div class="right-pane">
+        <div class="grand-total-row"><span>Total</span><span>₹\${document.grand_total}</span></div>
+      </div>
+      <div class="custom-tokens">
+        <span data-t="taxable">\${document.taxable_total}</span>
+        <span data-t="extra">\${document.extra_discount}</span>
+      </div>
+    `;
+
+    // Line discount = 50.00, Extra Discount = 25.00, combined discount_total = 75.00
+    const compiled = compileTemplateHtml(html, {
+      company: { legal_name: 'GST Org', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total: '500.00',
+        discount_total: '75.00',
+        extra_discount: '25.00',
+        subtotal: '450.00',
+        tax_total: '22.50',
+        cgst_total: '11.25',
+        sgst_total: '11.25',
+        grand_total: '447.50',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Millet Cookies', quantity: 5, unit_price: '100.00', discountPercent: 10 },
+      ],
+    });
+
+    const grandIdx = compiled.indexOf('Grand Total');
+    const discIdx = compiled.indexOf('Discount');
+    const taxableIdx = compiled.indexOf('Taxable Total');
+    const extraIdx = compiled.indexOf('Extra Discount');
+    const netIdx = compiled.indexOf('Net Amount');
+
+    expect(grandIdx).toBeGreaterThan(-1);
+    expect(discIdx).toBeGreaterThan(grandIdx);
+    expect(taxableIdx).toBeGreaterThan(discIdx);
+    expect(extraIdx).toBeGreaterThan(taxableIdx);
+    expect(netIdx).toBeGreaterThan(extraIdx);
+
+    // Discount shows line-item discount (- ₹50.00), Extra Discount shows - ₹25.00
+    expect(compiled).toContain('- ₹50.00');
+    expect(compiled).toContain('- ₹25.00');
+    expect(compiled).toContain('<span data-t="taxable">450.00</span>');
+    expect(compiled).toContain('<span data-t="extra">25.00</span>');
   });
 });

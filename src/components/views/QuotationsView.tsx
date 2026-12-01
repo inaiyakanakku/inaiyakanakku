@@ -43,6 +43,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 
@@ -367,6 +368,16 @@ export function QuotationsView({
     return quotations.filter((quo) => evaluateRecordAgainstCriteria(quo, activeSavedView?.criteria, 'QUOTATIONS'));
   }, [quotations, activeSavedView]);
 
+  const {
+    page: quoPage,
+    setPage: setQuoPage,
+    pageSize: quoPageSize,
+    setPageSize: setQuoPageSize,
+    pageCount: quoPageCount,
+    total: quoTotal,
+    paginatedItems: paginatedQuotations,
+  } = usePagination(displayedQuotations, 'quotations');
+
   // Multi-select & Bulk operations
   const [selectedQuotationIds, setSelectedQuotationIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -385,11 +396,17 @@ export function QuotationsView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedQuotationIds.size === displayedQuotations.length && displayedQuotations.length > 0) {
-      setSelectedQuotationIds(new Set());
-    } else {
-      setSelectedQuotationIds(new Set(displayedQuotations.map((q) => q.id)));
-    }
+    const pageIds = paginatedQuotations.map((q) => q.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedQuotationIds.has(id));
+    setSelectedQuotationIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkStatusChange = async (newStatus: 'SENT' | 'ACCEPTED' | 'REJECTED') => {
@@ -1705,9 +1722,9 @@ export function QuotationsView({
                   <th className="py-3 px-4 w-10">
                     <Checkbox
                       checked={
-                        displayedQuotations.length > 0 && selectedQuotationIds.size === displayedQuotations.length
+                        paginatedQuotations.length > 0 && paginatedQuotations.every((q) => selectedQuotationIds.has(q.id))
                           ? true
-                          : selectedQuotationIds.size > 0
+                          : paginatedQuotations.some((q) => selectedQuotationIds.has(q.id))
                           ? 'indeterminate'
                           : false
                       }
@@ -1728,7 +1745,7 @@ export function QuotationsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {displayedQuotations.map((quo) => {
+                {paginatedQuotations.map((quo) => {
                   const isSelected = selectedQuotationIds.has(quo.id);
                   return (
                   <tr
@@ -1872,7 +1889,7 @@ export function QuotationsView({
       {/* 3. ICON GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-          {displayedQuotations.map((quo) => (
+          {paginatedQuotations.map((quo) => (
             <div
               key={quo.id}
               onClick={() => openQuotationDetail(quo)}
@@ -1917,7 +1934,17 @@ export function QuotationsView({
         </div>
       )}
 
-
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={quoPage}
+          pageCount={quoPageCount}
+          total={quoTotal}
+          pageSize={quoPageSize}
+          onPageChange={setQuoPage}
+          onPageSizeChange={setQuoPageSize}
+          entityLabel="quotations"
+        />
+      )}
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

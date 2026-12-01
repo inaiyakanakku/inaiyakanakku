@@ -30,6 +30,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 
 interface StockMovement {
@@ -124,6 +125,26 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
   const [selectedStockIds, setSelectedStockIds] = useState<Set<string>>(new Set());
   const [selectedMovementIds, setSelectedMovementIds] = useState<Set<string>>(new Set());
 
+  const {
+    page: stockPage,
+    setPage: setStockPage,
+    pageSize: stockPageSize,
+    setPageSize: setStockPageSize,
+    pageCount: stockPageCount,
+    total: stockTotal,
+    paginatedItems: paginatedStockItems,
+  } = usePagination(stockItems, 'inventory_summary');
+
+  const {
+    page: movPage,
+    setPage: setMovPage,
+    pageSize: movPageSize,
+    setPageSize: setMovPageSize,
+    pageCount: movPageCount,
+    total: movTotal,
+    paginatedItems: paginatedMovements,
+  } = usePagination(movements, 'inventory_movements');
+
   useEffect(() => {
     setSelectedStockIds(new Set());
     setSelectedMovementIds(new Set());
@@ -139,11 +160,17 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
   };
 
   const toggleSelectAllStock = () => {
-    if (selectedStockIds.size === stockItems.length && stockItems.length > 0) {
-      setSelectedStockIds(new Set());
-    } else {
-      setSelectedStockIds(new Set(stockItems.map((s) => s.product_id)));
-    }
+    const pageIds = paginatedStockItems.map((s) => s.product_id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedStockIds.has(id));
+    setSelectedStockIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const toggleSelectMovement = (id: string) => {
@@ -156,11 +183,17 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
   };
 
   const toggleSelectAllMovements = () => {
-    if (selectedMovementIds.size === movements.length && movements.length > 0) {
-      setSelectedMovementIds(new Set());
-    } else {
-      setSelectedMovementIds(new Set(movements.map((m) => m.id)));
-    }
+    const pageIds = paginatedMovements.map((m) => m.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedMovementIds.has(id));
+    setSelectedMovementIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkExportStockCSV = () => {
@@ -272,7 +305,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
       }
 
       // 2. Load Movements
-      let movUrl = `/api/v1/inventory/movements?`;
+      let movUrl = `/api/v1/inventory/movements?limit=1000&`;
       if (typeFilter !== 'ALL') movUrl += `movementType=${typeFilter}&`;
       if (search.trim()) movUrl += `search=${encodeURIComponent(search.trim())}&`;
 
@@ -285,7 +318,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
       }
 
       // 3. Load Products List for creator dropdown
-      const prodRes = await fetch('/api/v1/products', {
+      const prodRes = await fetch('/api/v1/products?limit=1000', {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (prodRes.ok) {
@@ -793,6 +826,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
 
       {/* Tab 1: Current Stock & Valuation */}
       {activeTab === 'summary' && (
+        <div className="space-y-4">
         <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
@@ -801,9 +835,9 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                   <th className="p-3 w-10">
                     <Checkbox
                       checked={
-                        stockItems.length > 0 && selectedStockIds.size === stockItems.length
+                        paginatedStockItems.length > 0 && paginatedStockItems.every((s) => selectedStockIds.has(s.product_id))
                           ? true
-                          : selectedStockIds.size > 0
+                          : paginatedStockItems.some((s) => selectedStockIds.has(s.product_id))
                           ? 'indeterminate'
                           : false
                       }
@@ -828,7 +862,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                     </td>
                   </tr>
                 ) : (
-                  stockItems.map((item) => {
+                  paginatedStockItems.map((item) => {
                     const isSelected = selectedStockIds.has(item.product_id);
                     return (
                     <tr
@@ -877,6 +911,16 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
               </tbody>
             </table>
           </div>
+        </div>
+        <ListPaginationBar
+          page={stockPage}
+          pageCount={stockPageCount}
+          total={stockTotal}
+          pageSize={stockPageSize}
+          onPageChange={setStockPage}
+          onPageSizeChange={setStockPageSize}
+          entityLabel="products"
+        />
         </div>
       )}
 
@@ -938,9 +982,9 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                       <th className="p-3 w-10">
                         <Checkbox
                           checked={
-                            movements.length > 0 && selectedMovementIds.size === movements.length
+                            paginatedMovements.length > 0 && paginatedMovements.every((m) => selectedMovementIds.has(m.id))
                               ? true
-                              : selectedMovementIds.size > 0
+                              : paginatedMovements.some((m) => selectedMovementIds.has(m.id))
                               ? 'indeterminate'
                               : false
                           }
@@ -967,7 +1011,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                         </td>
                       </tr>
                     ) : (
-                      movements.map((m) => {
+                      paginatedMovements.map((m) => {
                         const isSelected = selectedMovementIds.has(m.id);
                         return (
                         <tr
@@ -1063,7 +1107,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
           {/* Icon Grid View */}
           {viewMode === 'icon' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {movements.map((m) => (
+              {paginatedMovements.map((m) => (
                 <div
                   key={m.id}
                   onClick={() => setSelectedMovement(m)}
@@ -1090,6 +1134,18 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                 </div>
               ))}
             </div>
+          )}
+
+          {viewMode !== 'kanban' && (
+            <ListPaginationBar
+              page={movPage}
+              pageCount={movPageCount}
+              total={movTotal}
+              pageSize={movPageSize}
+              onPageChange={setMovPage}
+              onPageSizeChange={setMovPageSize}
+              entityLabel="movements"
+            />
           )}
         </div>
       )}

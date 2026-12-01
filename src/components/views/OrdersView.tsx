@@ -38,6 +38,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 
@@ -363,6 +364,16 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
     return orders.filter((ord) => evaluateRecordAgainstCriteria(ord, activeSavedView?.criteria, 'ORDERS'));
   }, [orders, activeSavedView]);
 
+  const {
+    page: ordPage,
+    setPage: setOrdPage,
+    pageSize: ordPageSize,
+    setPageSize: setOrdPageSize,
+    pageCount: ordPageCount,
+    total: ordTotal,
+    paginatedItems: paginatedOrders,
+  } = usePagination(displayedOrders, 'orders');
+
   // Multi-select & Bulk operations
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -381,11 +392,17 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   };
 
   const toggleSelectAll = () => {
-    if (selectedOrderIds.size === displayedOrders.length && displayedOrders.length > 0) {
-      setSelectedOrderIds(new Set());
-    } else {
-      setSelectedOrderIds(new Set(displayedOrders.map((o) => o.id)));
-    }
+    const pageIds = paginatedOrders.map((o) => o.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedOrderIds.has(id));
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkStatusChange = async (newStatus: 'CONFIRMED' | 'PROCESSING' | 'SHIPPED' | 'DELIVERED') => {
@@ -1153,9 +1170,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                   <th className="py-3 px-4 w-10">
                     <Checkbox
                       checked={
-                        displayedOrders.length > 0 && selectedOrderIds.size === displayedOrders.length
+                        paginatedOrders.length > 0 && paginatedOrders.every((o) => selectedOrderIds.has(o.id))
                           ? true
-                          : selectedOrderIds.size > 0
+                          : paginatedOrders.some((o) => selectedOrderIds.has(o.id))
                           ? 'indeterminate'
                           : false
                       }
@@ -1175,7 +1192,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {displayedOrders.map((ord) => {
+                {paginatedOrders.map((ord) => {
                   const isSelected = selectedOrderIds.has(ord.id);
                   return (
                   <tr
@@ -1326,7 +1343,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       {/* 3. ICON / CARD GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {displayedOrders.map((ord) => (
+          {paginatedOrders.map((ord) => (
             <div
               key={ord.id}
               className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3"
@@ -1359,7 +1376,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               </div>
             </div>
           ))}
-          {orders.length === 0 && !loading && (
+          {displayedOrders.length === 0 && !loading && (
             <div className="col-span-full py-12 text-center text-muted-foreground">
               No orders found.
             </div>
@@ -1367,7 +1384,17 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         </div>
       )}
 
-
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={ordPage}
+          pageCount={ordPageCount}
+          total={ordTotal}
+          pageSize={ordPageSize}
+          onPageChange={setOrdPage}
+          onPageSizeChange={setOrdPageSize}
+          entityLabel="orders"
+        />
+      )}
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

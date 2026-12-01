@@ -35,6 +35,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 
@@ -354,6 +355,16 @@ export function ExpensesView({
     return expenses.filter((e) => evaluateRecordAgainstCriteria(e, activeSavedView?.criteria, 'EXPENSES'));
   }, [expenses, activeSavedView]);
 
+  const {
+    page: expPage,
+    setPage: setExpPage,
+    pageSize: expPageSize,
+    setPageSize: setExpPageSize,
+    pageCount: expPageCount,
+    total: expTotal,
+    paginatedItems: paginatedExpenses,
+  } = usePagination(displayedExpenses, 'expenses');
+
   // Multi-select & Bulk operations
   const [selectedExpenseIds, setSelectedExpenseIds] = useState<Set<string>>(new Set());
 
@@ -371,11 +382,17 @@ export function ExpensesView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedExpenseIds.size === displayedExpenses.length && displayedExpenses.length > 0) {
-      setSelectedExpenseIds(new Set());
-    } else {
-      setSelectedExpenseIds(new Set(displayedExpenses.map((e) => e.id)));
-    }
+    const pageIds = paginatedExpenses.map((e) => e.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedExpenseIds.has(id));
+    setSelectedExpenseIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -475,7 +492,7 @@ export function ExpensesView({
   const loadExpenses = async () => {
     setLoading(true);
     try {
-      let url = `/api/v1/expenses?`;
+      let url = `/api/v1/expenses?limit=1000&`;
       if (categoryFilter !== 'ALL') url += `categoryId=${categoryFilter}&`;
       if (statusFilter !== 'ALL') url += `status=${statusFilter}&`;
       if (search.trim()) url += `search=${encodeURIComponent(search.trim())}&`;
@@ -1168,9 +1185,9 @@ export function ExpensesView({
                   <th className="p-3 w-10">
                     <Checkbox
                       checked={
-                        displayedExpenses.length > 0 && selectedExpenseIds.size === displayedExpenses.length
+                        paginatedExpenses.length > 0 && paginatedExpenses.every((e) => selectedExpenseIds.has(e.id))
                           ? true
-                          : selectedExpenseIds.size > 0
+                          : paginatedExpenses.some((e) => selectedExpenseIds.has(e.id))
                           ? 'indeterminate'
                           : false
                       }
@@ -1198,7 +1215,7 @@ export function ExpensesView({
                     </td>
                   </tr>
                 ) : (
-                  displayedExpenses.map((e) => {
+                  paginatedExpenses.map((e) => {
                     const isSelected = selectedExpenseIds.has(e.id);
                     return (
                     <tr
@@ -1299,7 +1316,7 @@ export function ExpensesView({
       {/* 3. ICON GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {displayedExpenses.map((e) => (
+          {paginatedExpenses.map((e) => (
             <div
               key={e.id}
               onClick={() => openExpenseDetail(e)}
@@ -1329,7 +1346,17 @@ export function ExpensesView({
         </div>
       )}
 
-
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={expPage}
+          pageCount={expPageCount}
+          total={expTotal}
+          pageSize={expPageSize}
+          onPageChange={setExpPage}
+          onPageSizeChange={setExpPageSize}
+          entityLabel="expenses"
+        />
+      )}
 
       {/* Floating Bulk Action Bar */}
       <BulkActionBar

@@ -460,6 +460,9 @@ export function InvoicePreviewModal({
   const totalDiscount = rawDbDiscount > 0
     ? rawDbDiscount
     : Number((itemsDiscountSum + rawExtraDiscount).toFixed(2));
+  const itemDiscountOnly = itemsDiscountSum > 0
+    ? itemsDiscountSum
+    : Math.max(0, Number((totalDiscount - rawExtraDiscount).toFixed(2)));
   const calculatedGross = normalizedItems.reduce((sum, it) => sum + (it.rate * it.qty), 0);
   const itemsTaxSum = normalizedItems.reduce((sum, it) => sum + Number(it.taxAmount || 0), 0);
   const itemsExclusiveTaxSum = normalizedItems.reduce(
@@ -2286,20 +2289,32 @@ export function InvoicePreviewModal({
                                 <div className="flex justify-between items-center py-1 border-t border-slate-200">
                                   <span className="text-slate-600">Discount</span>
                                   <span className="font-mono text-slate-800">
-                                    {totalDiscount > 0
-                                      ? `- ₹${totalDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                    {itemDiscountOnly > 0
+                                      ? `- ₹${itemDiscountOnly.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+                                      : '₹0.00'}
+                                  </span>
+                                </div>
+
+                                {isGstRegistered && (
+                                  <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                    <span className="text-slate-600">Taxable Total</span>
+                                    <span className="font-mono text-slate-800">
+                                      ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                )}
+
+                                <div className="flex justify-between items-center py-1 border-t border-slate-200">
+                                  <span className="text-slate-600">Extra Discount</span>
+                                  <span className="font-mono text-slate-800">
+                                    {rawExtraDiscount > 0
+                                      ? `- ₹${rawExtraDiscount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
                                       : '₹0.00'}
                                   </span>
                                 </div>
 
                                 {isGstRegistered && (
                                   <>
-                                    <div className="flex justify-between items-center py-1 border-t border-slate-200">
-                                      <span className="text-slate-600">Taxable Total</span>
-                                      <span className="font-mono text-slate-800">
-                                        ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                      </span>
-                                    </div>
                                     {effectiveIgstTotal > 0 ? (
                                       <div className="flex justify-between items-center py-1 border-t border-slate-200">
                                         <span className="text-slate-600">IGST</span>

@@ -34,6 +34,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -119,6 +120,7 @@ export function CustomersView({
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ACTIVE'>('ACTIVE');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | 'RETAIL' | 'WHOLESALE'>('ALL');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -231,7 +233,7 @@ export function CustomersView({
             fetch(`/api/v1/customers/${id}`, { headers: { Authorization: `Bearer ${token}` } })
               .then((r) => r.json())
               .then((d) => { if (d.data) setDrawerCustomer(d.data); })
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       } else {
@@ -263,7 +265,7 @@ export function CustomersView({
     try {
       const saved = localStorage.getItem('view_cols_customers');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { }
     return CUSTOMER_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
   });
 
@@ -353,7 +355,7 @@ export function CustomersView({
     setViewMode(mode);
     try {
       localStorage.setItem('view_mode_customers', mode);
-    } catch {}
+    } catch { }
   };
 
   const loadCustomers = async () => {
@@ -363,6 +365,7 @@ export function CustomersView({
       const params = new URLSearchParams();
       if (search.trim()) params.append('search', search.trim());
       params.append('status', 'ACTIVE');
+      params.append('limit', '1000');
 
       const res = await fetch(`/api/v1/customers?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -378,940 +381,956 @@ export function CustomersView({
   };
 
   const displayedCustomers = React.useMemo(() => {
-    return customers.filter((c) => evaluateRecordAgainstCriteria(c, activeSavedView?.criteria, 'CUSTOMERS'));
-  }, [customers, activeSavedView]);
+    return customers.filter((c) => {
+      if (typeFilter !== 'ALL' && c.customer_type !== typeFilter) return false;
+      return evaluateRecordAgainstCriteria(c, activeSavedView?.criteria, 'CUSTOMERS');
+    });
+  }, [customers, typeFilter, activeSavedView]);
 
   const customerKanbanColumns: KanbanColumn[] = React.useMemo(() => {
-    const retailTasks: KanbanTask[] = [];
-    const wholesaleTasks: KanbanTask[] = [];
+  const retailTasks: KanbanTask[] = [];
+  const wholesaleTasks: KanbanTask[] = [];
 
-    displayedCustomers.forEach((cust) => {
-      const task: KanbanTask = {
-        id: cust.id,
-        title: cust.display_name,
-        note: `${cust.customer_code} • ${cust.phone}${cust.gstin ? ` • GST: ${cust.gstin}` : ''}`,
-        priority: cust.customer_type === 'WHOLESALE' ? 'high' : 'normal',
-        category: cust.customer_type,
-        icon: 'docs',
-        due: cust.customer_code,
-        assignees: cust.image_url ? [{ name: cust.display_name, avatar: cust.image_url }] : undefined,
-        metadata: {
-          customer: cust,
-        },
-      };
-
-      if (cust.customer_type === 'WHOLESALE') {
-        wholesaleTasks.push(task);
-      } else {
-        retailTasks.push(task);
-      }
-    });
-
-    return [
-      {
-        id: 'RETAIL',
-        name: 'Retail Walk-in Customers',
-        accent: 'emerald',
-        tasks: retailTasks,
+  displayedCustomers.forEach((cust) => {
+    const task: KanbanTask = {
+      id: cust.id,
+      title: cust.display_name,
+      note: `${cust.customer_code} • ${cust.phone}${cust.gstin ? ` • GST: ${cust.gstin}` : ''}`,
+      priority: cust.customer_type === 'WHOLESALE' ? 'high' : 'normal',
+      category: cust.customer_type,
+      icon: 'docs',
+      due: cust.customer_code,
+      assignees: cust.image_url ? [{ name: cust.display_name, avatar: cust.image_url }] : undefined,
+      metadata: {
+        customer: cust,
       },
-      {
-        id: 'WHOLESALE',
-        name: 'Wholesale & B2B Clients',
-        accent: 'violet',
-        tasks: wholesaleTasks,
-      },
-    ];
-  }, [displayedCustomers]);
+    };
 
-  const handleCustomerKanbanChange = async (newCols: KanbanColumn[]) => {
-    for (const col of newCols) {
-      for (const t of col.tasks) {
-        const cust = customers.find((c) => c.id === t.id);
-        if (!cust) continue;
-
-        const currentCol = cust.customer_type === 'WHOLESALE' ? 'WHOLESALE' : 'RETAIL';
-
-        if (currentCol !== col.id) {
-          const updates: any = {
-            status: 'ACTIVE',
-            customer_type: col.id,
-          };
-
-          setCustomers((prev) =>
-            prev.map((c) => (c.id === t.id ? { ...c, ...updates } : c))
-          );
-
-          try {
-            await fetch(`/api/v1/customers/${t.id}`, {
-              method: 'PATCH',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-              },
-              body: JSON.stringify(updates),
-            });
-            notifySuccess(`Updated ${cust.display_name} category to ${col.name}`);
-            loadCustomers();
-          } catch (e) {
-            loadCustomers();
-          }
-          return;
-        }
-      }
-    }
-  };
-
-  useEffect(() => {
-    loadCustomers();
-  }, [statusFilter]);
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    loadCustomers();
-  };
-
-  const handleArchive = async (id: string, name: string) => {
-    if (!confirm(`Delete customer '${name}' and move to Recycle Bin?`)) return;
-    try {
-      const res = await fetch(`/api/v1/customers/${id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete');
-      setSuccessMessage(`Customer '${name}' moved to Recycle Bin.`);
-      notifySuccess(`Customer '${name}' moved to Recycle Bin.`);
-      setTimeout(() => setSuccessMessage(null), 3000);
-      loadCustomers();
-    } catch (err: any) {
-      setErrorMessage(err.message);
-    }
-  };
-
-  const handleRestore = async (id: string, name: string) => {
-    try {
-      const res = await fetch(`/api/v1/customers/${id}/restore`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to restore');
-      const msg = `Customer '${name}' restored to active status.`;
-      setSuccessMessage(msg);
-      notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
-      loadCustomers();
-    } catch (err: any) {
-      setErrorMessage(err.message);
-      notifyError(err.message);
-    }
-  };
-
-  const handleEditCustomer = (cust: Customer) => {
-    setEditingCustomerId(cust.id);
-    setForm({
-      customerCode: cust.customer_code || '',
-      displayName: cust.display_name || '',
-      legalName: cust.legal_name || cust.display_name || '',
-      phone: cust.phone || '',
-      email: cust.email || '',
-      customerType: (cust.customer_type as any) || 'RETAIL',
-      billingAddress: cust.billing_address || '',
-      shippingAddress: cust.shipping_address || '',
-      gstin: cust.gstin || '',
-      notes: cust.notes || '',
-      imageUrl: cust.image_url || '',
-    });
-    setBillingAddr({
-      line1: cust.billing_address_line1 || cust.billing_address || '',
-      line2: cust.billing_address_line2 || '',
-      line3: cust.billing_address_line3 || '',
-      line4: cust.billing_address_line4 || '',
-      line5: cust.billing_address_line5 || '',
-      city: cust.billing_city || '',
-      state: cust.billing_state || '',
-      pincode: cust.billing_pincode || '',
-    });
-    setShippingAddr({
-      line1: cust.shipping_address_line1 || cust.shipping_address || '',
-      line2: cust.shipping_address_line2 || '',
-      line3: cust.shipping_address_line3 || '',
-      line4: cust.shipping_address_line4 || '',
-      line5: cust.shipping_address_line5 || '',
-      city: cust.shipping_city || '',
-      state: cust.shipping_state || '',
-      pincode: cust.shipping_pincode || '',
-    });
-    setSameAsBilling(false);
-    openCreateCustomer(cust.id);
-  };
-
-  // Auto-populate form when editingCustomerId is present from URL / reload
-  useEffect(() => {
-    if (!editingCustomerId) return;
-    const cust = customers.find((c) => c.id === editingCustomerId);
-    if (cust) {
-      if (form.customerCode !== cust.customer_code || form.displayName !== cust.display_name) {
-        handleEditCustomer(cust);
-      }
-    } else if (token) {
-      fetch(`/api/v1/customers/${editingCustomerId}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-        .then((r) => r.json())
-        .then((d) => {
-          if (d.data) handleEditCustomer(d.data);
-        })
-        .catch(() => {});
-    }
-  }, [editingCustomerId, customers, token]);
-
-  const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
-  const [drawerCustomer, setDrawerCustomer] = useState<Customer | null>(null);
-  const [bulkProcessing, setBulkProcessing] = useState(false);
-  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
-
-  const toggleSelectCustomer = (id: string) => {
-    setSelectedCustomerIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
-  const toggleSelectAll = () => {
-    if (selectedCustomerIds.size === displayedCustomers.length && displayedCustomers.length > 0) {
-      setSelectedCustomerIds(new Set());
+    if (cust.customer_type === 'WHOLESALE') {
+      wholesaleTasks.push(task);
     } else {
-      setSelectedCustomerIds(new Set(displayedCustomers.map((c) => c.id)));
+      retailTasks.push(task);
     }
-  };
+  });
 
-  const handleBulkDelete = async () => {
-    if (selectedCustomerIds.size === 0) return;
-    const ids = Array.from(selectedCustomerIds);
-    setBulkProcessing(true);
-    try {
-      const res = await fetch('/api/v1/customers/bulk-delete', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ ids }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
-      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} customer(s) to Recycle Bin.`);
-      setSelectedCustomerIds(new Set());
-      setShowBulkDeleteConfirm(false);
-      loadCustomers();
-    } catch (err: any) {
-      notifyError(err.message || 'Bulk delete failed');
-    } finally {
-      setBulkProcessing(false);
-    }
-  };
+  return [
+    {
+      id: 'RETAIL',
+      name: 'Retail Walk-in Customers',
+      accent: 'emerald',
+      tasks: retailTasks,
+    },
+    {
+      id: 'WHOLESALE',
+      name: 'Wholesale & B2B Clients',
+      accent: 'violet',
+      tasks: wholesaleTasks,
+    },
+  ];
+}, [displayedCustomers]);
 
-  const handleBulkExportCSV = () => {
-    if (selectedCustomerIds.size === 0) return;
-    const selected = displayedCustomers.filter((c) => selectedCustomerIds.has(c.id));
-    const rows = selected.map((c) => ({
-      'Customer Code': c.customer_code,
-      'Display Name': c.display_name,
-      'Legal Name': c.legal_name || '',
-      Phone: c.phone,
-      Email: c.email || '',
-      Type: c.customer_type,
-      GSTIN: c.gstin || '',
-      'Billing Address': c.billing_address || '',
-      Status: c.status,
-    }));
-    exportToCSV(`customers_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
-    notifySuccess(`Exported ${selected.length} customers to CSV.`);
-  };
+const handleCustomerKanbanChange = async (newCols: KanbanColumn[]) => {
+  for (const col of newCols) {
+    for (const t of col.tasks) {
+      const cust = customers.find((c) => c.id === t.id);
+      if (!cust) continue;
 
-  const handleCreateCustomer = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const errs: Record<string, string> = {};
-    if (!form.displayName.trim()) {
-      errs.displayName = 'Customer Name is required.';
-    }
-    if (!form.phone.trim()) {
-      errs.phone = 'Phone Number is required.';
-    }
-    if (form.email && !form.email.includes('@')) {
-      errs.email = 'Please enter a valid email address.';
-    }
-    if (form.gstin && form.gstin.trim().length !== 15) {
-      errs.gstin = 'GSTIN must be exactly 15 characters.';
-    }
+      const currentCol = cust.customer_type === 'WHOLESALE' ? 'WHOLESALE' : 'RETAIL';
 
-    if (Object.keys(errs).length > 0) {
-      setFieldErrors(errs);
-      setErrorMessage(null);
-      const firstMsg = Object.values(errs)[0];
-      notifyError(firstMsg);
-      setTimeout(() => {
-        if (errs.displayName) {
-          displayNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          displayNameRef.current?.focus();
-        } else if (errs.phone) {
-          phoneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          phoneRef.current?.focus();
-        } else if (errs.email) {
-          emailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          emailRef.current?.focus();
-        } else if (errs.gstin) {
-          gstinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          gstinRef.current?.focus();
+      if (currentCol !== col.id) {
+        const updates: any = {
+          status: 'ACTIVE',
+          customer_type: col.id,
+        };
+
+        setCustomers((prev) =>
+          prev.map((c) => (c.id === t.id ? { ...c, ...updates } : c))
+        );
+
+        try {
+          await fetch(`/api/v1/customers/${t.id}`, {
+            method: 'PATCH',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify(updates),
+          });
+          notifySuccess(`Updated ${cust.display_name} category to ${col.name}`);
+          loadCustomers();
+        } catch (e) {
+          loadCustomers();
         }
-      }, 50);
-      return;
+        return;
+      }
     }
+  }
+};
 
-    setSaving(true);
+useEffect(() => {
+  loadCustomers();
+}, [statusFilter]);
+
+const handleSearchSubmit = (e: React.FormEvent) => {
+  e.preventDefault();
+  loadCustomers();
+};
+
+const handleArchive = async (id: string, name: string) => {
+  if (!confirm(`Delete customer '${name}' and move to Recycle Bin?`)) return;
+  try {
+    const res = await fetch(`/api/v1/customers/${id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || 'Failed to delete');
+    setSuccessMessage(`Customer '${name}' moved to Recycle Bin.`);
+    notifySuccess(`Customer '${name}' moved to Recycle Bin.`);
+    setTimeout(() => setSuccessMessage(null), 3000);
+    loadCustomers();
+  } catch (err: any) {
+    setErrorMessage(err.message);
+  }
+};
+
+const handleRestore = async (id: string, name: string) => {
+  try {
+    const res = await fetch(`/api/v1/customers/${id}/restore`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || 'Failed to restore');
+    const msg = `Customer '${name}' restored to active status.`;
+    setSuccessMessage(msg);
+    notifySuccess(msg);
+    setTimeout(() => setSuccessMessage(null), 3000);
+    loadCustomers();
+  } catch (err: any) {
+    setErrorMessage(err.message);
+    notifyError(err.message);
+  }
+};
+
+const handleEditCustomer = (cust: Customer) => {
+  setEditingCustomerId(cust.id);
+  setForm({
+    customerCode: cust.customer_code || '',
+    displayName: cust.display_name || '',
+    legalName: cust.legal_name || cust.display_name || '',
+    phone: cust.phone || '',
+    email: cust.email || '',
+    customerType: (cust.customer_type as any) || 'RETAIL',
+    billingAddress: cust.billing_address || '',
+    shippingAddress: cust.shipping_address || '',
+    gstin: cust.gstin || '',
+    notes: cust.notes || '',
+    imageUrl: cust.image_url || '',
+  });
+  setBillingAddr({
+    line1: cust.billing_address_line1 || cust.billing_address || '',
+    line2: cust.billing_address_line2 || '',
+    line3: cust.billing_address_line3 || '',
+    line4: cust.billing_address_line4 || '',
+    line5: cust.billing_address_line5 || '',
+    city: cust.billing_city || '',
+    state: cust.billing_state || '',
+    pincode: cust.billing_pincode || '',
+  });
+  setShippingAddr({
+    line1: cust.shipping_address_line1 || cust.shipping_address || '',
+    line2: cust.shipping_address_line2 || '',
+    line3: cust.shipping_address_line3 || '',
+    line4: cust.shipping_address_line4 || '',
+    line5: cust.shipping_address_line5 || '',
+    city: cust.shipping_city || '',
+    state: cust.shipping_state || '',
+    pincode: cust.shipping_pincode || '',
+  });
+  setSameAsBilling(false);
+  openCreateCustomer(cust.id);
+};
+
+// Auto-populate form when editingCustomerId is present from URL / reload
+useEffect(() => {
+  if (!editingCustomerId) return;
+  const cust = customers.find((c) => c.id === editingCustomerId);
+  if (cust) {
+    if (form.customerCode !== cust.customer_code || form.displayName !== cust.display_name) {
+      handleEditCustomer(cust);
+    }
+  } else if (token) {
+    fetch(`/api/v1/customers/${editingCustomerId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.data) handleEditCustomer(d.data);
+      })
+      .catch(() => { });
+  }
+}, [editingCustomerId, customers, token]);
+
+const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
+const [drawerCustomer, setDrawerCustomer] = useState<Customer | null>(null);
+const [bulkProcessing, setBulkProcessing] = useState(false);
+const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+
+const {
+  page: custPage,
+  setPage: setCustPage,
+  pageSize: custPageSize,
+  setPageSize: setCustPageSize,
+  pageCount: custPageCount,
+  total: custTotal,
+  paginatedItems: paginatedCustomers,
+} = usePagination(displayedCustomers, 'customers');
+
+const handleTypeFilterChange = (nextType: 'ALL' | 'RETAIL' | 'WHOLESALE') => {
+  setTypeFilter(nextType);
+  setCustPage(1);
+  setSelectedCustomerIds(new Set());
+};
+
+const toggleSelectCustomer = (id: string) => {
+  setSelectedCustomerIds((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+};
+
+const toggleSelectAll = () => {
+  const pageIds = paginatedCustomers.map((c) => c.id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedCustomerIds.has(id));
+  setSelectedCustomerIds((prev) => {
+    const next = new Set(prev);
+    if (allPageSelected) pageIds.forEach((id) => next.delete(id));
+    else pageIds.forEach((id) => next.add(id));
+    return next;
+  });
+};
+
+const handleBulkDelete = async () => {
+  if (selectedCustomerIds.size === 0) return;
+  const ids = Array.from(selectedCustomerIds);
+  setBulkProcessing(true);
+  try {
+    const res = await fetch('/api/v1/customers/bulk-delete', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ ids }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+    notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} customer(s) to Recycle Bin.`);
+    setSelectedCustomerIds(new Set());
+    setShowBulkDeleteConfirm(false);
+    loadCustomers();
+  } catch (err: any) {
+    notifyError(err.message || 'Bulk delete failed');
+  } finally {
+    setBulkProcessing(false);
+  }
+};
+
+const handleBulkExportCSV = () => {
+  if (selectedCustomerIds.size === 0) return;
+  const selected = displayedCustomers.filter((c) => selectedCustomerIds.has(c.id));
+  const rows = selected.map((c) => ({
+    'Customer Code': c.customer_code,
+    'Display Name': c.display_name,
+    'Legal Name': c.legal_name || '',
+    Phone: c.phone,
+    Email: c.email || '',
+    Type: c.customer_type,
+    GSTIN: c.gstin || '',
+    'Billing Address': c.billing_address || '',
+    Status: c.status,
+  }));
+  exportToCSV(`customers_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+  notifySuccess(`Exported ${selected.length} customers to CSV.`);
+};
+
+const handleCreateCustomer = async (e: React.FormEvent) => {
+  e.preventDefault();
+  const errs: Record<string, string> = {};
+  if (!form.displayName.trim()) {
+    errs.displayName = 'Customer Name is required.';
+  }
+  if (!form.phone.trim()) {
+    errs.phone = 'Phone Number is required.';
+  }
+  if (form.email && !form.email.includes('@')) {
+    errs.email = 'Please enter a valid email address.';
+  }
+  if (form.gstin && form.gstin.trim().length !== 15) {
+    errs.gstin = 'GSTIN must be exactly 15 characters.';
+  }
+
+  if (Object.keys(errs).length > 0) {
+    setFieldErrors(errs);
     setErrorMessage(null);
-    setFieldErrors({});
-    try {
-      const effectiveShippingAddr = sameAsBilling ? billingAddr : shippingAddr;
-      const formattedBilling = formatAddressToString(billingAddr);
-      const formattedShipping = formatAddressToString(effectiveShippingAddr);
+    const firstMsg = Object.values(errs)[0];
+    notifyError(firstMsg);
+    setTimeout(() => {
+      if (errs.displayName) {
+        displayNameRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        displayNameRef.current?.focus();
+      } else if (errs.phone) {
+        phoneRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        phoneRef.current?.focus();
+      } else if (errs.email) {
+        emailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        emailRef.current?.focus();
+      } else if (errs.gstin) {
+        gstinRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        gstinRef.current?.focus();
+      }
+    }, 50);
+    return;
+  }
 
-      const payload = {
-        ...form,
-        imageUrl: form.imageUrl.trim() || null,
-        billingAddress: formattedBilling,
-        shippingAddress: formattedShipping,
-        billingAddressLine1: billingAddr.line1,
-        billingAddressLine2: billingAddr.line2,
-        billingAddressLine3: billingAddr.line3 || '',
-        billingAddressLine4: billingAddr.line4 || '',
-        billingAddressLine5: billingAddr.line5 || '',
-        billingPincode: billingAddr.pincode,
-        billingCity: billingAddr.city,
-        billingState: billingAddr.state,
-        shippingAddressLine1: effectiveShippingAddr.line1,
-        shippingAddressLine2: effectiveShippingAddr.line2,
-        shippingAddressLine3: effectiveShippingAddr.line3 || '',
-        shippingAddressLine4: effectiveShippingAddr.line4 || '',
-        shippingAddressLine5: effectiveShippingAddr.line5 || '',
-        shippingPincode: effectiveShippingAddr.pincode,
-        shippingCity: effectiveShippingAddr.city,
-        shippingState: effectiveShippingAddr.state,
-      };
+  setSaving(true);
+  setErrorMessage(null);
+  setFieldErrors({});
+  try {
+    const effectiveShippingAddr = sameAsBilling ? billingAddr : shippingAddr;
+    const formattedBilling = formatAddressToString(billingAddr);
+    const formattedShipping = formatAddressToString(effectiveShippingAddr);
 
-      const url = editingCustomerId ? `/api/v1/customers/${editingCustomerId}` : '/api/v1/customers';
-      const method = editingCustomerId ? 'PATCH' : 'POST';
+    const payload = {
+      ...form,
+      imageUrl: form.imageUrl.trim() || null,
+      billingAddress: formattedBilling,
+      shippingAddress: formattedShipping,
+      billingAddressLine1: billingAddr.line1,
+      billingAddressLine2: billingAddr.line2,
+      billingAddressLine3: billingAddr.line3 || '',
+      billingAddressLine4: billingAddr.line4 || '',
+      billingAddressLine5: billingAddr.line5 || '',
+      billingPincode: billingAddr.pincode,
+      billingCity: billingAddr.city,
+      billingState: billingAddr.state,
+      shippingAddressLine1: effectiveShippingAddr.line1,
+      shippingAddressLine2: effectiveShippingAddr.line2,
+      shippingAddressLine3: effectiveShippingAddr.line3 || '',
+      shippingAddressLine4: effectiveShippingAddr.line4 || '',
+      shippingAddressLine5: effectiveShippingAddr.line5 || '',
+      shippingPincode: effectiveShippingAddr.pincode,
+      shippingCity: effectiveShippingAddr.city,
+      shippingState: effectiveShippingAddr.state,
+    };
 
-      const res = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || (editingCustomerId ? 'Failed to update customer' : 'Failed to create customer'));
+    const url = editingCustomerId ? `/api/v1/customers/${editingCustomerId}` : '/api/v1/customers';
+    const method = editingCustomerId ? 'PATCH' : 'POST';
 
-      closeCreateCustomer();
-      setForm({
-        customerCode: '',
-        displayName: '',
-        legalName: '',
-        phone: '',
-        email: '',
-        customerType: 'RETAIL',
-        billingAddress: '',
-        shippingAddress: '',
-        gstin: '',
-        notes: '',
-        imageUrl: '',
-      });
-      setBillingAddr(initialAddress);
-      setShippingAddr(initialAddress);
-      setSameAsBilling(true);
-      const msg = editingCustomerId
-        ? `Customer '${form.displayName}' updated successfully.`
-        : `Customer '${form.displayName}' created successfully.`;
-      setSuccessMessage(msg);
-      notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
-      loadCustomers();
-    } catch (err: any) {
-      setErrorMessage(err.message);
-      notifyError(err.message);
-    } finally {
-      setSaving(false);
-    }
-  };
+    const res = await fetch(url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error?.message || (editingCustomerId ? 'Failed to update customer' : 'Failed to create customer'));
 
-  // Auto-fill / Validate GSTIN
-  const handleFetchGSTIN = () => {
-    const cleanGst = form.gstin.trim().toUpperCase();
-    if (cleanGst.length !== 15) {
-      alert('Please enter a valid 15-character Indian GSTIN.');
-      return;
-    }
-    // Extract State code & PAN
-    const stateCode = cleanGst.slice(0, 2);
-    const pan = cleanGst.slice(2, 12);
-    if (!form.legalName) {
-      setForm((prev) => ({
-        ...prev,
-        legalName: `${prev.displayName || 'Commercial Client'} Enterprises Ltd`,
-        customerType: 'WHOLESALE',
-      }));
-    }
-    alert(`GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`);
-  };
+    closeCreateCustomer();
+    setForm({
+      customerCode: '',
+      displayName: '',
+      legalName: '',
+      phone: '',
+      email: '',
+      customerType: 'RETAIL',
+      billingAddress: '',
+      shippingAddress: '',
+      gstin: '',
+      notes: '',
+      imageUrl: '',
+    });
+    setBillingAddr(initialAddress);
+    setShippingAddr(initialAddress);
+    setSameAsBilling(true);
+    const msg = editingCustomerId
+      ? `Customer '${form.displayName}' updated successfully.`
+      : `Customer '${form.displayName}' created successfully.`;
+    setSuccessMessage(msg);
+    notifySuccess(msg);
+    setTimeout(() => setSuccessMessage(null), 3000);
+    loadCustomers();
+  } catch (err: any) {
+    setErrorMessage(err.message);
+    notifyError(err.message);
+  } finally {
+    setSaving(false);
+  }
+};
 
-  // -------------------------------------------------------------
-  // FULL PAGE CUSTOMER DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
-  // -------------------------------------------------------------
-  if (drawerCustomer && !isCreating) {
-    return (
-      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
-        {/* Sticky Top Header Bar */}
-        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
-          <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <button
-                type="button"
-                onClick={closeCustomerDetail}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span className="hidden sm:inline">Back to Customers</span>
-              </button>
-              <div className="h-4 w-px bg-border shrink-0" />
-              <div className="flex items-center gap-2 min-w-0">
-                <h1 className="text-base font-bold text-foreground truncate">
-                  {drawerCustomer.display_name}
-                </h1>
-                <Badge tone={drawerCustomer.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
-                  {drawerCustomer.status}
+// Auto-fill / Validate GSTIN
+const handleFetchGSTIN = () => {
+  const cleanGst = form.gstin.trim().toUpperCase();
+  if (cleanGst.length !== 15) {
+    alert('Please enter a valid 15-character Indian GSTIN.');
+    return;
+  }
+  // Extract State code & PAN
+  const stateCode = cleanGst.slice(0, 2);
+  const pan = cleanGst.slice(2, 12);
+  if (!form.legalName) {
+    setForm((prev) => ({
+      ...prev,
+      legalName: `${prev.displayName || 'Commercial Client'} Enterprises Ltd`,
+      customerType: 'WHOLESALE',
+    }));
+  }
+  alert(`GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`);
+};
+
+// -------------------------------------------------------------
+// FULL PAGE CUSTOMER DETAIL SCREEN (INSTEAD OF RIGHT PANEL)
+// -------------------------------------------------------------
+if (drawerCustomer && !isCreating) {
+  return (
+    <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
+      {/* Sticky Top Header Bar */}
+      <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={closeCustomerDetail}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent dark:hover:bg-muted cursor-pointer transition-colors flex items-center gap-1.5 text-xs font-semibold shrink-0"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">Back to Customers</span>
+            </button>
+            <div className="h-4 w-px bg-border shrink-0" />
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="text-base font-bold text-foreground truncate">
+                {drawerCustomer.display_name}
+              </h1>
+              <Badge tone={drawerCustomer.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm" dot>
+                {drawerCustomer.status}
+              </Badge>
+              {drawerCustomer.customer_code && (
+                <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
+                  {drawerCustomer.customer_code}
                 </Badge>
-                {drawerCustomer.customer_code && (
-                  <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">
-                    {drawerCustomer.customer_code}
-                  </Badge>
-                )}
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                const toDelete = drawerCustomer;
+                closeCustomerDetail();
+                handleArchive(toDelete.id, toDelete.display_name);
+              }}
+              className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                const c = drawerCustomer;
+                closeCustomerDetail();
+                handleEditCustomer(c);
+              }}
+              className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
+            >
+              <Edit className="h-3.5 w-3.5" />
+              <span>Edit Customer</span>
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      {/* Content Body */}
+      <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
+        {/* Top Profile Card */}
+        <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
+          <div className="flex items-center gap-4">
+            {drawerCustomer.image_url ? (
+              <img
+                src={drawerCustomer.image_url}
+                alt={drawerCustomer.display_name}
+                className="w-20 h-20 rounded-2xl object-cover border border-border shadow-xs shrink-0 bg-card"
+              />
+            ) : (
+              <div className="w-20 h-20 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-3xl flex items-center justify-center shrink-0 border border-border/60">
+                {drawerCustomer.display_name.charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-xl font-bold text-foreground truncate">{drawerCustomer.display_name}</h2>
+                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${drawerCustomer.customer_type === 'WHOLESALE'
+                  ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                  : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                  }`}>
+                  {drawerCustomer.customer_type}
+                </span>
+              </div>
+              {drawerCustomer.legal_name && (
+                <p className="text-xs text-muted-foreground mt-0.5">{drawerCustomer.legal_name}</p>
+              )}
+              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                <span className="font-mono text-primary font-semibold">Code: {drawerCustomer.customer_code || '—'}</span>
+                <span>•</span>
+                <span>Created: {new Date(drawerCustomer.created_at || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
               </div>
             </div>
+          </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => {
-                  const toDelete = drawerCustomer;
-                  closeCustomerDetail();
-                  handleArchive(toDelete.id, toDelete.display_name);
-                }}
-                className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  const c = drawerCustomer;
-                  closeCustomerDetail();
-                  handleEditCustomer(c);
-                }}
-                className="btn-save h-8 text-xs font-semibold gap-1.5 shadow-xs cursor-pointer"
-              >
-                <Edit className="h-3.5 w-3.5" />
-                <span>Edit Customer</span>
-              </Button>
+          <div className="grid grid-cols-2 gap-3 w-full sm:w-auto">
+            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
+              <div className="font-bold text-sm text-foreground mt-0.5">{drawerCustomer.status}</div>
+            </div>
+            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
+              <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
             </div>
           </div>
         </div>
 
-        {/* Content Body */}
-        <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
-          {/* Top Profile Card */}
-          <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-            <div className="flex items-center gap-4">
-              {drawerCustomer.image_url ? (
-                <img
-                  src={drawerCustomer.image_url}
-                  alt={drawerCustomer.display_name}
-                  className="w-20 h-20 rounded-2xl object-cover border border-border shadow-xs shrink-0 bg-card"
-                />
-              ) : (
-                <div className="w-20 h-20 rounded-2xl bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-3xl flex items-center justify-center shrink-0 border border-border/60">
-                  {drawerCustomer.display_name.charAt(0).toUpperCase()}
+        {/* Details Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Left Column: Contact & Tax Information */}
+          <div className="space-y-6">
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <Phone className="h-4 w-4 text-primary" /> Contact Details
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Phone Number</span>
+                  <span className="font-mono font-semibold text-foreground">{drawerCustomer.phone || '—'}</span>
                 </div>
-              )}
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h2 className="text-xl font-bold text-foreground truncate">{drawerCustomer.display_name}</h2>
-                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${
-                    drawerCustomer.customer_type === 'WHOLESALE'
-                      ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                      : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                  }`}>
-                    {drawerCustomer.customer_type}
-                  </span>
-                </div>
-                {drawerCustomer.legal_name && (
-                  <p className="text-xs text-muted-foreground mt-0.5">{drawerCustomer.legal_name}</p>
-                )}
-                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
-                  <span className="font-mono text-primary font-semibold">Code: {drawerCustomer.customer_code || '—'}</span>
-                  <span>•</span>
-                  <span>Created: {new Date(drawerCustomer.created_at || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Email Address</span>
+                  <span className="font-medium text-foreground">{drawerCustomer.email || '—'}</span>
                 </div>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 w-full sm:w-auto">
-              <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
-                <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
-                <div className="font-bold text-sm text-foreground mt-0.5">{drawerCustomer.status}</div>
-              </div>
-              <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
-                <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
-                <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Identification
+              </h3>
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">GSTIN</span>
+                  <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin || 'Unregistered'}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">PAN</span>
+                  <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan || '—'}</span>
+                </div>
+                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium">Place of Supply</span>
+                  <span className="font-medium text-foreground">{drawerCustomer.place_of_supply || '—'}</span>
+                </div>
               </div>
             </div>
+
+            {drawerCustomer.notes && (
+              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                  <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
+                </h3>
+                <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed bg-muted/20 p-3 rounded-xl border border-border">
+                  {drawerCustomer.notes}
+                </p>
+              </div>
+            )}
           </div>
 
-          {/* Details Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Left Column: Contact & Tax Information */}
-            <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-primary" /> Contact Details
-                </h3>
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Phone Number</span>
-                    <span className="font-mono font-semibold text-foreground">{drawerCustomer.phone || '—'}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Email Address</span>
-                    <span className="font-medium text-foreground">{drawerCustomer.email || '—'}</span>
-                  </div>
-                </div>
+          {/* Right Column: Address Information */}
+          <div className="space-y-6">
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-blue-600" /> Billing Address
+              </h3>
+              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                {drawerCustomer.billing_address || 'No billing address provided.'}
               </div>
-
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Identification
-                </h3>
-                <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">GSTIN</span>
-                    <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin || 'Unregistered'}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">PAN</span>
-                    <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan || '—'}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Place of Supply</span>
-                    <span className="font-medium text-foreground">{drawerCustomer.place_of_supply || '—'}</span>
-                  </div>
-                </div>
-              </div>
-
-              {drawerCustomer.notes && (
-                <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
-                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
-                  </h3>
-                  <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed bg-muted/20 p-3 rounded-xl border border-border">
-                    {drawerCustomer.notes}
-                  </p>
-                </div>
-              )}
             </div>
 
-            {/* Right Column: Address Information */}
-            <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-blue-600" /> Billing Address
-                </h3>
-                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                  {drawerCustomer.billing_address || 'No billing address provided.'}
-                </div>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-emerald-600" /> Shipping Address
-                </h3>
-                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                  {drawerCustomer.shipping_address || drawerCustomer.billing_address || 'Same as billing address.'}
-                </div>
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-emerald-600" /> Shipping Address
+              </h3>
+              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
+                {drawerCustomer.shipping_address || drawerCustomer.billing_address || 'Same as billing address.'}
               </div>
             </div>
           </div>
         </div>
       </div>
-    );
-  }
+    </div>
+  );
+}
 
-  // -------------------------------------------------------------
-  // FULL PAGE CUSTOMER CREATION SCREEN (NO POPUP)
-  // -------------------------------------------------------------
-  if (isCreating) {
-    return (
-      <div className="min-h-screen bg-background pb-20">
-        {/* Sticky Top Header Bar */}
-        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
-          <div className="max-w-5xl mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={closeCreateCustomer}
-                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-                <span>Back to Customers</span>
-              </button>
-              <div className="h-4 w-px bg-border" />
-              <div>
-                <h1 className="text-base font-bold text-foreground flex items-center gap-2">
-                  <User className="h-4 w-4 text-blue-600" />
-                  {editingCustomerId ? 'Edit Customer' : 'Add Customer'}
-                </h1>
-                <p className="text-[11px] text-muted-foreground">
-                  {editingCustomerId
-                    ? 'Update customer profile details, tax identifiers, and addresses'
-                    : 'Create customer profile for tax invoicing, ledger statements, and payments'}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={handleCreateCustomer}
-                disabled={saving || !isFormDirty}
-                className="btn-save h-8 px-4 font-semibold text-xs shadow-xs gap-1.5 cursor-pointer"
-              >
-                {saving ? (
-                  <>
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Saving...
-                  </>
-                ) : (
-                  <>
-                    {editingCustomerId ? 'Update Customer' : 'Save Customer'} <Check className="h-3.5 w-3.5" />
-                  </>
-                )}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={closeCreateCustomer}
-                disabled={saving}
-                className="h-8 px-3 text-xs font-semibold cursor-pointer"
-              >
-                Cancel
-              </Button>
+// -------------------------------------------------------------
+// FULL PAGE CUSTOMER CREATION SCREEN (NO POPUP)
+// -------------------------------------------------------------
+if (isCreating) {
+  return (
+    <div className="min-h-screen bg-background pb-20">
+      {/* Sticky Top Header Bar */}
+      <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+        <div className="max-w-5xl mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={closeCreateCustomer}
+              className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Customers</span>
+            </button>
+            <div className="h-4 w-px bg-border" />
+            <div>
+              <h1 className="text-base font-bold text-foreground flex items-center gap-2">
+                <User className="h-4 w-4 text-blue-600" />
+                {editingCustomerId ? 'Edit Customer' : 'Add Customer'}
+              </h1>
+              <p className="text-[11px] text-muted-foreground">
+                {editingCustomerId
+                  ? 'Update customer profile details, tax identifiers, and addresses'
+                  : 'Create customer profile for tax invoicing, ledger statements, and payments'}
+              </p>
             </div>
           </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={handleCreateCustomer}
+              disabled={saving || !isFormDirty}
+              className="btn-save h-8 px-4 font-semibold text-xs shadow-xs gap-1.5 cursor-pointer"
+            >
+              {saving ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" /> Saving...
+                </>
+              ) : (
+                <>
+                  {editingCustomerId ? 'Update Customer' : 'Save Customer'} <Check className="h-3.5 w-3.5" />
+                </>
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={closeCreateCustomer}
+              disabled={saving}
+              className="h-8 px-3 text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </Button>
+          </div>
         </div>
+      </div>
 
-        {/* Full Page Body */}
-        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
-          {errorMessage && (
-            <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMessage}</span>
-            </div>
-          )}
+      {/* Full Page Body */}
+      <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+        {errorMessage && (
+          <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMessage}</span>
+          </div>
+        )}
 
-          <form onSubmit={handleCreateCustomer} className="space-y-6">
-            {/* Card 1: Basic Details */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-blue-600" />
-                  <h3 className="font-bold text-sm text-foreground">Basic Details</h3>
-                </div>
-                <span className="text-[11px] text-rose-500 font-medium">* Required fields</span>
+        <form onSubmit={handleCreateCustomer} className="space-y-6">
+          {/* Card 1: Basic Details */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <User className="h-4 w-4 text-blue-600" />
+                <h3 className="font-bold text-sm text-foreground">Basic Details</h3>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Customer Name <span className="text-rose-500">*</span>
-                  </label>
-                  <Input
-                    ref={displayNameRef}
-                    required
-                    placeholder="e.g. Ratan TATA or Sunrise Traders"
-                    value={form.displayName}
-                    onChange={(e) => {
-                      setForm({ ...form, displayName: e.target.value });
-                      clearFieldError('displayName');
-                    }}
-                    className={`h-9 text-xs ${fieldErrors.displayName ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
-                  />
-                  <InlineError message={fieldErrors.displayName} />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Customer Type</label>
-                  <select
-                    value={form.customerType}
-                    onChange={(e) => setForm({ ...form, customerType: e.target.value as any })}
-                    className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground cursor-pointer"
-                  >
-                    <option value="RETAIL">Retail / Counter Walk-in</option>
-                    <option value="WHOLESALE">Wholesale / B2B Commercial</option>
-                  </select>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">
-                    Phone Number <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="flex">
-                    <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-input bg-muted text-xs text-muted-foreground font-semibold">
-                      +91
-                    </span>
-                    <Input
-                      ref={phoneRef}
-                      required
-                      placeholder="9876543210"
-                      value={form.phone}
-                      onChange={(e) => {
-                        setForm({ ...form, phone: e.target.value });
-                        clearFieldError('phone');
-                      }}
-                      className={`rounded-l-none h-9 text-xs ${fieldErrors.phone ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
-                    />
-                  </div>
-                  <InlineError message={fieldErrors.phone} />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Email Address</label>
-                  <Input
-                    ref={emailRef}
-                    type="email"
-                    placeholder="name@example.com"
-                    value={form.email}
-                    onChange={(e) => {
-                      setForm({ ...form, email: e.target.value });
-                      clearFieldError('email');
-                    }}
-                    className={`h-9 text-xs ${fieldErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
-                  />
-                  <InlineError message={fieldErrors.email} />
-                </div>
-              </div>
+              <span className="text-[11px] text-rose-500 font-medium">* Required fields</span>
             </div>
 
-            {/* Card: Customer Profile Photo / Logo */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <Camera className="h-4 w-4 text-blue-600" />
-                  <h3 className="font-bold text-sm text-foreground">Customer Profile Photo or Logo</h3>
-                </div>
-                <span className="text-[11px] text-muted-foreground">Optional photo, storefront, or company logo</span>
-              </div>
-
-              <PhotoUpload
-                value={form.imageUrl}
-                onChange={(url) => setForm((prev) => ({ ...prev, imageUrl: url }))}
-                entityName="Customer"
-                title="Click to upload customer photo or business logo"
-                subtitle="Drag & drop PNG, JPG, or WEBP (up to 5MB)"
-              />
-            </div>
-
-            {/* Card 2: Company Details (Optional) */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <Building className="h-4 w-4 text-indigo-600" />
-                  <h3 className="font-bold text-sm text-foreground">Company &amp; Tax Details (Optional)</h3>
-                </div>
-                <span className="text-[11px] text-muted-foreground">For GST B2B Invoicing</span>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">GSTIN</label>
-                  <div className="flex gap-2">
-                    <Input
-                      ref={gstinRef}
-                      placeholder="29AABCT1332L000"
-                      value={form.gstin}
-                      onChange={(e) => {
-                        setForm({ ...form, gstin: e.target.value.toUpperCase() });
-                        clearFieldError('gstin');
-                      }}
-                      className={`h-9 text-xs font-mono uppercase ${fieldErrors.gstin ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={handleFetchGSTIN}
-                      className="h-9 text-xs shrink-0 font-semibold"
-                    >
-                      Fetch Details
-                    </Button>
-                  </div>
-                  <InlineError message={fieldErrors.gstin} />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Registered Company Name</label>
-                  <Input
-                    placeholder="e.g. NextSpeed Technologies Private Limited"
-                    value={form.legalName}
-                    onChange={(e) => setForm({ ...form, legalName: e.target.value })}
-                    className="h-9 text-xs"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-semibold text-foreground">Customer Code (Unique Identifier)</label>
-                  <Input
-                    placeholder="Auto-generated if empty (e.g. CUST-001)"
-                    value={form.customerCode}
-                    onChange={(e) => setForm({ ...form, customerCode: e.target.value })}
-                    className="h-9 text-xs font-mono"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Card 3: Billing & Shipping Address */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center justify-between border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <MapPin className="h-4 w-4 text-emerald-600" />
-                  <h3 className="font-bold text-sm text-foreground">Address Information</h3>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <AddressFieldsGroup
-                  title="Billing Address"
-                  subtitle="Door/Floor, Street, Lines 3-5, PIN Code with auto City/State lookup"
-                  value={billingAddr}
-                  onChange={handleBillingAddrChange}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">
+                  Customer Name <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  ref={displayNameRef}
                   required
+                  placeholder="e.g. Ratan TATA or Sunrise Traders"
+                  value={form.displayName}
+                  onChange={(e) => {
+                    setForm({ ...form, displayName: e.target.value });
+                    clearFieldError('displayName');
+                  }}
+                  className={`h-9 text-xs ${fieldErrors.displayName ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
                 />
-
-                <div className="flex items-center gap-2 pt-1 pb-1">
-                  <Checkbox
-                    id="sameAddress"
-                    checked={sameAsBilling}
-                    onCheckedChange={(checked) => handleToggleSameAddress(Boolean(checked))}
-                  />
-                  <label htmlFor="sameAddress" className="text-xs text-foreground cursor-pointer font-medium select-none">
-                    Shipping address is the same as billing address
-                  </label>
-                </div>
-
-                {!sameAsBilling && (
-                  <div className="animate-in fade-in pt-1">
-                    <AddressFieldsGroup
-                      title="Shipping Address"
-                      subtitle="Delivery destination, warehouse, or alternate site"
-                      value={shippingAddr}
-                      onChange={setShippingAddr}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-
-            {/* Card 4: More Details & Notes */}
-            <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-              <div className="flex items-center gap-2 border-b border-border pb-3">
-                <Tag className="h-4 w-4 text-amber-600" />
-                <h3 className="font-bold text-sm text-foreground">Notes &amp; Internal Remarks</h3>
+                <InlineError message={fieldErrors.displayName} />
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-foreground">Remarks / Special Instructions</label>
-                <textarea
-                  rows={2}
-                  placeholder="Payment preferences, sales representative assigned, discount agreements..."
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                <label className="text-xs font-semibold text-foreground">Customer Type</label>
+                <select
+                  value={form.customerType}
+                  onChange={(e) => setForm({ ...form, customerType: e.target.value as any })}
+                  className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground cursor-pointer"
+                >
+                  <option value="RETAIL">Retail / Counter Walk-in</option>
+                  <option value="WHOLESALE">Wholesale / B2B Commercial</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">
+                  Phone Number <span className="text-rose-500">*</span>
+                </label>
+                <div className="flex">
+                  <span className="inline-flex items-center px-3 rounded-l-lg border border-r-0 border-input bg-muted text-xs text-muted-foreground font-semibold">
+                    +91
+                  </span>
+                  <Input
+                    ref={phoneRef}
+                    required
+                    placeholder="9876543210"
+                    value={form.phone}
+                    onChange={(e) => {
+                      setForm({ ...form, phone: e.target.value });
+                      clearFieldError('phone');
+                    }}
+                    className={`rounded-l-none h-9 text-xs ${fieldErrors.phone ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                </div>
+                <InlineError message={fieldErrors.phone} />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Email Address</label>
+                <Input
+                  ref={emailRef}
+                  type="email"
+                  placeholder="name@example.com"
+                  value={form.email}
+                  onChange={(e) => {
+                    setForm({ ...form, email: e.target.value });
+                    clearFieldError('email');
+                  }}
+                  className={`h-9 text-xs ${fieldErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                />
+                <InlineError message={fieldErrors.email} />
+              </div>
+            </div>
+          </div>
+
+          {/* Card: Customer Profile Photo / Logo */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Camera className="h-4 w-4 text-blue-600" />
+                <h3 className="font-bold text-sm text-foreground">Customer Profile Photo or Logo</h3>
+              </div>
+              <span className="text-[11px] text-muted-foreground">Optional photo, storefront, or company logo</span>
+            </div>
+
+            <PhotoUpload
+              value={form.imageUrl}
+              onChange={(url) => setForm((prev) => ({ ...prev, imageUrl: url }))}
+              entityName="Customer"
+              title="Click to upload customer photo or business logo"
+              subtitle="Drag & drop PNG, JPG, or WEBP (up to 5MB)"
+            />
+          </div>
+
+          {/* Card 2: Company Details (Optional) */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Building className="h-4 w-4 text-indigo-600" />
+                <h3 className="font-bold text-sm text-foreground">Company &amp; Tax Details (Optional)</h3>
+              </div>
+              <span className="text-[11px] text-muted-foreground">For GST B2B Invoicing</span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">GSTIN</label>
+                <div className="flex gap-2">
+                  <Input
+                    ref={gstinRef}
+                    placeholder="29AABCT1332L000"
+                    value={form.gstin}
+                    onChange={(e) => {
+                      setForm({ ...form, gstin: e.target.value.toUpperCase() });
+                      clearFieldError('gstin');
+                    }}
+                    className={`h-9 text-xs font-mono uppercase ${fieldErrors.gstin ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleFetchGSTIN}
+                    className="h-9 text-xs shrink-0 font-semibold"
+                  >
+                    Fetch Details
+                  </Button>
+                </div>
+                <InlineError message={fieldErrors.gstin} />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Registered Company Name</label>
+                <Input
+                  placeholder="e.g. NextSpeed Technologies Private Limited"
+                  value={form.legalName}
+                  onChange={(e) => setForm({ ...form, legalName: e.target.value })}
+                  className="h-9 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Customer Code (Unique Identifier)</label>
+                <Input
+                  placeholder="Auto-generated if empty (e.g. CUST-001)"
+                  value={form.customerCode}
+                  onChange={(e) => setForm({ ...form, customerCode: e.target.value })}
+                  className="h-9 text-xs font-mono"
                 />
               </div>
             </div>
+          </div>
 
-            {/* Sticky Bottom Bar */}
-            <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
-              <Button
-                type="submit"
-                disabled={saving || !isFormDirty}
-                className="btn-save text-xs font-semibold px-5 cursor-pointer"
-              >
-                {saving ? 'Creating Customer...' : 'Save Customer →'}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={closeCreateCustomer}
-                disabled={saving}
-                className="text-xs font-semibold"
-              >
-                Cancel
-              </Button>
+          {/* Card 3: Billing & Shipping Address */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <MapPin className="h-4 w-4 text-emerald-600" />
+                <h3 className="font-bold text-sm text-foreground">Address Information</h3>
+              </div>
             </div>
-          </form>
-        </div>
-      </div>
-    );
-  }
 
-  // -------------------------------------------------------------
-  // CUSTOMER LIST VIEW (WITH VIEW MODE BAR: TABLE / KANBAN / ICON)
-  // -------------------------------------------------------------
-  const retailCount = customers.filter((c) => c.customer_type === 'RETAIL').length;
-  const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').length;
+            <div className="space-y-4">
+              <AddressFieldsGroup
+                title="Billing Address"
+                subtitle="Door/Floor, Street, Lines 3-5, PIN Code with auto City/State lookup"
+                value={billingAddr}
+                onChange={handleBillingAddrChange}
+                required
+              />
+
+              <div className="flex items-center gap-2 pt-1 pb-1">
+                <Checkbox
+                  id="sameAddress"
+                  checked={sameAsBilling}
+                  onCheckedChange={(checked) => handleToggleSameAddress(Boolean(checked))}
+                />
+                <label htmlFor="sameAddress" className="text-xs text-foreground cursor-pointer font-medium select-none">
+                  Shipping address is the same as billing address
+                </label>
+              </div>
+
+              {!sameAsBilling && (
+                <div className="animate-in fade-in pt-1">
+                  <AddressFieldsGroup
+                    title="Shipping Address"
+                    subtitle="Delivery destination, warehouse, or alternate site"
+                    value={shippingAddr}
+                    onChange={setShippingAddr}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Card 4: More Details & Notes */}
+          <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
+            <div className="flex items-center gap-2 border-b border-border pb-3">
+              <Tag className="h-4 w-4 text-amber-600" />
+              <h3 className="font-bold text-sm text-foreground">Notes &amp; Internal Remarks</h3>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-foreground">Remarks / Special Instructions</label>
+              <textarea
+                rows={2}
+                placeholder="Payment preferences, sales representative assigned, discount agreements..."
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                className="w-full px-3 py-2 rounded-lg border border-input bg-background text-xs text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          {/* Sticky Bottom Bar */}
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
+            <Button
+              type="submit"
+              disabled={saving || !isFormDirty}
+              className="btn-save text-xs font-semibold px-5 cursor-pointer"
+            >
+              {saving ? 'Creating Customer...' : 'Save Customer →'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={closeCreateCustomer}
+              disabled={saving}
+              className="text-xs font-semibold"
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------
+// CUSTOMER LIST VIEW (WITH VIEW MODE BAR: TABLE / KANBAN / ICON)
+// -------------------------------------------------------------
+const retailCount = customers.filter((c) => c.customer_type === 'RETAIL').length;
+const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').length;
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="p-2 bg-emerald-500/10 text-emerald-600 rounded-lg">
-              <Users className="h-5 w-5" />
-            </div>
-            <h1 className="text-xl font-bold tracking-tight text-foreground">Customers &amp; Clients</h1>
-
-            <ModuleViewsDropdown
-              entityType="CUSTOMERS"
-              token={token}
-              roles={roles}
-              permissions={permissions}
-              records={customers}
-              activeViewId={activeSavedView?.id || null}
-              onViewChange={setActiveSavedView}
-            />
+    <div className="space-y-3">
+      {/* Compact Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="p-1.5 bg-emerald-500/10 text-emerald-600 rounded-lg">
+            <Users className="h-4 w-4" />
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            Retail buyers, wholesale commercial clients, contact directory, and GST compliance profiles.
-          </p>
+          <h1 className="text-lg font-bold tracking-tight text-foreground">Customers &amp; Clients</h1>
+
+          <ModuleViewsDropdown
+            entityType="CUSTOMERS"
+            token={token}
+            roles={roles}
+            permissions={permissions}
+            records={customers}
+            activeViewId={activeSavedView?.id || null}
+            onViewChange={setActiveSavedView}
+          />
         </div>
 
         <div className="flex items-center gap-2">
@@ -1328,14 +1347,14 @@ export function CustomersView({
 
       {/* Notifications */}
       {successMessage && (
-        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+        <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 text-xs px-3.5 py-2.5 rounded-xl animate-in fade-in">
           <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{successMessage}</span>
         </div>
       )}
 
       {errorMessage && (
-        <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/20 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
+        <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/20 text-rose-600 text-xs px-3.5 py-2.5 rounded-xl animate-in fade-in">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMessage}</span>
           <button onClick={() => setErrorMessage(null)} className="ml-auto text-xs hover:underline">
@@ -1344,49 +1363,75 @@ export function CustomersView({
         </div>
       )}
 
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Total Directory</span>
-            <Users className="h-4 w-4 text-blue-500" />
-          </div>
-          <div className="text-xl font-bold text-foreground font-mono">{customers.length}</div>
-          <div className="text-[11px] text-muted-foreground">Active customer accounts</div>
-        </div>
+      {/* Compact Clickable Stats & Search Bar */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-b border-border/80 pb-2.5">
+        <nav aria-label="Customer directory filters" className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0">
+          <button
+            type="button"
+            onClick={() => handleTypeFilterChange('ALL')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer',
+              typeFilter === 'ALL'
+                ? 'pill-active-theme shadow-xs'
+                : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+            )}
+          >
+            <Users className="h-3.5 w-3.5 shrink-0" />
+            <span>All Directory</span>
+            <span className={cn(
+              'font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular-nums',
+              typeFilter === 'ALL' ? 'bg-white/20 text-current' : 'bg-muted text-foreground'
+            )}>
+              {customers.length}
+            </span>
+          </button>
 
-        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Retail Walk-in</span>
-            <User className="h-4 w-4 text-emerald-500" />
-          </div>
-          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 font-mono">
-            {retailCount}
-          </div>
-          <div className="text-[11px] text-emerald-600/80 font-medium">Counter sales customers</div>
-        </div>
+          <button
+            type="button"
+            onClick={() => handleTypeFilterChange('RETAIL')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer',
+              typeFilter === 'RETAIL'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-400'
+            )}
+          >
+            <User className="h-3.5 w-3.5 shrink-0" />
+            <span>Retail Walk-in</span>
+            <span className={cn(
+              'font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular-nums',
+              typeFilter === 'RETAIL'
+                ? 'bg-white/20 text-white'
+                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+            )}>
+              {retailCount}
+            </span>
+          </button>
 
-        <div className="p-4 rounded-xl border border-border bg-card shadow-xs space-y-1">
-          <div className="flex items-center justify-between text-muted-foreground">
-            <span className="text-xs font-medium">Wholesale Commercial</span>
-            <Building className="h-4 w-4 text-purple-500" />
-          </div>
-          <div className="text-xl font-bold text-purple-600 dark:text-purple-400 font-mono">
-            {wholesaleCount}
-          </div>
-          <div className="text-[11px] text-purple-600/80 font-medium">B2B GST registered clients</div>
-        </div>
-      </div>
+          <button
+            type="button"
+            onClick={() => handleTypeFilterChange('WHOLESALE')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer',
+              typeFilter === 'WHOLESALE'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:bg-purple-500/10 hover:text-purple-700 dark:hover:text-purple-400'
+            )}
+          >
+            <Building className="h-3.5 w-3.5 shrink-0" />
+            <span>Wholesale Commercial</span>
+            <span className={cn(
+              'font-mono text-[11px] px-1.5 py-0.5 rounded-md tabular-nums',
+              typeFilter === 'WHOLESALE'
+                ? 'bg-white/20 text-white'
+                : 'bg-purple-500/10 text-purple-700 dark:text-purple-400'
+            )}>
+              {wholesaleCount}
+            </span>
+          </button>
+        </nav>
 
-      {/* Filter Tabs & Search */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          <span className="px-3 py-1.5 rounded-lg text-xs font-semibold pill-active-theme shadow-xs">
-            Active Customers ({displayedCustomers.length})
-          </span>
-        </div>
-
-        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
+        <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 shrink-0">
           <div className="relative">
             <Search className="h-3.5 w-3.5 absolute left-2.5 top-2.5 text-muted-foreground" />
             <Input
@@ -1405,6 +1450,7 @@ export function CustomersView({
             variant="ghost"
             onClick={() => {
               setSearch('');
+              handleTypeFilterChange('ALL');
               setStatusFilter('ACTIVE');
               loadCustomers();
             }}
@@ -1424,356 +1470,365 @@ export function CustomersView({
         columns={CUSTOMER_COLUMNS}
         visibleColumns={visibleColumns}
         onVisibleColumnsChange={setVisibleColumns}
-        totalCount={customers.length}
+        totalCount={displayedCustomers.length}
       />
 
       {/* 1. TABLE VIEW */}
-      {viewMode === 'table' && (
-        <div className="rounded-xl border border-border bg-card overflow-hidden shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
-                <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
-                  <th className="py-3 px-4 w-10">
-                    <Checkbox
-                      checked={
-                        displayedCustomers.length > 0 && selectedCustomerIds.size === displayedCustomers.length
-                          ? true
-                          : selectedCustomerIds.size > 0
-                          ? 'indeterminate'
-                          : false
-                      }
-                      onCheckedChange={toggleSelectAll}
-                      aria-label="Select all customers"
-                    />
-                  </th>
-                  {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
-                  {visibleColumns.includes('customer_code') && <th className="py-3 px-4">Code</th>}
-                  {visibleColumns.includes('display_name') && <th className="py-3 px-4">Customer Name</th>}
-                  {visibleColumns.includes('phone') && <th className="py-3 px-4">Phone</th>}
-                  {visibleColumns.includes('email') && <th className="py-3 px-4">Email</th>}
-                  {visibleColumns.includes('customer_type') && <th className="py-3 px-4">Type</th>}
-                  {visibleColumns.includes('gstin') && <th className="py-3 px-4">GSTIN</th>}
-                  {visibleColumns.includes('billing_address') && <th className="py-3 px-4">Address</th>}
-                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
-                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/50">
-                {displayedCustomers.map((cust) => {
-                  const isSelected = selectedCustomerIds.has(cust.id);
-                  return (
-                  <tr
-                    key={cust.id}
-                    onClick={() => openCustomerDetail(cust)}
-                    className={cn(
-                      'hover:bg-muted/30 transition-colors cursor-pointer group',
-                      isSelected && 'bg-primary/5 dark:bg-primary/10'
-                    )}
-                  >
-                    <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
-                      <Checkbox
-                        checked={isSelected}
-                        onCheckedChange={() => toggleSelectCustomer(cust.id)}
-                        aria-label={`Select ${cust.display_name}`}
+                  {viewMode === 'table' && (
+                    <div className="rounded-xl border border-border bg-card overflow-hidden shadow-xs">
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                              <th className="py-3 px-4 w-10">
+                                <Checkbox
+                                  checked={
+                                    paginatedCustomers.length > 0 && paginatedCustomers.every((c) => selectedCustomerIds.has(c.id))
+                                      ? true
+                                      : paginatedCustomers.some((c) => selectedCustomerIds.has(c.id))
+                                        ? 'indeterminate'
+                                        : false
+                                  }
+                                  onCheckedChange={toggleSelectAll}
+                                  aria-label="Select all customers on page"
+                                />
+                              </th>
+                              {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
+                              {visibleColumns.includes('customer_code') && <th className="py-3 px-4">Code</th>}
+                              {visibleColumns.includes('display_name') && <th className="py-3 px-4">Customer Name</th>}
+                              {visibleColumns.includes('phone') && <th className="py-3 px-4">Phone</th>}
+                              {visibleColumns.includes('email') && <th className="py-3 px-4">Email</th>}
+                              {visibleColumns.includes('customer_type') && <th className="py-3 px-4">Type</th>}
+                              {visibleColumns.includes('gstin') && <th className="py-3 px-4">GSTIN</th>}
+                              {visibleColumns.includes('billing_address') && <th className="py-3 px-4">Address</th>}
+                              {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
+                              {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-border/50">
+                            {paginatedCustomers.map((cust) => {
+                              const isSelected = selectedCustomerIds.has(cust.id);
+                              return (
+                                <tr
+                                  key={cust.id}
+                                  onClick={() => openCustomerDetail(cust)}
+                                  className={cn(
+                                    'hover:bg-muted/30 transition-colors cursor-pointer group',
+                                    isSelected && 'bg-primary/5 dark:bg-primary/10'
+                                  )}
+                                >
+                                  <td className="py-3 px-4 w-10" onClick={(e) => e.stopPropagation()}>
+                                    <Checkbox
+                                      checked={isSelected}
+                                      onCheckedChange={() => toggleSelectCustomer(cust.id)}
+                                      aria-label={`Select ${cust.display_name}`}
+                                    />
+                                  </td>
+                                  {visibleColumns.includes('image') && (
+                                    <td className="py-2.5 px-3 w-12 text-center">
+                                      {cust.image_url ? (
+                                        <img
+                                          src={cust.image_url}
+                                          alt={cust.display_name}
+                                          className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-card shadow-2xs"
+                                        />
+                                      ) : (
+                                        <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
+                                          {cust.display_name.charAt(0)}
+                                        </div>
+                                      )}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('customer_code') && (
+                                    <td className="py-3 px-4 font-mono font-medium text-muted-foreground">
+                                      {cust.customer_code || '—'}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('display_name') && (
+                                    <td className="py-3 px-4 font-semibold text-foreground">
+                                      <div className="flex items-center gap-2.5">
+                                        {!visibleColumns.includes('image') && (
+                                          cust.image_url ? (
+                                            <img
+                                              src={cust.image_url}
+                                              alt=""
+                                              className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-card"
+                                            />
+                                          ) : (
+                                            <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                              {cust.display_name.charAt(0)}
+                                            </div>
+                                          )
+                                        )}
+                                        <div className="min-w-0">
+                                          <div className="truncate">{cust.display_name}</div>
+                                          {cust.legal_name && (
+                                            <div className="text-[11px] text-muted-foreground font-normal truncate">{cust.legal_name}</div>
+                                          )}
+                                        </div>
+                                      </div>
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('phone') && (
+                                    <td className="py-3 px-4 font-mono text-foreground">
+                                      {cust.phone}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('email') && (
+                                    <td className="py-3 px-4 text-muted-foreground">
+                                      {cust.email || '—'}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('customer_type') && (
+                                    <td className="py-3 px-4">
+                                      <span
+                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.customer_type === 'WHOLESALE'
+                                          ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                                          : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                                          }`}
+                                      >
+                                        {cust.customer_type}
+                                      </span>
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('gstin') && (
+                                    <td className="py-3 px-4 font-mono text-[11px] text-foreground">
+                                      {cust.gstin || '—'}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('billing_address') && (
+                                    <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
+                                      {cust.billing_address || '—'}
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('status') && (
+                                    <td className="py-3 px-4 text-center">
+                                      <span
+                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.status === 'ACTIVE'
+                                          ? 'bg-emerald-500/10 text-emerald-600'
+                                          : 'bg-muted text-muted-foreground'
+                                          }`}
+                                      >
+                                        {cust.status}
+                                      </span>
+                                    </td>
+                                  )}
+                                  {visibleColumns.includes('actions') && (
+                                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                      <RowActionMenu
+                                        onView={() => openCustomerDetail(cust)}
+                                        viewLabel="View Customer Details"
+                                        onEdit={() => handleEditCustomer(cust)}
+                                        editLabel="Edit Customer"
+                                        onDelete={() => handleArchive(cust.id, cust.display_name)}
+                                        deleteLabel="Delete Customer"
+                                        deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
+                                        extraItems={
+                                          cust.status !== 'ACTIVE'
+                                            ? [
+                                              {
+                                                id: 'restore',
+                                                label: 'Restore Customer',
+                                                icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
+                                                onClick: () => handleRestore(cust.id, cust.display_name),
+                                              },
+                                            ]
+                                            : []
+                                        }
+                                      />
+                                    </td>
+                                  )}
+                                </tr>
+                              );
+                            })}
+                            {customers.length === 0 && !loading && (
+                              <tr>
+                                <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                                  <div className="max-w-xs mx-auto space-y-2">
+                                    <Users className="h-8 w-8 text-muted-foreground/40 mx-auto" />
+                                    <p className="text-xs font-semibold text-foreground">No customers found</p>
+                                    <p className="text-[11px] text-muted-foreground">
+                                      Add your first customer profile to start generating invoices.
+                                    </p>
+                                    <Button
+                                      size="sm"
+                                      onClick={() => openCreateCustomer()}
+                                      className="btn-save h-7 text-xs mt-2"
+                                    >
+                                      <Plus className="h-3.5 w-3.5 mr-1" /> Add Customer
+                                    </Button>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
+                  {viewMode === 'kanban' && (
+                    <div className="space-y-3">
+                      <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
+                        <span className="font-medium text-foreground">
+                          Drag cards to change customer segment • Click card to view details
+                        </span>
+                        <span className="font-mono text-[11px] font-semibold">{customers.length} Profiles</span>
+                      </div>
+                      <KanbanBoard
+                        columns={customerKanbanColumns}
+                        onChange={handleCustomerKanbanChange}
+                        addTaskLabel="New Customer"
+                        label="Customer Segments"
+                        onAddTask={() => openCreateCustomer()}
+                        onTaskClick={(task) => {
+                          const cust = customers.find((c) => c.id === task.id);
+                          if (cust) {
+                            openCustomerDetail(cust);
+                          }
+                        }}
                       />
-                    </td>
-                    {visibleColumns.includes('image') && (
-                      <td className="py-2.5 px-3 w-12 text-center">
-                        {cust.image_url ? (
-                          <img
-                            src={cust.image_url}
-                            alt={cust.display_name}
-                            className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-card shadow-2xs"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
-                            {cust.display_name.charAt(0)}
-                          </div>
-                        )}
-                      </td>
-                    )}
-                    {visibleColumns.includes('customer_code') && (
-                      <td className="py-3 px-4 font-mono font-medium text-muted-foreground">
-                        {cust.customer_code || '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('display_name') && (
-                      <td className="py-3 px-4 font-semibold text-foreground">
-                        <div className="flex items-center gap-2.5">
-                          {!visibleColumns.includes('image') && (
-                            cust.image_url ? (
-                              <img
-                                src={cust.image_url}
-                                alt=""
-                                className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-card"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {cust.display_name.charAt(0)}
+                    </div>
+                  )}
+
+                  {/* 3. ICON / CARD GRID VIEW */}
+                  {viewMode === 'icon' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {paginatedCustomers.map((cust) => (
+                        <div
+                          key={cust.id}
+                          onClick={() => openCustomerDetail(cust)}
+                          className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer hover:border-primary/40 group"
+                        >
+                          <div className="flex items-start justify-between">
+                            <div className="flex items-center gap-2.5">
+                              {cust.image_url ? (
+                                <img
+                                  src={cust.image_url}
+                                  alt={cust.display_name}
+                                  className="h-10 w-10 rounded-xl object-cover border border-border shrink-0 bg-card shadow-2xs"
+                                />
+                              ) : (
+                                <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm shrink-0">
+                                  {cust.display_name.charAt(0).toUpperCase()}
+                                </div>
+                              )}
+                              <div>
+                                <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">
+                                  {cust.display_name}
+                                </h4>
+                                <span className="text-[10px] font-mono text-muted-foreground">
+                                  {cust.customer_code || 'ID: ' + cust.id.slice(0, 8)}
+                                </span>
                               </div>
-                            )
-                          )}
-                          <div className="min-w-0">
-                            <div className="truncate">{cust.display_name}</div>
-                            {cust.legal_name && (
-                              <div className="text-[11px] text-muted-foreground font-normal truncate">{cust.legal_name}</div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${cust.customer_type === 'WHOLESALE'
+                                ? 'bg-purple-500/10 text-purple-600'
+                                : 'bg-emerald-500/10 text-emerald-600'
+                                }`}
+                            >
+                              {cust.customer_type}
+                            </span>
+                          </div>
+
+                          <div className="space-y-1 text-xs text-muted-foreground pt-1">
+                            <div className="flex items-center gap-2">
+                              <Phone className="h-3.5 w-3.5 text-muted-foreground" />
+                              <span className="font-mono text-foreground font-medium">{cust.phone}</span>
+                            </div>
+                            {cust.email && (
+                              <div className="flex items-center gap-2">
+                                <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+                                <span className="truncate">{cust.email}</span>
+                              </div>
+                            )}
+                            {cust.gstin && (
+                              <div className="text-[10px] font-mono bg-muted p-1 rounded text-muted-foreground">
+                                GSTIN: {cust.gstin}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border/80">
+                            <span className="capitalize">{cust.status.toLowerCase()}</span>
+                            {cust.status === 'ACTIVE' ? (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleArchive(cust.id, cust.display_name); }}
+                                className="text-rose-600 hover:underline cursor-pointer"
+                              >
+                                Archive
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); handleRestore(cust.id, cust.display_name); }}
+                                className="text-blue-600 hover:underline cursor-pointer"
+                              >
+                                Restore
+                              </button>
                             )}
                           </div>
                         </div>
-                      </td>
-                    )}
-                    {visibleColumns.includes('phone') && (
-                      <td className="py-3 px-4 font-mono text-foreground">
-                        {cust.phone}
-                      </td>
-                    )}
-                    {visibleColumns.includes('email') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {cust.email || '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('customer_type') && (
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                            cust.customer_type === 'WHOLESALE'
-                              ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                              : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                          }`}
-                        >
-                          {cust.customer_type}
-                        </span>
-                      </td>
-                    )}
-                    {visibleColumns.includes('gstin') && (
-                      <td className="py-3 px-4 font-mono text-[11px] text-foreground">
-                        {cust.gstin || '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('billing_address') && (
-                      <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
-                        {cust.billing_address || '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('status') && (
-                      <td className="py-3 px-4 text-center">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                            cust.status === 'ACTIVE'
-                              ? 'bg-emerald-500/10 text-emerald-600'
-                              : 'bg-muted text-muted-foreground'
-                          }`}
-                        >
-                          {cust.status}
-                        </span>
-                      </td>
-                    )}
-                    {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <RowActionMenu
-                          onView={() => openCustomerDetail(cust)}
-                          viewLabel="View Customer Details"
-                          onEdit={() => handleEditCustomer(cust)}
-                          editLabel="Edit Customer"
-                          onDelete={() => handleArchive(cust.id, cust.display_name)}
-                          deleteLabel="Delete Customer"
-                          deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
-                          extraItems={
-                            cust.status !== 'ACTIVE'
-                              ? [
-                                  {
-                                    id: 'restore',
-                                    label: 'Restore Customer',
-                                    icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
-                                    onClick: () => handleRestore(cust.id, cust.display_name),
-                                  },
-                                ]
-                              : []
-                          }
-                        />
-                      </td>
-                    )}
-                  </tr>
-                  );
-                })}
-                {customers.length === 0 && !loading && (
-                  <tr>
-                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
-                      <div className="max-w-xs mx-auto space-y-2">
-                        <Users className="h-8 w-8 text-muted-foreground/40 mx-auto" />
-                        <p className="text-xs font-semibold text-foreground">No customers found</p>
-                        <p className="text-[11px] text-muted-foreground">
-                          Add your first customer profile to start generating invoices.
-                        </p>
-                        <Button
-                          size="sm"
-                          onClick={() => openCreateCustomer()}
-                          className="btn-save h-7 text-xs mt-2"
-                        >
-                          <Plus className="h-3.5 w-3.5 mr-1" /> Add Customer
-                        </Button>
-                      </div>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* 2. KANBAN VIEW (Layro Pro KanbanBoard) */}
-      {viewMode === 'kanban' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-            <span className="font-medium text-foreground">
-              Drag cards to change customer segment • Click card to view details
-            </span>
-            <span className="font-mono text-[11px] font-semibold">{customers.length} Profiles</span>
-          </div>
-          <KanbanBoard
-            columns={customerKanbanColumns}
-            onChange={handleCustomerKanbanChange}
-            addTaskLabel="New Customer"
-            label="Customer Segments"
-            onAddTask={() => openCreateCustomer()}
-            onTaskClick={(task) => {
-              const cust = customers.find((c) => c.id === task.id);
-              if (cust) {
-                openCustomerDetail(cust);
-              }
-            }}
-          />
-        </div>
-      )}
-
-      {/* 3. ICON / CARD GRID VIEW */}
-      {viewMode === 'icon' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {displayedCustomers.map((cust) => (
-            <div
-              key={cust.id}
-              onClick={() => openCustomerDetail(cust)}
-              className="p-4 bg-card rounded-xl border border-border shadow-2xs hover:shadow-md transition-all space-y-3 cursor-pointer hover:border-primary/40 group"
-            >
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-2.5">
-                  {cust.image_url ? (
-                    <img
-                      src={cust.image_url}
-                      alt={cust.display_name}
-                      className="h-10 w-10 rounded-xl object-cover border border-border shrink-0 bg-card shadow-2xs"
-                    />
-                  ) : (
-                    <div className="h-10 w-10 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center font-bold text-sm shrink-0">
-                      {cust.display_name.charAt(0).toUpperCase()}
+                      ))}
+                      {customers.length === 0 && !loading && (
+                        <div className="col-span-full py-12 text-center text-muted-foreground">
+                          No customers found.
+                        </div>
+                      )}
                     </div>
                   )}
-                  <div>
-                    <h4 className="font-bold text-sm text-foreground truncate max-w-[170px]">
-                      {cust.display_name}
-                    </h4>
-                    <span className="text-[10px] font-mono text-muted-foreground">
-                      {cust.customer_code || 'ID: ' + cust.id.slice(0, 8)}
-                    </span>
-                  </div>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    cust.customer_type === 'WHOLESALE'
-                      ? 'bg-purple-500/10 text-purple-600'
-                      : 'bg-emerald-500/10 text-emerald-600'
-                  }`}
-                >
-                  {cust.customer_type}
-                </span>
-              </div>
 
-              <div className="space-y-1 text-xs text-muted-foreground pt-1">
-                <div className="flex items-center gap-2">
-                  <Phone className="h-3.5 w-3.5 text-muted-foreground" />
-                  <span className="font-mono text-foreground font-medium">{cust.phone}</span>
-                </div>
-                {cust.email && (
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                    <span className="truncate">{cust.email}</span>
-                  </div>
-                )}
-                {cust.gstin && (
-                  <div className="text-[10px] font-mono bg-muted p-1 rounded text-muted-foreground">
-                    GSTIN: {cust.gstin}
-                  </div>
-                )}
-              </div>
+                  {viewMode !== 'kanban' && (
+                    <ListPaginationBar
+                      page={custPage}
+                      pageCount={custPageCount}
+                      total={custTotal}
+                      pageSize={custPageSize}
+                      onPageChange={setCustPage}
+                      onPageSizeChange={setCustPageSize}
+                      entityLabel="customers"
+                    />
+                  )}
 
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border/80">
-                <span className="capitalize">{cust.status.toLowerCase()}</span>
-                {cust.status === 'ACTIVE' ? (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); handleArchive(cust.id, cust.display_name); }}
-                    className="text-rose-600 hover:underline cursor-pointer"
+
+
+                  {/* Floating Bulk Action Bar */}
+                  <BulkActionBar
+                    selectedCount={selectedCustomerIds.size}
+                    entityLabel="customers"
+                    onClearSelection={() => setSelectedCustomerIds(new Set())}
                   >
-                    Archive
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); handleRestore(cust.id, cust.display_name); }}
-                    className="text-blue-600 hover:underline cursor-pointer"
-                  >
-                    Restore
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-          {customers.length === 0 && !loading && (
-            <div className="col-span-full py-12 text-center text-muted-foreground">
-              No customers found.
-            </div>
-          )}
-        </div>
-      )}
+                    <BulkActionButton
+                      variant="destructive"
+                      icon={<Trash2 className="h-3.5 w-3.5" />}
+                      onClick={() => setShowBulkDeleteConfirm(true)}
+                      disabled={bulkProcessing}
+                    >
+                      {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+                    </BulkActionButton>
+                    <BulkActionButton
+                      variant="default"
+                      icon={<Download className="h-3.5 w-3.5" />}
+                      onClick={handleBulkExportCSV}
+                      disabled={bulkProcessing}
+                    >
+                      Export CSV
+                    </BulkActionButton>
+                  </BulkActionBar>
 
-
-
-      {/* Floating Bulk Action Bar */}
-      <BulkActionBar
-        selectedCount={selectedCustomerIds.size}
-        entityLabel="customers"
-        onClearSelection={() => setSelectedCustomerIds(new Set())}
-      >
-        <BulkActionButton
-          variant="destructive"
-          icon={<Trash2 className="h-3.5 w-3.5" />}
-          onClick={() => setShowBulkDeleteConfirm(true)}
-          disabled={bulkProcessing}
-        >
-          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
-        </BulkActionButton>
-        <BulkActionButton
-          variant="default"
-          icon={<Download className="h-3.5 w-3.5" />}
-          onClick={handleBulkExportCSV}
-          disabled={bulkProcessing}
-        >
-          Export CSV
-        </BulkActionButton>
-      </BulkActionBar>
-
-      <ConfirmDialog
-        open={showBulkDeleteConfirm}
-        onOpenChange={setShowBulkDeleteConfirm}
-        title="Delete Selected Customers?"
-        description={`Move ${selectedCustomerIds.size} selected customer(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
-        actionLabel="Move to Recycle Bin"
-        cancelLabel="Cancel"
-        destructive
-        onConfirm={handleBulkDelete}
-      />
-    </div>
-  );
+                  <ConfirmDialog
+                    open={showBulkDeleteConfirm}
+                    onOpenChange={setShowBulkDeleteConfirm}
+                    title="Delete Selected Customers?"
+                    description={`Move ${selectedCustomerIds.size} selected customer(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+                    actionLabel="Move to Recycle Bin"
+                    cancelLabel="Cancel"
+                    destructive
+                    onConfirm={handleBulkDelete}
+                  />
+                </div>
+              );
 }

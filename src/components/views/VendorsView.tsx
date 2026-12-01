@@ -31,6 +31,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 
 export interface Vendor {
   id: string;
@@ -57,6 +58,15 @@ interface VendorsViewProps {
 
 export function VendorsView({ token, companyId, initialVendorId }: VendorsViewProps) {
   const [vendors, setVendors] = useState<Vendor[]>([]);
+  const {
+    page: venPage,
+    setPage: setVenPage,
+    pageSize: venPageSize,
+    setPageSize: setVenPageSize,
+    pageCount: venPageCount,
+    total: venTotal,
+    paginatedItems: paginatedVendors,
+  } = usePagination(vendors, 'vendors');
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ACTIVE');
@@ -187,11 +197,17 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
   };
 
   const toggleSelectAll = () => {
-    if (selectedVendorIds.size === vendors.length && vendors.length > 0) {
-      setSelectedVendorIds(new Set());
-    } else {
-      setSelectedVendorIds(new Set(vendors.map((v) => v.id)));
-    }
+    const pageIds = paginatedVendors.map((v) => v.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedVendorIds.has(id));
+    setSelectedVendorIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkStatusChange = async (newStatus: 'ACTIVE' | 'INACTIVE') => {
@@ -297,6 +313,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
     setErrorMessage(null);
     try {
       const params = new URLSearchParams();
+      params.append('limit', '1000');
       if (search.trim()) params.append('search', search.trim());
       if (statusFilter !== 'ALL') params.append('status', statusFilter);
 
@@ -687,16 +704,16 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
           <div className="flex items-center gap-2">
             <Checkbox
               checked={
-                vendors.length > 0 && selectedVendorIds.size === vendors.length
+                paginatedVendors.length > 0 && paginatedVendors.every((v) => selectedVendorIds.has(v.id))
                   ? true
-                  : selectedVendorIds.size > 0
+                  : paginatedVendors.some((v) => selectedVendorIds.has(v.id))
                   ? 'indeterminate'
                   : false
               }
               onCheckedChange={toggleSelectAll}
               aria-label="Select all vendors"
             />
-            <span className="font-medium text-foreground">Select All ({vendors.length} vendors)</span>
+            <span className="font-medium text-foreground">Select Page ({paginatedVendors.length} of {vendors.length} vendors)</span>
           </div>
           {selectedVendorIds.size > 0 && (
             <span className="font-semibold text-primary">{selectedVendorIds.size} selected</span>
@@ -727,7 +744,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {vendors.map((vendor) => {
+          {paginatedVendors.map((vendor) => {
             const isSelected = selectedVendorIds.has(vendor.id);
             return (
             <div
@@ -827,7 +844,15 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
         </div>
       )}
 
-
+      <ListPaginationBar
+        page={venPage}
+        pageCount={venPageCount}
+        total={venTotal}
+        pageSize={venPageSize}
+        onPageChange={setVenPage}
+        onPageSizeChange={setVenPageSize}
+        entityLabel="vendors"
+      />
 
       {/* New Vendor Modal */}
       {showModal && (

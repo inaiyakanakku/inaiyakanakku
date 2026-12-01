@@ -38,6 +38,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 
 interface Account {
   id: string;
@@ -75,6 +76,15 @@ const ACCOUNT_COLUMNS: ColumnDefinition[] = [
 
 export function AccountsView({ token, companyId, initialCreate = false, createTrigger, initialAccountId }: AccountsViewProps) {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const {
+    page: accPage,
+    setPage: setAccPage,
+    pageSize: accPageSize,
+    setPageSize: setAccPageSize,
+    pageCount: accPageCount,
+    total: accTotal,
+    paginatedItems: paginatedAccounts,
+  } = usePagination(accounts, 'accounts');
   const [loading, setLoading] = useState(true);
   const [typeFilter, setTypeFilter] = useState<string>('ALL');
   
@@ -264,11 +274,17 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   };
 
   const toggleSelectAllAccounts = () => {
-    if (selectedAccountIds.size === accounts.length && accounts.length > 0) {
-      setSelectedAccountIds(new Set());
-    } else {
-      setSelectedAccountIds(new Set(accounts.map((a) => a.id)));
-    }
+    const pageIds = paginatedAccounts.map((a) => a.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedAccountIds.has(id));
+    setSelectedAccountIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkDeleteAccounts = async () => {
@@ -1065,7 +1081,13 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
                   <th className="py-3 px-3 w-10 text-center" onClick={(e) => e.stopPropagation()}>
                     <Checkbox
-                      checked={accounts.length > 0 && selectedAccountIds.size === accounts.length}
+                      checked={
+                        paginatedAccounts.length > 0 && paginatedAccounts.every((a) => selectedAccountIds.has(a.id))
+                          ? true
+                          : paginatedAccounts.some((a) => selectedAccountIds.has(a.id))
+                          ? 'indeterminate'
+                          : false
+                      }
                       onCheckedChange={toggleSelectAllAccounts}
                       aria-label="Select all accounts"
                     />
@@ -1082,7 +1104,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {accounts.map((acc) => (
+                {paginatedAccounts.map((acc) => (
                   <tr
                     key={acc.id}
                     onClick={() => openAccountDetail(acc)}
@@ -1248,7 +1270,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
       {/* 3. ICON / CARD GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {accounts.map((acc) => (
+          {paginatedAccounts.map((acc) => (
             <div
               key={acc.id}
               onClick={() => openAccountDetail(acc)}
@@ -1308,6 +1330,18 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             </div>
           )}
         </div>
+      )}
+
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={accPage}
+          pageCount={accPageCount}
+          total={accTotal}
+          pageSize={accPageSize}
+          onPageChange={setAccPage}
+          onPageSizeChange={setAccPageSize}
+          entityLabel="accounts"
+        />
       )}
 
 

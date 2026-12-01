@@ -39,6 +39,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { exportToCSV, cn } from '@/lib/utils';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
@@ -403,7 +404,7 @@ export function ProductsView({
     try {
       const [catsRes, prodsRes] = await Promise.all([
         fetch('/api/v1/products/categories', { headers: { Authorization: `Bearer ${token}` } }),
-        fetch('/api/v1/products', { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/v1/products?limit=1000', { headers: { Authorization: `Bearer ${token}` } }),
       ]);
 
       const [catsData, prodsData] = await Promise.all([catsRes.json(), prodsRes.json()]);
@@ -710,6 +711,16 @@ export function ProductsView({
     return matchesSearch && matchesCat;
   });
 
+  const {
+    page: prodPage,
+    setPage: setProdPage,
+    pageSize: prodPageSize,
+    setPageSize: setProdPageSize,
+    pageCount: prodPageCount,
+    total: prodTotal,
+    paginatedItems: paginatedProducts,
+  } = usePagination(filteredProducts, 'products');
+
   // Multi-select & Bulk operations
   const [selectedProductIds, setSelectedProductIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -728,11 +739,14 @@ export function ProductsView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedProductIds.size === filteredProducts.length && filteredProducts.length > 0) {
-      setSelectedProductIds(new Set());
-    } else {
-      setSelectedProductIds(new Set(filteredProducts.map((p) => p.id)));
-    }
+    const pageIds = paginatedProducts.map((p) => p.id);
+    const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedProductIds.has(id));
+    setSelectedProductIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) pageIds.forEach((id) => next.delete(id));
+      else pageIds.forEach((id) => next.add(id));
+      return next;
+    });
   };
 
   const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
@@ -1672,9 +1686,9 @@ export function ProductsView({
                   <th className="py-3 px-4 w-10">
                     <Checkbox
                       checked={
-                        filteredProducts.length > 0 && selectedProductIds.size === filteredProducts.length
+                        paginatedProducts.length > 0 && paginatedProducts.every((p) => selectedProductIds.has(p.id))
                           ? true
-                          : selectedProductIds.size > 0
+                          : paginatedProducts.some((p) => selectedProductIds.has(p.id))
                             ? 'indeterminate'
                             : false
                       }
@@ -1700,7 +1714,7 @@ export function ProductsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredProducts.map((p) => {
+                {paginatedProducts.map((p) => {
                   const isSelected = selectedProductIds.has(p.id);
                   const displayPrice = p.unit_rate
                     ? `₹${Number(p.unit_rate).toFixed(2)} / ${p.unit_label || 'unit'}`
@@ -1948,7 +1962,7 @@ export function ProductsView({
       {/* 3. ICON / CARD GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredProducts.map((p) => (
+          {paginatedProducts.map((p) => (
             <div
               key={p.id}
               onClick={() => openProductDetail(p)}
@@ -2032,6 +2046,18 @@ export function ProductsView({
             </div>
           )}
         </div>
+      )}
+
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={prodPage}
+          pageCount={prodPageCount}
+          total={prodTotal}
+          pageSize={prodPageSize}
+          onPageChange={setProdPage}
+          onPageSizeChange={setProdPageSize}
+          entityLabel="products"
+        />
       )}
 
 

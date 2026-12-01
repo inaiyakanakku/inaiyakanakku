@@ -62,6 +62,7 @@ import { POSBillingView } from './POSBillingView';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import {
   evaluateFilenameFormula,
@@ -901,14 +902,6 @@ export function InvoicesView({
     });
   };
 
-  const toggleSelectAll = () => {
-    if (selectedInvoiceIds.size === filteredAndSortedInvoices.length && filteredAndSortedInvoices.length > 0) {
-      setSelectedInvoiceIds(new Set());
-    } else {
-      setSelectedInvoiceIds(new Set(filteredAndSortedInvoices.map((i) => i.id)));
-    }
-  };
-
   const handleBulkMarkAsPaid = async () => {
     if (selectedInvoiceIds.size === 0) return;
     const ids = Array.from(selectedInvoiceIds);
@@ -1205,6 +1198,30 @@ export function InvoicesView({
     return result;
   }, [invoices, salesTab, search, dateRangeFilter, columnFilters, sortColumn, sortDirection, activeSavedView]);
 
+  const {
+    page: invPage,
+    setPage: setInvPage,
+    pageSize: invPageSize,
+    setPageSize: setInvPageSize,
+    pageCount: invPageCount,
+    total: invTotal,
+    paginatedItems: paginatedInvoices,
+  } = usePagination(filteredAndSortedInvoices, 'invoices');
+
+  const toggleSelectAll = () => {
+    const pageIds = paginatedInvoices.map((i) => i.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedInvoiceIds.has(id));
+    setSelectedInvoiceIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  };
+
   // Layro Pro Kanban Columns mapping
   const kanbanColumns: KanbanColumn[] = useMemo(() => {
     const draftTasks: KanbanTask[] = [];
@@ -1331,13 +1348,13 @@ export function InvoicesView({
   useEffect(() => {
     if (masterCheckboxRef.current) {
       const isAll =
-        filteredAndSortedInvoices.length > 0 &&
-        selectedInvoiceIds.size === filteredAndSortedInvoices.length;
+        paginatedInvoices.length > 0 &&
+        paginatedInvoices.every((i) => selectedInvoiceIds.has(i.id));
       const isSome =
-        selectedInvoiceIds.size > 0 && selectedInvoiceIds.size < filteredAndSortedInvoices.length;
+        !isAll && paginatedInvoices.some((i) => selectedInvoiceIds.has(i.id));
       masterCheckboxRef.current.indeterminate = isSome;
     }
-  }, [selectedInvoiceIds, filteredAndSortedInvoices]);
+  }, [selectedInvoiceIds, paginatedInvoices]);
 
   // Full-page POS Terminal Mode (controlled by Company Settings POS toggle)
   if (isPosMode) {
@@ -2114,7 +2131,7 @@ export function InvoicesView({
                         className="w-full text-left px-2.5 py-1.5 hover:bg-accent rounded-md flex items-center gap-2 cursor-pointer"
                       >
                         <Check className="h-3.5 w-3.5 text-blue-600" />
-                        <span>Select All ({filteredAndSortedInvoices.length})</span>
+                        <span>Select Page ({paginatedInvoices.length})</span>
                       </button>
                       <button
                         type="button"
@@ -2297,20 +2314,21 @@ export function InvoicesView({
                     <div className="flex items-center justify-center">
                       <Checkbox
                         checked={
-                          filteredAndSortedInvoices.length > 0 &&
-                          selectedInvoiceIds.size === filteredAndSortedInvoices.length
+                          paginatedInvoices.length > 0 &&
+                          paginatedInvoices.every((i) => selectedInvoiceIds.has(i.id))
                             ? true
-                            : selectedInvoiceIds.size > 0
+                            : paginatedInvoices.some((i) => selectedInvoiceIds.has(i.id))
                             ? 'indeterminate'
                             : false
                         }
                         onCheckedChange={toggleSelectAll}
                         title={
-                          selectedInvoiceIds.size === filteredAndSortedInvoices.length
-                            ? 'Deselect all'
-                            : 'Select all'
+                          paginatedInvoices.length > 0 &&
+                          paginatedInvoices.every((i) => selectedInvoiceIds.has(i.id))
+                            ? 'Deselect page'
+                            : 'Select page'
                         }
-                        aria-label="Select all invoices"
+                        aria-label="Select all invoices on page"
                       />
                     </div>
                   </th>
@@ -2406,7 +2424,7 @@ export function InvoicesView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredAndSortedInvoices.map((inv) => {
+                {paginatedInvoices.map((inv) => {
                   const isSelected = selectedInvoiceIds.has(inv.id);
 
                   return (
@@ -2651,7 +2669,7 @@ export function InvoicesView({
       {/* 3. ICON / CARD GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {invoices.map((inv) => (
+          {paginatedInvoices.map((inv) => (
             <div
               key={inv.id}
               onClick={() => openInvoiceDetail(inv)}
@@ -2727,12 +2745,24 @@ export function InvoicesView({
               </div>
             </div>
           ))}
-          {invoices.length === 0 && !loading && (
+          {filteredAndSortedInvoices.length === 0 && !loading && (
             <div className="col-span-full py-12 text-center text-muted-foreground">
               No invoices found.
             </div>
           )}
         </div>
+      )}
+
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={invPage}
+          pageCount={invPageCount}
+          total={invTotal}
+          pageSize={invPageSize}
+          onPageChange={setInvPage}
+          onPageSizeChange={setInvPageSize}
+          entityLabel="invoices"
+        />
       )}
 
 

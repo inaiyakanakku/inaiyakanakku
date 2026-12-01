@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { exportToCSV, parseCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
@@ -147,6 +148,16 @@ export function CustomRecordsView({
     setSelectedRecordIds(new Set());
   }, [selectedModuleApi, statusFilter]);
 
+  const {
+    page: recPage,
+    setPage: setRecPage,
+    pageSize: recPageSize,
+    setPageSize: setRecPageSize,
+    pageCount: recPageCount,
+    total: recTotal,
+    paginatedItems: paginatedRecords,
+  } = usePagination(records, `custom_${selectedModuleApi || 'records'}`);
+
   const toggleSelectRecord = (id: string) => {
     setSelectedRecordIds((prev) => {
       const next = new Set(prev);
@@ -157,11 +168,17 @@ export function CustomRecordsView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedRecordIds.size === records.length && records.length > 0) {
-      setSelectedRecordIds(new Set());
-    } else {
-      setSelectedRecordIds(new Set(records.map((r) => r.id)));
-    }
+    const pageIds = paginatedRecords.map((r) => r.id);
+    const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedRecordIds.has(id));
+    setSelectedRecordIds((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const handleBulkDelete = async () => {
@@ -273,6 +290,7 @@ export function CustomRecordsView({
       // Fetch records
       const params = new URLSearchParams();
       params.append('status', 'ACTIVE');
+      params.append('limit', '1000');
       if (search.trim()) params.append('search', search.trim());
 
       const recRes = await fetch(`/api/v1/modules/${selectedModuleApi}/records?${params.toString()}`, {
@@ -1146,14 +1164,14 @@ export function CustomRecordsView({
                   <th className="py-3 px-4 w-10">
                     <Checkbox
                       checked={
-                        records.length > 0 && selectedRecordIds.size === records.length
+                        paginatedRecords.length > 0 && paginatedRecords.every((r) => selectedRecordIds.has(r.id))
                           ? true
-                          : selectedRecordIds.size > 0
+                          : paginatedRecords.some((r) => selectedRecordIds.has(r.id))
                           ? 'indeterminate'
                           : false
                       }
                       onCheckedChange={toggleSelectAll}
-                      aria-label="Select all records"
+                      aria-label="Select all records on page"
                     />
                   </th>
                   <th className="py-3 px-4">Record #</th>
@@ -1166,7 +1184,7 @@ export function CustomRecordsView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
-                {records.map((rec) => {
+                {paginatedRecords.map((rec) => {
                   const isSelected = selectedRecordIds.has(rec.id);
                   return (
                     <tr
@@ -1273,6 +1291,18 @@ export function CustomRecordsView({
             </table>
           </div>
         </div>
+      )}
+
+      {!loading && records.length > 0 && (
+        <ListPaginationBar
+          page={recPage}
+          pageCount={recPageCount}
+          total={recTotal}
+          pageSize={recPageSize}
+          onPageChange={setRecPage}
+          onPageSizeChange={setRecPageSize}
+          entityLabel={activeModule?.label_plural?.toLowerCase() || 'records'}
+        />
       )}
 
 

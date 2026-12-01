@@ -8248,15 +8248,20 @@ export function RichDocumentEditor({
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
         <span>Discount:</span>
-        <span style="font-weight: 600;">- ₹\${document.discount_total}</span>
+        <span style="font-weight: 600;">- ₹\${document.item_discount_total}</span>
+      </div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
+        <span>Extra Discount:</span>
+        <span style="font-weight: 600;">- ₹\${document.extra_discount}</span>
       </div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
         <span>Already Paid:</span>
         <span>- ₹\${document.already_paid}</span>
       </div>`
         : `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Grand Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span></div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.item_discount_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Extra Discount:</span><span style="font-weight: 600;">- ₹\${document.extra_discount}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>`;
@@ -16923,8 +16928,9 @@ export function RichDocumentEditor({
     } else if (sectionType === 'TOTALS_BLOCK' || sectionType === 'TOTALS_ONLY') {
       const option1TotalsRowsHtml = `
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Grand Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span></div>
-    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.discount_total}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Discount:</span><span style="font-weight: 600;">- ₹\${document.item_discount_total}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Taxable Total:</span><span style="font-weight: 600; color: #1e293b;">₹\${document.subtotal}</span></div>
+    <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span>Extra Discount:</span><span style="font-weight: 600;">- ₹\${document.extra_discount}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>CGST:</span><span>₹\${document.cgst_total}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
     <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>
@@ -26910,7 +26916,7 @@ export function RichDocumentEditor({
                 {
                   id: 'TOTALS_ONLY',
                   title: 'Totals Section',
-                  desc: 'Standalone Option 1 totals breakdown (Grand Total, Discount, Taxable, CGST/SGST, Paid, Net Amount).',
+                  desc: 'Standalone Option 1 totals breakdown (Grand Total, Discount, Taxable Total, Extra Discount, CGST/SGST, Paid, Net Amount).',
                 },
                 {
                   id: 'TOTALS_BLOCK',

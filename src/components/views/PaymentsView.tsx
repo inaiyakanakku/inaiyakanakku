@@ -34,6 +34,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
+import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 
@@ -300,7 +301,7 @@ export function PaymentsView({
   const loadPayments = async () => {
     setLoading(true);
     try {
-      let url = `/api/v1/payments?`;
+      let url = `/api/v1/payments?limit=1000&`;
       if (methodFilter !== 'ALL') url += `method=${methodFilter}&`;
       if (statusFilter !== 'ALL') url += `status=${statusFilter}&`;
       if (search.trim()) url += `search=${encodeURIComponent(search.trim())}&`;
@@ -332,6 +333,16 @@ export function PaymentsView({
     return payments.filter((p) => evaluateRecordAgainstCriteria(p, activeSavedView?.criteria, 'PAYMENTS'));
   }, [payments, activeSavedView]);
 
+  const {
+    page: payPage,
+    setPage: setPayPage,
+    pageSize: payPageSize,
+    setPageSize: setPayPageSize,
+    pageCount: payPageCount,
+    total: payTotal,
+    paginatedItems: paginatedPayments,
+  } = usePagination(displayedPayments, 'payments');
+
   // Multi-select & Bulk operations
   const [selectedPaymentIds, setSelectedPaymentIds] = useState<Set<string>>(new Set());
 
@@ -349,11 +360,17 @@ export function PaymentsView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedPaymentIds.size === displayedPayments.length && displayedPayments.length > 0) {
-      setSelectedPaymentIds(new Set());
-    } else {
-      setSelectedPaymentIds(new Set(displayedPayments.map((p) => p.id)));
-    }
+    const pageIds = paginatedPayments.map((p) => p.id);
+    const allSelected = pageIds.length > 0 && pageIds.every((id) => selectedPaymentIds.has(id));
+    setSelectedPaymentIds((prev) => {
+      const next = new Set(prev);
+      if (allSelected) {
+        pageIds.forEach((id) => next.delete(id));
+      } else {
+        pageIds.forEach((id) => next.add(id));
+      }
+      return next;
+    });
   };
 
   const [bulkProcessing, setBulkProcessing] = useState(false);
@@ -1284,9 +1301,9 @@ export function PaymentsView({
                   <th className="p-3 w-10">
                     <Checkbox
                       checked={
-                        displayedPayments.length > 0 && selectedPaymentIds.size === displayedPayments.length
+                        paginatedPayments.length > 0 && paginatedPayments.every((p) => selectedPaymentIds.has(p.id))
                           ? true
-                          : selectedPaymentIds.size > 0
+                          : paginatedPayments.some((p) => selectedPaymentIds.has(p.id))
                           ? 'indeterminate'
                           : false
                       }
@@ -1314,7 +1331,7 @@ export function PaymentsView({
                     </td>
                   </tr>
                 ) : (
-                  displayedPayments.map((p) => {
+                  paginatedPayments.map((p) => {
                     const isSelected = selectedPaymentIds.has(p.id);
                     return (
                     <tr
@@ -1435,7 +1452,7 @@ export function PaymentsView({
       {/* 3. ICON GRID VIEW */}
       {viewMode === 'icon' && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {displayedPayments.map((p) => (
+          {paginatedPayments.map((p) => (
             <div
               key={p.id}
               onClick={() => openPaymentDetail(p.id)}
@@ -1464,7 +1481,17 @@ export function PaymentsView({
         </div>
       )}
 
-
+      {viewMode !== 'kanban' && (
+        <ListPaginationBar
+          page={payPage}
+          pageCount={payPageCount}
+          total={payTotal}
+          pageSize={payPageSize}
+          onPageChange={setPayPage}
+          onPageSizeChange={setPayPageSize}
+          entityLabel="payments"
+        />
+      )}
 
       {/* Refund Modal */}
       {refundingPayment && (
