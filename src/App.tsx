@@ -294,6 +294,7 @@ export type SettingsSubTab =
   | 'template-builder'
   | 'templates'
   | 'copy_customizations'
+  | 'email_smtp'
   | 'users'
   | 'rbac'
   | 'data_import'
@@ -305,6 +306,8 @@ export type SettingsSubTab =
 export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab }> = {
   copy_customizations: { tab: 'settings', subTab: 'copy_customizations' },
   'copy-customizations': { tab: 'settings', subTab: 'copy_customizations' },
+  email_smtp: { tab: 'settings', subTab: 'email_smtp' },
+  'email-smtp': { tab: 'settings', subTab: 'email_smtp' },
   overview: { tab: 'overview' },
   dashboard: { tab: 'overview' },
   reports: { tab: 'reports' },

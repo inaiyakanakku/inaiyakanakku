@@ -1,21 +1,239 @@
 import express from 'express';
 import crypto from 'crypto';
+import { requirePermission } from '../middleware/auth.js';
+import {
+  TRACKING_PIXEL_GIF,
+  isSafeHttpUrl,
+  resolveAppBaseUrl,
+  resolveEmailConfig,
+  sanitizeEmailConfigForClient,
+  verifyEmailConnection,
+  normalizeEmailWebhookPayload,
+  recordTrackingEvent,
+  dispatchTrackedEmail,
+} from '../services/emailService.js';
+
+const ALL_DISPATCH_STATUSES = [
+  'QUEUED',
+  'SENT',
+  'DELIVERED',
+  'OPENED',
+  'CLICKED',
+  'READ',
+  'SOFT_BOUNCED',
+  'HARD_BOUNCED',
+  'BOUNCED',
+  'FAILED',
+];
+
+async function applyWebhookEvent(db, normalized, ipAddress = null, userAgent = null) {
+  if (!normalized || (!normalized.providerMessageId && !normalized.trackingToken)) {
+    return null;
+  }
+
+  let dispatchRes;
+  if (normalized.trackingToken) {
+    dispatchRes = await db.query(
+      `SELECT * FROM message_dispatches WHERE tracking_token = $1 LIMIT 1;`,
+      [normalized.trackingToken]
+    );
+  }
+  if ((!dispatchRes || dispatchRes.rows.length === 0) && normalized.providerMessageId) {
+    dispatchRes = await db.query(
+      `SELECT * FROM message_dispatches WHERE provider_message_id = $1 LIMIT 1;`,
+      [normalized.providerMessageId]
+    );
+  }
+
+  if (!dispatchRes || dispatchRes.rows.length === 0) return null;
+  const dispatch = dispatchRes.rows[0];
+
+  const nextStatus = normalized.status || dispatch.status;
+  const isBounce = nextStatus === 'SOFT_BOUNCED' || nextStatus === 'HARD_BOUNCED';
+  const isFailed = nextStatus === 'FAILED' || isBounce;
+  const isOpen = normalized.eventType === 'OPENED' || nextStatus === 'OPENED';
+  const isClick = normalized.eventType === 'CLICKED' || nextStatus === 'CLICKED';
+  const isDelivered = nextStatus === 'DELIVERED';
+
+  const updated = await db.query(
+    `UPDATE message_dispatches
+     SET status = CASE
+           WHEN status = 'CLICKED' AND $1 IN ('SENT', 'DELIVERED', 'OPENED') THEN status
+           WHEN status = 'OPENED' AND $1 IN ('SENT', 'DELIVERED') THEN status
+           ELSE $1
+         END,
+         delivered_at = CASE WHEN $2 THEN COALESCE(delivered_at, now()) ELSE delivered_at END,
+         open_count = CASE WHEN $3 THEN COALESCE(open_count, 0) + 1 ELSE COALESCE(open_count, 0) END,
+         first_opened_at = CASE WHEN $3 OR $4 THEN COALESCE(first_opened_at, now()) ELSE first_opened_at END,
+         last_opened_at = CASE WHEN $3 THEN now() ELSE last_opened_at END,
+         click_count = CASE WHEN $4 THEN COALESCE(click_count, 0) + 1 ELSE COALESCE(click_count, 0) END,
+         first_clicked_at = CASE WHEN $4 THEN COALESCE(first_clicked_at, now()) ELSE first_clicked_at END,
+         last_clicked_at = CASE WHEN $4 THEN now() ELSE last_clicked_at END,
+         last_clicked_url = CASE WHEN $4 AND $5::text IS NOT NULL THEN $5 ELSE last_clicked_url END,
+         bounce_type = CASE WHEN $6 THEN $7 ELSE bounce_type END,
+         bounce_reason = CASE WHEN $6 THEN COALESCE($8, bounce_reason) ELSE bounce_reason END,
+         bounced_at = CASE WHEN $6 THEN COALESCE(bounced_at, now()) ELSE bounced_at END,
+         error_details = CASE WHEN $9 THEN COALESCE($8, error_details) ELSE error_details END
+     WHERE id = $10
+     RETURNING *;`,
+    [
+      nextStatus,
+      isDelivered,
+      isOpen,
+      isClick,
+      normalized.targetUrl || null,
+      isBounce,
+      normalized.bounceType || null,
+      normalized.reason || null,
+      isFailed,
+      dispatch.id,
+    ]
+  );
+
+  await recordTrackingEvent(db, {
+    companyId: dispatch.company_id,
+    dispatchId: dispatch.id,
+    eventType: normalized.eventType,
+    provider: dispatch.provider || 'WEBHOOK',
+    targetUrl: normalized.targetUrl || null,
+    bounceType: normalized.bounceType || null,
+    reason: normalized.reason || null,
+    ipAddress,
+    userAgent,
+    rawPayload: normalized.rawPayload || {},
+  });
+
+  return updated.rows[0] || null;
+}
 
 export function createCommunicationsRouter(db, authenticate) {
   const router = express.Router();
 
-  // Public webhook / callback for delivery status updates if needed
+  // Public 1x1 open-tracking pixel endpoint
+  router.get('/track/open/:token', async (req, res) => {
+    try {
+      const { token } = req.params;
+      if (token) {
+        const resRow = await db.query(
+          `SELECT * FROM message_dispatches WHERE tracking_token = $1 LIMIT 1;`,
+          [token]
+        );
+        if (resRow.rows.length > 0) {
+          const d = resRow.rows[0];
+          await db.query(
+            `UPDATE message_dispatches
+             SET open_count = COALESCE(open_count, 0) + 1,
+                 first_opened_at = COALESCE(first_opened_at, now()),
+                 last_opened_at = now(),
+                 status = CASE
+                   WHEN status IN ('SENT', 'DELIVERED') THEN 'OPENED'
+                   ELSE status
+                 END
+             WHERE id = $1;`,
+            [d.id]
+          );
+          await recordTrackingEvent(db, {
+            companyId: d.company_id,
+            dispatchId: d.id,
+            eventType: 'OPENED',
+            provider: d.provider || 'TRACKING_PIXEL',
+            ipAddress: req.ip || null,
+            userAgent: req.get('user-agent') || null,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[CommunicationsRoute] Open pixel error:', err.message);
+    }
+
+    res.setHeader('Content-Type', 'image/gif');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    res.setHeader('Pragma', 'no-cache');
+    return res.status(200).send(TRACKING_PIXEL_GIF);
+  });
+
+  // Public click-tracking redirect endpoint (validates http/https target to block open-redirect abuse)
+  router.get('/track/click/:token', async (req, res) => {
+    const rawTarget = String(req.query?.url || '').trim();
+    if (!isSafeHttpUrl(rawTarget)) {
+      return res.status(400).json({ error: { code: 'INVALID_URL', message: 'Invalid tracking redirect URL.' } });
+    }
+
+    try {
+      const { token } = req.params;
+      if (token) {
+        const resRow = await db.query(
+          `SELECT * FROM message_dispatches WHERE tracking_token = $1 LIMIT 1;`,
+          [token]
+        );
+        if (resRow.rows.length > 0) {
+          const d = resRow.rows[0];
+          await db.query(
+            `UPDATE message_dispatches
+             SET click_count = COALESCE(click_count, 0) + 1,
+                 open_count = GREATEST(COALESCE(open_count, 0), 1),
+                 first_opened_at = COALESCE(first_opened_at, now()),
+                 last_opened_at = now(),
+                 first_clicked_at = COALESCE(first_clicked_at, now()),
+                 last_clicked_at = now(),
+                 last_clicked_url = $1,
+                 status = CASE
+                   WHEN status IN ('QUEUED', 'SENT', 'DELIVERED', 'OPENED', 'READ') THEN 'CLICKED'
+                   ELSE status
+                 END
+             WHERE id = $2;`,
+            [rawTarget, d.id]
+          );
+          await recordTrackingEvent(db, {
+            companyId: d.company_id,
+            dispatchId: d.id,
+            eventType: 'CLICKED',
+            provider: d.provider || 'CLICK_TRACKER',
+            targetUrl: rawTarget,
+            ipAddress: req.ip || null,
+            userAgent: req.get('user-agent') || null,
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[CommunicationsRoute] Click tracker error:', err.message);
+    }
+
+    if (typeof res.redirect === 'function') {
+      return res.redirect(302, rawTarget);
+    }
+    res.setHeader('Location', rawTarget);
+    return res.status(302).end();
+  });
+
+  // Public webhook / callback for Brevo, Resend, or custom SMTP delivery & bounce updates
   router.post('/callback', async (req, res) => {
     try {
-      const { providerMessageId, status = 'DELIVERED' } = req.body;
-      if (providerMessageId) {
-        await db.query(
-          `UPDATE message_dispatches SET status = $1 WHERE provider_message_id = $2;`,
-          [status, providerMessageId]
-        );
+      const configuredSecret = String(process.env.EMAIL_WEBHOOK_SECRET || '').trim();
+      if (configuredSecret) {
+        const providedSecret = String(req.query?.secret || req.headers?.['x-webhook-secret'] || '').trim();
+        if (providedSecret !== configuredSecret) {
+          return res.status(401).json({ error: { code: 'UNAUTHORIZED', message: 'Invalid webhook secret.' } });
+        }
       }
-      return res.status(200).json({ status: 'ok' });
+
+      const items = Array.isArray(req.body) ? req.body : [req.body];
+      let updatedCount = 0;
+
+      for (const item of items) {
+        const normalized = normalizeEmailWebhookPayload(item);
+        const updated = await applyWebhookEvent(
+          db,
+          normalized,
+          req.ip || null,
+          req.get('user-agent') || null
+        );
+        if (updated) updatedCount += 1;
+      }
+
+      return res.status(200).json({ status: 'ok', updatedCount });
     } catch (err) {
+      console.error('[CommunicationsRoute] Callback error:', err);
       return res.status(500).json({ error: { message: err.message } });
     }
   });
@@ -96,8 +314,18 @@ export function createCommunicationsRouter(db, authenticate) {
       }
 
       if (status && status !== 'ALL') {
-        query += ` AND status = $${pIdx++}`;
-        params.push(status);
+        if (status === 'BOUNCED') {
+          query += ` AND status IN ('BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED')`;
+        } else if (status === 'NOT_DELIVERED') {
+          query += ` AND status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED')`;
+        } else if (status === 'OPENED') {
+          query += ` AND (status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)`;
+        } else if (status === 'CLICKED') {
+          query += ` AND (status = 'CLICKED' OR COALESCE(click_count, 0) > 0)`;
+        } else {
+          query += ` AND status = $${pIdx++}`;
+          params.push(status);
+        }
       }
 
       if (search && search.trim()) {
@@ -114,6 +342,225 @@ export function createCommunicationsRouter(db, authenticate) {
     } catch (err) {
       console.error('[CommunicationsRoute] History error:', err);
       return res.status(500).json({ error: { code: 'HISTORY_FETCH_ERROR', message: 'Failed to fetch message history.' } });
+    }
+  });
+
+  // 3a. GET /api/v1/communications/stats - Aggregate email delivery & engagement metrics
+  router.get('/stats', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const resStats = await db.query(
+        `SELECT
+          COUNT(*)::int AS total_dispatches,
+          COUNT(*) FILTER (WHERE channel = 'EMAIL')::int AS email_total,
+          COUNT(*) FILTER (WHERE channel = 'WHATSAPP')::int AS whatsapp_total,
+          COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+          COUNT(*) FILTER (WHERE status = 'SENT')::int AS sent_count,
+          COUNT(*) FILTER (WHERE status IN ('DELIVERED', 'OPENED', 'CLICKED', 'READ'))::int AS delivered_count,
+          COUNT(*) FILTER (WHERE status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)::int AS unique_opens,
+          COALESCE(SUM(COALESCE(open_count, 0)), 0)::int AS total_opens,
+          COUNT(*) FILTER (WHERE status = 'CLICKED' OR COALESCE(click_count, 0) > 0)::int AS unique_clicks,
+          COALESCE(SUM(COALESCE(click_count, 0)), 0)::int AS total_clicks,
+          COUNT(*) FILTER (WHERE status = 'SOFT_BOUNCED' OR bounce_type = 'SOFT')::int AS soft_bounced_count,
+          COUNT(*) FILTER (WHERE status = 'HARD_BOUNCED' OR bounce_type = 'HARD')::int AS hard_bounced_count,
+          COUNT(*) FILTER (WHERE status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED'))::int AS not_delivered_count,
+          COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_count
+        FROM message_dispatches
+        WHERE company_id = $1;`,
+        [companyId]
+      );
+      const row = resStats.rows[0] || {};
+      const emailBase = Math.max(0, (row.email_total || 0) - (row.queued_count || 0));
+      const deliveredOrEngaged = (row.delivered_count || 0) + (row.sent_count || 0);
+      const bouncedTotal = (row.soft_bounced_count || 0) + (row.hard_bounced_count || 0);
+
+      return res.status(200).json({
+        data: {
+          totalDispatches: row.total_dispatches || 0,
+          emailTotal: row.email_total || 0,
+          whatsappTotal: row.whatsapp_total || 0,
+          queued: row.queued_count || 0,
+          sent: row.sent_count || 0,
+          delivered: row.delivered_count || 0,
+          uniqueOpens: row.unique_opens || 0,
+          totalOpens: row.total_opens || 0,
+          uniqueClicks: row.unique_clicks || 0,
+          totalClicks: row.total_clicks || 0,
+          softBounced: row.soft_bounced_count || 0,
+          hardBounced: row.hard_bounced_count || 0,
+          bounced: bouncedTotal,
+          failed: row.failed_count || 0,
+          notDelivered: row.not_delivered_count || 0,
+          deliveryRate: emailBase > 0 ? Math.round((deliveredOrEngaged / emailBase) * 100) : 100,
+          openRate: (row.email_total || 0) > 0 ? Math.round(((row.unique_opens || 0) / row.email_total) * 100) : 0,
+          clickRate: (row.email_total || 0) > 0 ? Math.round(((row.unique_clicks || 0) / row.email_total) * 100) : 0,
+          bounceRate: (row.email_total || 0) > 0 ? Math.round((bouncedTotal / row.email_total) * 100) : 0,
+        },
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Stats error:', err);
+      return res.status(500).json({ error: { code: 'STATS_ERROR', message: 'Failed to compute communication stats.' } });
+    }
+  });
+
+  // 3b. GET /api/v1/communications/dispatches/:id/events - Event timeline for a dispatch
+  router.get('/dispatches/:id/events', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const eventsRes = await db.query(
+        `SELECT id, event_type, provider, target_url, bounce_type, reason, ip_address, user_agent, occurred_at
+         FROM email_tracking_events
+         WHERE company_id = $1 AND dispatch_id = $2
+         ORDER BY occurred_at DESC;`,
+        [companyId, id]
+      );
+      return res.status(200).json({ data: eventsRes.rows });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Events fetch error:', err);
+      return res.status(500).json({ error: { code: 'EVENTS_ERROR', message: 'Failed to fetch tracking events.' } });
+    }
+  });
+
+  // 3c. GET /api/v1/communications/email-settings - Read sanitized email transport configuration
+  router.get('/email-settings', async (req, res) => {
+    try {
+      const cfg = await resolveEmailConfig(db, req.company.id);
+      const baseUrl = resolveAppBaseUrl(req);
+      return res.status(200).json({
+        data: {
+          ...sanitizeEmailConfigForClient(cfg),
+          webhookUrl: `${baseUrl}/api/v1/communications/callback`,
+          openTrackSampleUrl: `${baseUrl}/api/v1/communications/track/open/{token}`,
+          clickTrackSampleUrl: `${baseUrl}/api/v1/communications/track/click/{token}?url=...`,
+        },
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Email settings fetch error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_FETCH_ERROR', message: 'Failed to load email settings.' } });
+    }
+  });
+
+  // 3d. PUT /api/v1/communications/email-settings - Save per-company SMTP / Brevo / Resend configuration
+  router.put('/email-settings', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const existing = await resolveEmailConfig(db, companyId);
+      const body = req.body || {};
+
+      const provider = String(body.provider || existing.provider || 'GMAIL_SMTP').trim().toUpperCase();
+      const nextSettings = {
+        provider,
+        fromName: String(body.fromName ?? existing.fromName ?? 'Kanakku Pro').trim(),
+        fromEmail: String(body.fromEmail ?? existing.fromEmail ?? 'kanakkupro@gmail.com').trim(),
+        replyTo: String(body.replyTo ?? body.fromEmail ?? existing.replyTo ?? 'kanakkupro@gmail.com').trim(),
+        smtpHost: String(
+          body.smtpHost !== undefined
+            ? body.smtpHost
+            : provider === 'GMAIL_SMTP'
+            ? 'smtp.gmail.com'
+            : provider === 'BREVO'
+            ? 'smtp-relay.brevo.com'
+            : existing.smtpHost
+        ).trim(),
+        smtpPort: Number(body.smtpPort ?? (provider === 'GMAIL_SMTP' ? 465 : existing.smtpPort || 587)) || 587,
+        smtpSecure:
+          body.smtpSecure !== undefined
+            ? Boolean(body.smtpSecure)
+            : provider === 'GMAIL_SMTP'
+            ? true
+            : Boolean(existing.smtpSecure),
+        smtpUser: String(body.smtpUser ?? body.fromEmail ?? existing.smtpUser ?? 'kanakkupro@gmail.com').trim(),
+        smtpPass:
+          body.smtpPass !== undefined && String(body.smtpPass).trim() !== ''
+            ? String(body.smtpPass).trim()
+            : body.clearSmtpPass
+            ? ''
+            : existing.smtpPass,
+        apiKey:
+          body.apiKey !== undefined && String(body.apiKey).trim() !== ''
+            ? String(body.apiKey).trim()
+            : body.clearApiKey
+            ? ''
+            : existing.apiKey,
+        trackOpens: body.trackOpens !== undefined ? Boolean(body.trackOpens) : existing.trackOpens,
+        trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : existing.trackClicks,
+        webhookSecret:
+          body.webhookSecret !== undefined
+            ? String(body.webhookSecret).trim()
+            : existing.webhookSecret,
+      };
+
+      await db.query(
+        `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+         VALUES ($1, 'email_settings', $2, 'JSON', now())
+         ON CONFLICT (company_id, setting_key) DO UPDATE SET
+           setting_value = EXCLUDED.setting_value,
+           value_type = 'JSON',
+           updated_at = now();`,
+        [companyId, JSON.stringify(nextSettings)]
+      );
+
+      const resolved = await resolveEmailConfig(db, companyId);
+      return res.status(200).json({
+        data: sanitizeEmailConfigForClient(resolved),
+        message: 'Email delivery settings saved successfully.',
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Email settings update error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_SAVE_ERROR', message: err.message || 'Failed to save email settings.' } });
+    }
+  });
+
+  // 3e. POST /api/v1/communications/email-settings/test - Verify connection & optionally send a live test email
+  router.post('/email-settings/test', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { recipientEmail } = req.body || {};
+
+      if (recipientEmail && String(recipientEmail).trim()) {
+        const cleanEmail = String(recipientEmail).trim();
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const dispatchNumber = `TEST-${todayStr}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const baseUrl = resolveAppBaseUrl(req);
+
+        const result = await dispatchTrackedEmail(db, {
+          companyId,
+          dispatchNumber,
+          recipient: cleanEmail,
+          recipientName: cleanEmail.split('@')[0],
+          subject: 'Kanakku Pro Email Configuration Test',
+          bodyText: `Hello,\n\nThis is a test email from Kanakku Pro confirming your email transport and Open/Click tracking are working.\n\nOpen app: ${baseUrl}`,
+          templateKey: 'EMAIL_CONFIG_TEST',
+          sourceType: 'EMAIL_TEST',
+          baseUrl,
+          allowSimulatedInTest: false,
+        });
+
+        if (!result.emailSent) {
+          return res.status(400).json({
+            error: {
+              code: result.status || 'TEST_SEND_FAILED',
+              message: result.emailError || 'Failed to send test email.',
+            },
+            data: result.dispatch,
+          });
+        }
+
+        return res.status(200).json({
+          data: result.dispatch,
+          message: `Test email sent to ${cleanEmail}! Status: ${result.status}.`,
+        });
+      }
+
+      const verifyRes = await verifyEmailConnection(db, companyId);
+      if (!verifyRes.ok) {
+        return res.status(400).json({ error: { code: 'VERIFY_FAILED', message: verifyRes.message } });
+      }
+      return res.status(200).json({ data: verifyRes, message: verifyRes.message });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Email test error:', err);
+      return res.status(400).json({ error: { code: 'TEST_ERROR', message: err.message || 'Verification failed.' } });
     }
   });
 
@@ -185,40 +632,65 @@ export function createCommunicationsRouter(db, authenticate) {
       const nextNum = parseInt(countRes.rows[0].count) + 1;
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
       const dispatchNumber = `MSG-${todayStr}-${String(nextNum).padStart(4, '0')}`;
-      const providerMsgId = `mock_msg_${crypto.randomBytes(8).toString('hex')}`;
+      const baseUrl = resolveAppBaseUrl(req);
 
-      // Determine initial status & error details
-      const rawStatus = req.body.status || (req.body.queue ? 'QUEUED' : req.body.simulateFailure ? 'FAILED' : 'DELIVERED');
-      const validStatuses = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED'];
-      const dispatchStatus = validStatuses.includes(rawStatus) ? rawStatus : 'DELIVERED';
-      const errorDetails = req.body.errorDetails || req.body.errorMessage || (dispatchStatus === 'FAILED' ? 'Simulated gateway delivery failure' : null);
+      let dispatch;
+      let emailSent = false;
+      let emailError = null;
 
-      // 4. Save dispatch record
-      const insertRes = await db.query(
-        `INSERT INTO message_dispatches (
-          company_id, dispatch_number, channel, recipient, recipient_name,
-          subject, body_text, template_key, source_type, source_id,
-          status, provider_message_id, idempotency_key, error_details
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
-        RETURNING *;`,
-        [
+      if (channel === 'EMAIL') {
+        const result = await dispatchTrackedEmail(db, {
           companyId,
           dispatchNumber,
-          channel,
-          recipient.trim(),
-          recipientName.trim(),
-          finalSubject || null,
-          finalBody,
-          templateKey || null,
-          sourceType || null,
-          sourceId || null,
-          dispatchStatus,
-          providerMsgId,
-          idempotencyKey || null,
-          errorDetails,
-        ]
-      );
-      const dispatch = insertRes.rows[0];
+          recipient,
+          recipientName,
+          subject: finalSubject,
+          bodyText: finalBody,
+          templateKey,
+          sourceType,
+          sourceId,
+          idempotencyKey,
+          baseUrl,
+          queueOnly: Boolean(req.body.queue || req.body.status === 'QUEUED'),
+          simulateFailure: Boolean(req.body.simulateFailure),
+          forcedStatus: req.body.status && req.body.status !== 'DELIVERED' ? req.body.status : null,
+          forcedError: req.body.errorDetails || req.body.errorMessage || null,
+        });
+        dispatch = result.dispatch;
+        emailSent = result.emailSent;
+        emailError = result.emailError;
+      } else {
+        const providerMsgId = `mock_msg_${crypto.randomBytes(8).toString('hex')}`;
+        const rawStatus = req.body.status || (req.body.queue ? 'QUEUED' : req.body.simulateFailure ? 'FAILED' : 'DELIVERED');
+        const dispatchStatus = ALL_DISPATCH_STATUSES.includes(rawStatus) ? rawStatus : 'DELIVERED';
+        const errorDetails = req.body.errorDetails || req.body.errorMessage || (dispatchStatus === 'FAILED' ? 'Simulated gateway delivery failure' : null);
+
+        const insertRes = await db.query(
+          `INSERT INTO message_dispatches (
+            company_id, dispatch_number, channel, recipient, recipient_name,
+            subject, body_text, template_key, source_type, source_id,
+            status, provider_message_id, idempotency_key, error_details
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+          RETURNING *;`,
+          [
+            companyId,
+            dispatchNumber,
+            channel,
+            recipient.trim(),
+            recipientName.trim(),
+            finalSubject || null,
+            finalBody,
+            templateKey || null,
+            sourceType || null,
+            sourceId || null,
+            dispatchStatus,
+            providerMsgId,
+            idempotencyKey || null,
+            errorDetails,
+          ]
+        );
+        dispatch = insertRes.rows[0];
+      }
 
       // 5. Emit audit event
       await db.query(
@@ -228,16 +700,77 @@ export function createCommunicationsRouter(db, authenticate) {
           companyId,
           userId,
           dispatch.id,
-          JSON.stringify({ dispatchNumber, channel, recipient, templateKey, status: dispatchStatus }),
+          JSON.stringify({ dispatchNumber, channel, recipient, templateKey, status: dispatch.status }),
         ]
       );
 
-      return res.status(201).json({ data: dispatch });
+      return res.status(201).json({ data: dispatch, emailSent, emailError });
     } catch (err) {
       console.error('[CommunicationsRoute] Send error:', err);
       return res.status(500).json({ error: { code: 'SEND_ERROR', message: err.message || 'Failed to dispatch message.' } });
     }
   });
+
+  // Helper: Re-dispatch or process queued/failed items uniformly
+  async function reprocessDispatchItems({ companyId, userId, items, auditAction, idPrefix, baseUrl }) {
+    const processed = [];
+    for (const item of items) {
+      let updated;
+      if (item.channel === 'EMAIL') {
+        const resDispatch = await dispatchTrackedEmail(db, {
+          companyId,
+          dispatchNumber: item.dispatch_number,
+          recipient: item.recipient,
+          recipientName: item.recipient_name || '',
+          subject: item.subject || '',
+          bodyText: item.body_text || '',
+          bodyHtml: item.body_html || '',
+          templateKey: item.template_key,
+          sourceType: item.source_type,
+          sourceId: item.source_id,
+          baseUrl,
+          existingDispatchId: item.id,
+        });
+        updated = resDispatch.dispatch;
+      } else {
+        const nextProvId = item.provider_message_id || `${idPrefix}_${crypto.randomBytes(8).toString('hex')}`;
+        const updRes = await db.query(
+          `UPDATE message_dispatches
+           SET status = 'DELIVERED',
+               error_details = NULL,
+               bounce_type = NULL,
+               bounce_reason = NULL,
+               delivered_at = COALESCE(delivered_at, now()),
+               provider_message_id = $1
+           WHERE company_id = $2 AND id = $3
+           RETURNING *;`,
+          [nextProvId, companyId, item.id]
+        );
+        updated = updRes.rows[0];
+      }
+      if (updated) {
+        processed.push(updated);
+        await db.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, $3, 'message', $4, $5);`,
+          [
+            companyId,
+            userId,
+            auditAction,
+            updated.id,
+            JSON.stringify({
+              dispatchNumber: updated.dispatch_number,
+              channel: updated.channel,
+              recipient: updated.recipient,
+              fromStatus: item.status,
+              toStatus: updated.status,
+            }),
+          ]
+        );
+      }
+    }
+    return processed;
+  }
 
   // 5. POST /api/v1/communications/queue/process - Process queued messages
   router.post('/queue/process', async (req, res) => {
@@ -261,45 +794,28 @@ export function createCommunicationsRouter(db, authenticate) {
       params.push(parseInt(limit));
 
       const queuedRes = await db.query(query, params);
-      const queuedItems = queuedRes.rows;
-
-      if (queuedItems.length === 0) {
+      if (queuedRes.rows.length === 0) {
         return res.status(200).json({
           data: { processedCount: 0, dispatches: [] },
           message: 'No queued messages found to process.'
         });
       }
 
-      const targetIds = queuedItems.map((item) => item.id);
-      const updateRes = await db.query(
-        `UPDATE message_dispatches
-         SET status = 'DELIVERED',
-             error_details = NULL,
-             provider_message_id = COALESCE(provider_message_id, 'proc_msg_' || substr(md5(random()::text), 1, 16))
-         WHERE company_id = $1 AND id = ANY($2::uuid[])
-         RETURNING *;`,
-        [companyId, targetIds]
-      );
-
-      for (const item of updateRes.rows) {
-        await db.query(
-          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-           VALUES ($1, $2, 'communication.processed', 'message', $3, $4);`,
-          [
-            companyId,
-            userId,
-            item.id,
-            JSON.stringify({ dispatchNumber: item.dispatch_number, channel: item.channel, recipient: item.recipient, fromStatus: 'QUEUED', toStatus: 'DELIVERED' }),
-          ]
-        );
-      }
+      const processed = await reprocessDispatchItems({
+        companyId,
+        userId,
+        items: queuedRes.rows,
+        auditAction: 'communication.processed',
+        idPrefix: 'proc_msg',
+        baseUrl: resolveAppBaseUrl(req),
+      });
 
       return res.status(200).json({
         data: {
-          processedCount: updateRes.rows.length,
-          dispatches: updateRes.rows,
+          processedCount: processed.length,
+          dispatches: processed,
         },
-        message: `Successfully processed ${updateRes.rows.length} queued message(s).`
+        message: `Successfully processed ${processed.length} queued message(s).`
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Queue process error:', err);
@@ -307,17 +823,17 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
-  // 6. POST /api/v1/communications/queue/retry-failed - Retry failed or pending dispatches
+  // 6. POST /api/v1/communications/queue/retry-failed - Retry failed or bounced/queued dispatches
   router.post('/queue/retry-failed', async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
       const { dispatchIds, includeQueued = true, limit = 100 } = req.body || {};
 
-      let query = `
-        SELECT * FROM message_dispatches
-        WHERE company_id = $1 AND status ${includeQueued ? "IN ('FAILED', 'QUEUED')" : "= 'FAILED'"}
-      `;
+      const retryStatuses = includeQueued
+        ? "('FAILED', 'SOFT_BOUNCED', 'HARD_BOUNCED', 'BOUNCED', 'QUEUED')"
+        : "('FAILED', 'SOFT_BOUNCED', 'HARD_BOUNCED', 'BOUNCED')";
+      let query = `SELECT * FROM message_dispatches WHERE company_id = $1 AND status IN ${retryStatuses}`;
       const params = [companyId];
 
       if (Array.isArray(dispatchIds) && dispatchIds.length > 0) {
@@ -329,45 +845,28 @@ export function createCommunicationsRouter(db, authenticate) {
       params.push(parseInt(limit));
 
       const itemsRes = await db.query(query, params);
-      const items = itemsRes.rows;
-
-      if (items.length === 0) {
+      if (itemsRes.rows.length === 0) {
         return res.status(200).json({
           data: { retriedCount: 0, dispatches: [] },
           message: 'No failed or pending messages found to retry.'
         });
       }
 
-      const targetIds = items.map((item) => item.id);
-      const updateRes = await db.query(
-        `UPDATE message_dispatches
-         SET status = 'DELIVERED',
-             error_details = NULL,
-             provider_message_id = 'retry_msg_' || substr(md5(random()::text), 1, 16)
-         WHERE company_id = $1 AND id = ANY($2::uuid[])
-         RETURNING *;`,
-        [companyId, targetIds]
-      );
-
-      for (const item of updateRes.rows) {
-        await db.query(
-          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-           VALUES ($1, $2, 'communication.retried', 'message', $3, $4);`,
-          [
-            companyId,
-            userId,
-            item.id,
-            JSON.stringify({ dispatchNumber: item.dispatch_number, channel: item.channel, recipient: item.recipient }),
-          ]
-        );
-      }
+      const retried = await reprocessDispatchItems({
+        companyId,
+        userId,
+        items: itemsRes.rows,
+        auditAction: 'communication.retried',
+        idPrefix: 'retry_msg',
+        baseUrl: resolveAppBaseUrl(req),
+      });
 
       return res.status(200).json({
         data: {
-          retriedCount: updateRes.rows.length,
-          dispatches: updateRes.rows,
+          retriedCount: retried.length,
+          dispatches: retried,
         },
-        message: `Successfully retried ${updateRes.rows.length} message(s).`
+        message: `Successfully retried ${retried.length} message(s).`
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Queue retry error:', err);
@@ -391,35 +890,18 @@ export function createCommunicationsRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
       }
 
-      const original = checkRes.rows[0];
-      const newProviderId = `retry_msg_${crypto.randomBytes(8).toString('hex')}`;
-
-      const updateRes = await db.query(
-        `UPDATE message_dispatches
-         SET status = 'DELIVERED',
-             error_details = NULL,
-             provider_message_id = $1
-         WHERE company_id = $2 AND id = $3
-         RETURNING *;`,
-        [newProviderId, companyId, id]
-      );
-
-      const updated = updateRes.rows[0];
-
-      await db.query(
-        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-         VALUES ($1, $2, 'communication.retried', 'message', $3, $4);`,
-        [
-          companyId,
-          userId,
-          updated.id,
-          JSON.stringify({ dispatchNumber: updated.dispatch_number, fromStatus: original.status, toStatus: 'DELIVERED' }),
-        ]
-      );
+      const [updated] = await reprocessDispatchItems({
+        companyId,
+        userId,
+        items: checkRes.rows,
+        auditAction: 'communication.retried',
+        idPrefix: 'retry_msg',
+        baseUrl: resolveAppBaseUrl(req),
+      });
 
       return res.status(200).json({
         data: updated,
-        message: `Dispatch #${updated.dispatch_number} retried successfully.`
+        message: `Dispatch #${updated.dispatch_number} retried (status: ${updated.status}).`
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Dispatch retry error:', err);
@@ -443,31 +925,14 @@ export function createCommunicationsRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Message dispatch not found.' } });
       }
 
-      const original = checkRes.rows[0];
-      const newProviderId = original.provider_message_id || `proc_msg_${crypto.randomBytes(8).toString('hex')}`;
-
-      const updateRes = await db.query(
-        `UPDATE message_dispatches
-         SET status = 'DELIVERED',
-             error_details = NULL,
-             provider_message_id = $1
-         WHERE company_id = $2 AND id = $3
-         RETURNING *;`,
-        [newProviderId, companyId, id]
-      );
-
-      const updated = updateRes.rows[0];
-
-      await db.query(
-        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-         VALUES ($1, $2, 'communication.processed', 'message', $3, $4);`,
-        [
-          companyId,
-          userId,
-          updated.id,
-          JSON.stringify({ dispatchNumber: updated.dispatch_number, fromStatus: original.status, toStatus: 'DELIVERED' }),
-        ]
-      );
+      const [updated] = await reprocessDispatchItems({
+        companyId,
+        userId,
+        items: checkRes.rows,
+        auditAction: 'communication.processed',
+        idPrefix: 'proc_msg',
+        baseUrl: resolveAppBaseUrl(req),
+      });
 
       return res.status(200).json({
         data: updated,
@@ -487,15 +952,14 @@ export function createCommunicationsRouter(db, authenticate) {
       const { id } = req.params;
       const { status, errorDetails } = req.body;
 
-      const validStatuses = ['QUEUED', 'SENT', 'DELIVERED', 'READ', 'FAILED'];
-      if (!status || !validStatuses.includes(status)) {
-        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: `Status must be one of: ${validStatuses.join(', ')}` } });
+      if (!status || !ALL_DISPATCH_STATUSES.includes(status)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: `Status must be one of: ${ALL_DISPATCH_STATUSES.join(', ')}` } });
       }
 
       const updateRes = await db.query(
         `UPDATE message_dispatches
          SET status = $1,
-             error_details = CASE WHEN $1 = 'FAILED' THEN COALESCE($2, error_details, 'Marked as failed') ELSE NULL END
+             error_details = CASE WHEN $1 IN ('FAILED', 'SOFT_BOUNCED', 'HARD_BOUNCED', 'BOUNCED') THEN COALESCE($2, error_details, 'Marked as failed') ELSE NULL END
          WHERE company_id = $3 AND id = $4
          RETURNING *;`,
         [status, errorDetails || null, companyId, id]

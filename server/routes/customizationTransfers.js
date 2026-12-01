@@ -2,6 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { resolveAppBaseUrl, dispatchTrackedEmail, escapeHtml } from '../services/emailService.js';
 
 export function createCustomizationTransfersRouter(db, authenticate) {
   const router = express.Router();
@@ -729,6 +730,51 @@ export function createCustomizationTransfersRouter(db, authenticate) {
     }
   });
 
+  // Helper: Build and dispatch customization transfer invitation email
+  async function sendTransferInvitationEmail({ req, sourceCompanyId, transfer, recipientEmail, inviteMessage = '', isResend = false }) {
+    const baseUrl = resolveAppBaseUrl(req);
+    const inviteUrl = `${baseUrl}/#/settings/copy_customizations?token=${transfer.transfer_token}`;
+    const orgName = req.company.displayName || req.company.name || 'our company';
+
+    const subject = isResend
+      ? `Reminder: Invitation to create organization with customizations from ${orgName}`
+      : `Invitation to create organization with customizations from ${orgName}`;
+
+    const bodyText = isResend
+      ? `Hello,\n\nThis is a reminder to set up your organization with pre-configured customizations from ${orgName}.\n\nNote: Invoices, customers, and other transactional records are NOT transferred.\n\nClick the link to accept:\n${inviteUrl}\n\nExpires in 7 days.`
+      : `Hello,\n\nYou have been invited to set up a new organization configured with the custom modules, document templates, page layouts, workflows, and branding customizations from ${orgName}.\n\nNote: Invoices, customers, and other transactional records are NOT transferred.\n\nClick the link below to accept and create or configure your organization:\n${inviteUrl}\n\nThis invitation expires in 7 days.${inviteMessage ? '\n\nMessage from sender: ' + inviteMessage : ''}`;
+
+    const bodyHtml = `<!DOCTYPE html><html><body style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">
+      <div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;line-height:1.6;font-size:14px;">
+        <h2 style="margin:0 0 12px 0;font-size:18px;color:#0f172a;">${escapeHtml(subject)}</h2>
+        <p style="margin:0 0 12px 0;">Hello,</p>
+        <p style="margin:0 0 12px 0;">${isResend ? 'This is a reminder that you' : 'You'} have been invited to set up an organization with pre-configured custom modules, document templates, page layouts, workflows, and branding from <strong>${escapeHtml(orgName)}</strong>.</p>
+        <p style="margin:0 0 16px 0;padding:10px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:8px;color:#92400e;font-size:13px;"><strong>Note:</strong> Invoices, customers, and other transactional records are NOT transferred.</p>
+        ${inviteMessage ? `<p style="margin:0 0 16px 0;padding:10px 14px;background:#f1f5f9;border-radius:8px;"><strong>Message from sender:</strong><br/>${escapeHtml(inviteMessage)}</p>` : ''}
+        <p style="margin:20px 0;"><a href="${escapeHtml(inviteUrl)}" style="display:inline-block;padding:12px 20px;background:#4f46e5;color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;">Accept Customization Transfer</a></p>
+        <p style="margin:0 0 8px 0;font-size:12px;color:#475569;">Or copy this link into your browser:<br/><a href="${escapeHtml(inviteUrl)}" style="color:#4f46e5;word-break:break-all;">${escapeHtml(inviteUrl)}</a></p>
+        <p style="margin:16px 0 0 0;font-size:12px;color:#64748b;">This invitation expires in 7 days.</p>
+      </div>
+    </body></html>`;
+
+    const dispatchResult = await dispatchTrackedEmail(db, {
+      companyId: sourceCompanyId,
+      dispatchNumber: `DSP-TX-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+      recipient: recipientEmail,
+      recipientName: recipientEmail.split('@')[0],
+      subject,
+      bodyText,
+      bodyHtml,
+      templateKey: 'CUSTOMIZATION_TRANSFER',
+      sourceType: 'CUSTOMIZATION_TRANSFER',
+      sourceId: transfer.id,
+      baseUrl,
+      allowSimulatedInTest: false,
+    });
+
+    return { inviteUrl, ...dispatchResult };
+  }
+
   // 2. POST / - Create and send customization transfer invitation
   router.post('/', requirePermission('company:manage'), async (req, res) => {
     const { recipientEmail, targetOrgName, message: inviteMessage } = req.body || {};
@@ -764,30 +810,15 @@ export function createCustomizationTransfersRouter(db, authenticate) {
 
       const transfer = insertRes.rows[0];
 
-      // 4. Dispatch Email Notification into message_dispatches
-      const host = req.get('host') || 'localhost:3000';
-      const protocol =
-        req.headers?.['x-forwarded-proto'] ||
-        (req.connection || req.socket ? req.protocol : 'http') ||
-        'http';
-      const inviteUrl = `${protocol}://${host}/#/settings/copy_customizations?token=${transferToken}`;
-
-      const subject = `Invitation to create organization with customizations from ${req.company.displayName || req.company.name || 'our company'}`;
-      const bodyText = `Hello,\n\nYou have been invited to set up a new organization configured with the custom modules, document templates, page layouts, workflows, and branding customizations from ${req.company.displayName || 'our organization'}.\n\nNote: Invoices, customers, and other transactional records are NOT transferred.\n\nClick the link below to accept and create or configure your organization:\n${inviteUrl}\n\nThis invitation expires in 7 days.\n\n${inviteMessage ? 'Message from sender: ' + inviteMessage : ''}`;
-
-      await db.query(
-        `INSERT INTO message_dispatches (
-          company_id, dispatch_number, channel, recipient, recipient_name,
-          subject, body_text, template_key, source_type, source_id, status, provider_message_id
-        ) VALUES (
-          $1, $2, 'EMAIL', $3, $4,
-          $5, $6, 'CUSTOMIZATION_TRANSFER', 'CUSTOMIZATION_TRANSFER', $7, 'DELIVERED', $8
-        );`,
-        [
-          sourceCompanyId, `DSP-TX-${Date.now()}`, emailClean, emailClean.split('@')[0],
-          subject, bodyText, transfer.id, `email_transfer_${transferToken.slice(0, 12)}`
-        ]
-      );
+      // 4. Send email via configured transport & log tracked dispatch
+      const { inviteUrl, emailSent, emailError, dispatch, status: dispatchStatus } = await sendTransferInvitationEmail({
+        req,
+        sourceCompanyId,
+        transfer,
+        recipientEmail: emailClean,
+        inviteMessage,
+        isResend: false,
+      });
 
       await recordAudit(db, {
         companyId: sourceCompanyId,
@@ -800,7 +831,9 @@ export function createCustomizationTransfersRouter(db, authenticate) {
           recipientEmail: emailClean,
           targetOrgName: targetOrgName || null,
           modulesCount: manifest.modulesCount,
-          templatesCount: manifest.templatesCount
+          templatesCount: manifest.templatesCount,
+          emailSent,
+          dispatchStatus,
         },
         ipAddress: req.ip
       });
@@ -809,7 +842,12 @@ export function createCustomizationTransfersRouter(db, authenticate) {
         data: transfer,
         inviteUrl,
         manifest,
-        message: `Customization transfer invitation sent to ${emailClean}.`
+        emailSent,
+        emailError,
+        dispatch,
+        message: emailSent
+          ? `Customization transfer invitation emailed to ${emailClean}.`
+          : `Invitation link created for ${emailClean}, but email delivery failed (${emailError || 'mail transport not configured'}).`
       });
     } catch (err) {
       console.error('[CustomizationTransfers] Create error:', err);
@@ -841,34 +879,23 @@ export function createCustomizationTransfersRouter(db, authenticate) {
         [transfer.id]
       );
 
-      const host = req.get('host') || 'localhost:3000';
-      const protocol =
-        req.headers?.['x-forwarded-proto'] ||
-        (req.connection || req.socket ? req.protocol : 'http') ||
-        'http';
-      const inviteUrl = `${protocol}://${host}/#/settings/copy_customizations?token=${transfer.transfer_token}`;
-
-      const subject = `Reminder: Invitation to create organization with customizations from ${req.company.displayName || 'our company'}`;
-      const bodyText = `Hello,\n\nThis is a reminder to set up your organization with pre-configured customizations from ${req.company.displayName}.\n\nClick the link to accept:\n${inviteUrl}\n\nExpires in 7 days.`;
-
-      await db.query(
-        `INSERT INTO message_dispatches (
-          company_id, dispatch_number, channel, recipient, recipient_name,
-          subject, body_text, template_key, source_type, source_id, status, provider_message_id
-        ) VALUES (
-          $1, $2, 'EMAIL', $3, $4,
-          $5, $6, 'CUSTOMIZATION_TRANSFER', 'CUSTOMIZATION_TRANSFER', $7, 'DELIVERED', $8
-        );`,
-        [
-          sourceCompanyId, `DSP-TX-${Date.now()}`, transfer.recipient_email, transfer.recipient_email.split('@')[0],
-          subject, bodyText, transfer.id, `email_transfer_resend_${transfer.transfer_token.slice(0, 12)}`
-        ]
-      );
+      const { inviteUrl, emailSent, emailError, dispatch } = await sendTransferInvitationEmail({
+        req,
+        sourceCompanyId,
+        transfer,
+        recipientEmail: transfer.recipient_email,
+        isResend: true,
+      });
 
       return res.status(200).json({
         data: transfer,
         inviteUrl,
-        message: `Invitation resent to ${transfer.recipient_email}.`
+        emailSent,
+        emailError,
+        dispatch,
+        message: emailSent
+          ? `Invitation reminder emailed to ${transfer.recipient_email}.`
+          : `Invitation link refreshed for ${transfer.recipient_email}, but email delivery failed (${emailError || 'mail transport not configured'}).`
       });
     } catch (err) {
       console.error('[CustomizationTransfers] Resend error:', err);

@@ -14,6 +14,7 @@ import {
   CheckCircle2,
   XCircle,
   Clock,
+  AlertCircle,
   AlertTriangle,
   RefreshCw,
   ExternalLink,
@@ -28,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
 
 interface CopyCustomizationsSectionProps {
   activeCompany: any;
@@ -78,6 +80,7 @@ export function CopyCustomizationsSection({
   const [inviteMessage, setInviteMessage] = useState('');
   const [sendingInvite, setSendingInvite] = useState(false);
   const [lastSentInviteUrl, setLastSentInviteUrl] = useState<string | null>(null);
+  const [lastEmailError, setLastEmailError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
 
   // Transfers listing
@@ -224,6 +227,7 @@ export function CopyCustomizationsSection({
 
     setSendingInvite(true);
     setLastSentInviteUrl(null);
+    setLastEmailError(null);
     setCopiedLink(false);
 
     try {
@@ -245,7 +249,14 @@ export function CopyCustomizationsSection({
         throw new Error(data.error?.message || 'Failed to send customization transfer.');
       }
 
-      showToast(`Customization transfer invitation sent to ${recipientEmail.trim()}!`);
+      if (data.emailSent) {
+        showToast(`Customization transfer invitation emailed to ${recipientEmail.trim()}!`);
+        setLastEmailError(null);
+      } else {
+        const errDetail = data.emailError || 'Mail transport is not configured yet in Settings -> Email & SMTP.';
+        setLastEmailError(errDetail);
+        showToast(`Invite link created, but email failed to send: ${errDetail}`, true);
+      }
       setLastSentInviteUrl(data.inviteUrl);
       setRecipientEmail('');
       setTargetOrgName('');
@@ -279,7 +290,14 @@ export function CopyCustomizationsSection({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to resend invitation.');
-      showToast(`Invitation reminder sent to ${email}!`);
+      if (data.emailSent) {
+        showToast(`Invitation reminder emailed to ${email}!`);
+        setLastEmailError(null);
+      } else {
+        const errDetail = data.emailError || 'Mail transport is not configured yet in Settings -> Email & SMTP.';
+        setLastEmailError(errDetail);
+        showToast(`Invite link refreshed, but email failed: ${errDetail}`, true);
+      }
       if (data.inviteUrl) {
         setLastSentInviteUrl(data.inviteUrl);
       }
@@ -895,14 +913,40 @@ export function CopyCustomizationsSection({
 
             {/* Last Sent Link Feedback Banner */}
             {lastSentInviteUrl && (
-              <div className="p-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl space-y-2 animate-in fade-in">
-                <div className="flex items-center justify-between text-xs font-bold text-emerald-700 dark:text-emerald-400">
+              <div
+                className={cn(
+                  'p-4 border rounded-xl space-y-2 animate-in fade-in',
+                  lastEmailError
+                    ? 'bg-amber-500/10 border-amber-500/30'
+                    : 'bg-emerald-500/10 border-emerald-500/30'
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex items-center justify-between text-xs font-bold',
+                    lastEmailError
+                      ? 'text-amber-700 dark:text-amber-400'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  )}
+                >
                   <span className="flex items-center gap-1.5">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    Invitation Link Generated & Sent!
+                    {lastEmailError ? (
+                      <AlertCircle className="h-4 w-4 text-amber-500" />
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                    )}
+                    {lastEmailError
+                      ? 'Invitation Link Generated (Email Not Sent)'
+                      : 'Invitation Link Generated & Emailed!'}
                   </span>
                   <span className="text-3xs text-muted-foreground">Expires in 7 days</span>
                 </div>
+                {lastEmailError && (
+                  <p className="text-2xs text-amber-700 dark:text-amber-300">
+                    {lastEmailError} You can still copy and share the link below, or configure sending under{' '}
+                    <strong>Settings → Email &amp; SMTP Delivery</strong>.
+                  </p>
+                )}
                 <div className="flex items-center gap-2">
                   <Input
                     readOnly

@@ -7222,3 +7222,23 @@ Fixed schema mismatches in [`customizationTransfers.js`](file:///Users/sundarrac
    - Added `ON CONFLICT (company_id, entity_type, layout_type) DO UPDATE` for `page_layouts`, `|| {}` fallback for `company_theme_settings.extra_settings`, and nullish coalescing (`?? {}`) for `company_settings.setting_value` so falsy values like `false` do not become `NULL`.
 3. **Regression Tests ([`customization_transfer.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customization_transfer.test.ts))**:
    - Extended tests with embedded base64 template image extraction/cloning + URL rewriting, `document_sequences` cloning, and boolean `false` `company_settings` cloning.
+
+
+---
+
+## 86. Free Multi-Provider Email Delivery (`nodemailer`), Open/Click Tracking & Bounce Analytics
+
+### Summary
+Implemented real outbound email delivery and full engagement/bounce analytics across KanakkuPro using open-source `nodemailer` (MIT) and provider webhooks:
+1. **Database Migration ([`V044__email_delivery_and_tracking.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V044__email_delivery_and_tracking.sql))**:
+   - Expanded `message_dispatches` status constraint (`QUEUED`, `SENT`, `DELIVERED`, `OPENED`, `CLICKED`, `READ`, `SOFT_BOUNCED`, `HARD_BOUNCED`, `BOUNCED`, `FAILED`) and added `provider`, `from_email`, `body_html`, `tracking_token`, `open_count`, `click_count`, `sent_at`, `delivered_at`, `first_opened_at`, `last_opened_at`, `first_clicked_at`, `last_clicked_at`, `last_clicked_url`, `bounce_type`, `bounce_reason`, `bounced_at`.
+   - Added `email_tracking_events` table for granular per-dispatch timelines (`SENT`, `DELIVERED`, `OPENED`, `CLICKED`, `SOFT_BOUNCED`, `HARD_BOUNCED`, `FAILED`, `COMPLAINED`, `UNSUBSCRIBED`).
+2. **Email Transport & Classification Service ([`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js))**:
+   - Supports **Gmail SMTP (`nodemailer`)**, **Brevo Free API**, **Resend API**, and **Custom SMTP**, defaulting sender metadata to `kanakkupro@gmail.com` when configured.
+   - Instruments HTML emails with self-hosted `1×1` open pixels (`/api/v1/communications/track/open/:token`) and click redirect wrappers (`/api/v1/communications/track/click/:token`).
+   - Classifies SMTP errors (`5xx` -> `HARD_BOUNCED`, `4xx`/quota/defer -> `SOFT_BOUNCED`, auth/config -> `FAILED`) and normalizes Brevo/Resend/generic webhooks via `normalizeEmailWebhookPayload()`.
+3. **Routes Wired ([`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js), [`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js), [`workflows.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/workflows.js))**:
+   - Added `/track/open/:token`, `/track/click/:token` (with strict `http:`/`https:` validation), `/stats`, `/dispatches/:id/events`, `/email-settings`, `/email-settings/test`, and upgraded `/callback`, `/send`, queue processing, customization transfer invites/resends, and workflow `SEND_COMMUNICATION` emails.
+4. **UI Settings & Stats ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`CommunicationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CommunicationsView.tsx), [`CopyCustomizationsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/CopyCustomizationsSection.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx))**:
+   - Added **Settings → Email & SMTP Delivery** with credential masking, live test sending, webhook URL copy, and free setup guides for Gmail App Passwords / Brevo (`kanakkupro@gmail.com`).
+   - Added Opened, Clicked, Delivered, Soft Bounce, Hard Bounce, and Not Delivered analytics cards, filters, row engagement badges, and event timelines in `CommunicationsView`.

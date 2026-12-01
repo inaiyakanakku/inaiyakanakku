@@ -59,6 +59,7 @@ import {
   LayoutDashboard,
   Menu,
   Store,
+  Mail,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '../ui/button';
@@ -71,6 +72,7 @@ import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { CopyCustomizationsSection } from './settings/CopyCustomizationsSection';
+import { EmailSettingsSection } from './settings/EmailSettingsSection';
 import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
@@ -1588,6 +1590,12 @@ export function SettingsView({
           icon: GitFork,
           keywords: 'copy customizations clone organization new org replication transfer settings templates modules invite email link accept',
         },
+        {
+          id: 'email_smtp',
+          label: 'Email & SMTP Delivery',
+          icon: Mail,
+          keywords: 'email smtp gmail app password brevo resend open click bounce hard soft bounce tracking webhook kanakkupro',
+        },
       ],
     },
     {
@@ -1923,6 +1931,28 @@ export function SettingsView({
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Send an invitation to replicate this organization's custom modules, fields, templates, workflows, and branding to another clean organization.
+                </p>
+              </div>
+            </div>
+          </div>
+        );
+
+      case 'email_smtp':
+        return (
+          <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
+            <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-primary/10 text-primary rounded-lg">
+                    <Mail className="h-5 w-5" />
+                  </div>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Email &amp; SMTP Delivery</h1>
+                  <Badge tone="outline" className="font-mono text-xs bg-primary/5 text-primary border-primary/20">
+                    Gmail SMTP / Brevo / Tracking
+                  </Badge>
+                </div>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure free outbound email (Gmail App Password, Brevo Free, or Resend) with Open, Click, and Hard/Soft Bounce tracking.
                 </p>
               </div>
             </div>
@@ -4385,6 +4415,15 @@ export function SettingsView({
                     currentUser={currentUser}
                     showToast={showToast}
                     initialToken={initialDetailId}
+                  />
+                )}
+
+                {/* TAB: EMAIL & SMTP DELIVERY */}
+                {currentSection === 'email_smtp' && activeCompany && token && (
+                  <EmailSettingsSection
+                    activeCompany={activeCompany}
+                    token={token}
+                    showToast={showToast}
                   />
                 )}
 

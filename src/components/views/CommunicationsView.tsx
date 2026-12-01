@@ -23,6 +23,8 @@ import {
   Download,
   Trash2,
   Play,
+  MousePointerClick,
+  ShieldAlert,
 } from 'lucide-react';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
@@ -35,6 +37,18 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { cn, exportToCSV } from '@/lib/utils';
 
+type DispatchStatus =
+  | 'QUEUED'
+  | 'SENT'
+  | 'DELIVERED'
+  | 'OPENED'
+  | 'CLICKED'
+  | 'READ'
+  | 'SOFT_BOUNCED'
+  | 'HARD_BOUNCED'
+  | 'BOUNCED'
+  | 'FAILED';
+
 interface MessageDispatch {
   id: string;
   company_id: string;
@@ -44,8 +58,21 @@ interface MessageDispatch {
   recipient_name?: string;
   subject?: string;
   body_text?: string;
+  body_html?: string;
   body_rendered?: string;
-  status: 'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED';
+  status: DispatchStatus;
+  provider?: string;
+  from_email?: string;
+  open_count?: number;
+  click_count?: number;
+  bounce_type?: 'SOFT' | 'HARD' | null;
+  bounce_reason?: string;
+  first_opened_at?: string;
+  last_opened_at?: string;
+  first_clicked_at?: string;
+  last_clicked_at?: string;
+  last_clicked_url?: string;
+  bounced_at?: string;
   source_type?: string;
   source_id?: string;
   template_key?: string;
@@ -55,6 +82,66 @@ interface MessageDispatch {
   created_at: string;
   sent_at?: string;
   delivered_at?: string;
+}
+
+interface EmailTrackingEvent {
+  id: string;
+  event_type: string;
+  provider?: string;
+  target_url?: string;
+  bounce_type?: 'SOFT' | 'HARD' | null;
+  reason?: string;
+  ip_address?: string;
+  occurred_at: string;
+}
+
+interface CommunicationStats {
+  totalDispatches: number;
+  emailTotal: number;
+  whatsappTotal: number;
+  queued: number;
+  sent: number;
+  delivered: number;
+  uniqueOpens: number;
+  totalOpens: number;
+  uniqueClicks: number;
+  totalClicks: number;
+  softBounced: number;
+  hardBounced: number;
+  bounced: number;
+  failed: number;
+  notDelivered: number;
+  deliveryRate: number;
+  openRate: number;
+  clickRate: number;
+  bounceRate: number;
+}
+
+function getDispatchStatusBadgeClass(status: string) {
+  switch (status) {
+    case 'CLICKED':
+      return 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-900';
+    case 'OPENED':
+    case 'READ':
+      return 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-900';
+    case 'DELIVERED':
+      return 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900';
+    case 'SENT':
+      return 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900';
+    case 'QUEUED':
+      return 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900';
+    case 'SOFT_BOUNCED':
+      return 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900';
+    case 'HARD_BOUNCED':
+    case 'BOUNCED':
+    case 'FAILED':
+    default:
+      return 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900';
+  }
+}
+
+function isFailedOrBouncedStatus(status: string) {
+  return status === 'FAILED' || status === 'SOFT_BOUNCED' || status === 'HARD_BOUNCED' || status === 'BOUNCED';
 }
 
 interface CommunicationTemplate {
@@ -82,6 +169,7 @@ const DISPATCH_COLUMNS: ColumnDefinition[] = [
   { key: 'recipient', label: 'Recipient', required: true, defaultVisible: true },
   { key: 'subject', label: 'Subject / Preview', defaultVisible: true },
   { key: 'status', label: 'Status', defaultVisible: true },
+  { key: 'engagement', label: 'Opens / Clicks', defaultVisible: true },
   { key: 'created_at', label: 'Created At', defaultVisible: true },
   { key: 'source_type', label: 'Source', defaultVisible: false },
 ];
@@ -95,11 +183,15 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
     'recipient',
     'subject',
     'status',
+    'engagement',
     'created_at',
   ]);
 
   // Data states
   const [dispatches, setDispatches] = useState<MessageDispatch[]>([]);
+  const [commStats, setCommStats] = useState<CommunicationStats | null>(null);
+  const [dispatchEvents, setDispatchEvents] = useState<EmailTrackingEvent[]>([]);
+  const [loadingEvents, setLoadingEvents] = useState<boolean>(false);
   const [templates, setTemplates] = useState<CommunicationTemplate[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
@@ -156,12 +248,17 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       if (statusFilter !== 'ALL') url += `&status=${statusFilter}`;
       if (search.trim()) url += `&search=${encodeURIComponent(search.trim())}`;
 
-      const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
+      const [histRes, statsRes] = await Promise.all([
+        fetch(url, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch('/api/v1/communications/stats', { headers: { Authorization: `Bearer ${token}` } }),
+      ]);
+      if (histRes.ok) {
+        const json = await histRes.json();
         setDispatches(json.data || []);
+      }
+      if (statsRes.ok) {
+        const statsJson = await statsRes.json();
+        setCommStats(statsJson.data || null);
       }
     } catch (err) {
       console.error('Failed to fetch dispatches:', err);
@@ -169,6 +266,31 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!selectedDispatch?.id || !token) {
+      setDispatchEvents([]);
+      return;
+    }
+    let active = true;
+    setLoadingEvents(true);
+    fetch(`/api/v1/communications/dispatches/${selectedDispatch.id}/events`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (active) setDispatchEvents(Array.isArray(json?.data) ? json.data : []);
+      })
+      .catch(() => {
+        if (active) setDispatchEvents([]);
+      })
+      .finally(() => {
+        if (active) setLoadingEvents(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedDispatch?.id, token]);
 
   const handleDeleteDispatch = async (dispatchId: string) => {
     try {
@@ -276,7 +398,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           variables: templateVariables,
           idempotencyKey,
           sourceType: 'MANUAL_DISPATCH',
-          status: queue ? 'QUEUED' : 'DELIVERED',
+          ...(queue ? { status: 'QUEUED' } : {}),
           queue,
         }),
       });
@@ -284,6 +406,14 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       const json = await res.json();
       if (!res.ok) {
         throw new Error(json.error?.message || 'Failed to dispatch message.');
+      }
+
+      if (composerChannel === 'EMAIL' && !queue && json.emailSent === false) {
+        const failMsg = json.emailError || json.data?.error_details || 'Email failed to deliver.';
+        setComposerError(failMsg);
+        notifyError(failMsg);
+        fetchDispatches();
+        return;
       }
 
       const msg = queue
@@ -594,7 +724,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
 
       if (d.status === 'QUEUED') queuedTasks.push(task);
       else if (d.status === 'SENT') sentTasks.push(task);
-      else if (d.status === 'DELIVERED') deliveredTasks.push(task);
+      else if (d.status === 'DELIVERED' || d.status === 'OPENED' || d.status === 'CLICKED' || d.status === 'READ') deliveredTasks.push(task);
       else failedTasks.push(task);
     });
 
@@ -626,14 +756,26 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
     ];
   }, [filteredDispatches]);
 
-  // Calculate statistics
-  const totalDispatchesCount = dispatches.length;
-  const emailsSentCount = dispatches.filter((d) => d.channel === 'EMAIL').length;
-  const whatsappSentCount = dispatches.filter((d) => d.channel === 'WHATSAPP').length;
-  const deliveredCount = dispatches.filter((d) => d.status === 'DELIVERED' || d.status === 'SENT').length;
-  const queuedCount = dispatches.filter((d) => d.status === 'QUEUED').length;
-  const failedCount = dispatches.filter((d) => d.status === 'FAILED').length;
-  const successRate = totalDispatchesCount > 0 ? Math.round((deliveredCount / totalDispatchesCount) * 100) : 100;
+  // Calculate statistics (use server-wide stats when loaded, fallback to filtered/loaded dispatches)
+  const totalDispatchesCount = commStats?.totalDispatches ?? dispatches.length;
+  const emailsSentCount = commStats?.emailTotal ?? dispatches.filter((d) => d.channel === 'EMAIL').length;
+  const whatsappSentCount = commStats?.whatsappTotal ?? dispatches.filter((d) => d.channel === 'WHATSAPP').length;
+  const deliveredCount =
+    commStats !== null
+      ? commStats.delivered + commStats.sent
+      : dispatches.filter((d) => ['DELIVERED', 'SENT', 'OPENED', 'CLICKED', 'READ'].includes(d.status)).length;
+  const queuedCount = commStats?.queued ?? dispatches.filter((d) => d.status === 'QUEUED').length;
+  const failedCount = commStats?.notDelivered ?? dispatches.filter((d) => isFailedOrBouncedStatus(d.status)).length;
+  const uniqueOpensCount = commStats?.uniqueOpens ?? dispatches.filter((d) => (d.open_count || 0) > 0 || d.status === 'OPENED' || d.status === 'CLICKED').length;
+  const totalOpensCount = commStats?.totalOpens ?? dispatches.reduce((acc, d) => acc + (d.open_count || 0), 0);
+  const uniqueClicksCount = commStats?.uniqueClicks ?? dispatches.filter((d) => (d.click_count || 0) > 0 || d.status === 'CLICKED').length;
+  const totalClicksCount = commStats?.totalClicks ?? dispatches.reduce((acc, d) => acc + (d.click_count || 0), 0);
+  const softBounceCount = commStats?.softBounced ?? dispatches.filter((d) => d.status === 'SOFT_BOUNCED' || d.bounce_type === 'SOFT').length;
+  const hardBounceCount = commStats?.hardBounced ?? dispatches.filter((d) => d.status === 'HARD_BOUNCED' || d.bounce_type === 'HARD').length;
+  const notDeliveredCount = commStats?.notDelivered ?? dispatches.filter((d) => isFailedOrBouncedStatus(d.status)).length;
+  const openRate = commStats?.openRate ?? (emailsSentCount > 0 ? Math.round((uniqueOpensCount / emailsSentCount) * 100) : 0);
+  const clickRate = commStats?.clickRate ?? (emailsSentCount > 0 ? Math.round((uniqueClicksCount / emailsSentCount) * 100) : 0);
+  const successRate = commStats?.deliveryRate ?? (totalDispatchesCount > 0 ? Math.round((deliveredCount / totalDispatchesCount) * 100) : 100);
 
   // -------------------------------------------------------------
   // RENDER: FULL PAGE MESSAGE COMPOSER (NO POPUPS)
@@ -1210,7 +1352,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
             </div>
           </div>
           <div className="text-2xl font-extrabold text-foreground font-mono">{emailsSentCount}</div>
-          <div className="text-[11px] text-muted-foreground">Dispatched via SMTP / Postmark</div>
+          <div className="text-[11px] text-muted-foreground">Dispatched via Gmail SMTP / Brevo / Resend</div>
         </div>
 
         <div className="p-4 rounded-xl border border-border bg-card shadow-2xs space-y-1 transition-all hover:shadow-xs">
@@ -1234,6 +1376,93 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           <div className="text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 font-mono">{successRate}%</div>
           <div className="text-[11px] text-muted-foreground">Confirmed delivery without bounce</div>
         </div>
+      </div>
+
+      {/* Email Engagement & Bounce Analytics Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('OPENED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-indigo-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Opened</span>
+            <Eye className="w-3.5 h-3.5 text-indigo-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-foreground">
+            {uniqueOpensCount} <span className="text-xs font-medium text-indigo-600 dark:text-indigo-400">({openRate}%)</span>
+          </div>
+          <div className="text-[10px] text-muted-foreground">{totalOpensCount} total opens</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('CLICKED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-violet-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Clicked</span>
+            <MousePointerClick className="w-3.5 h-3.5 text-violet-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-foreground">
+            {uniqueClicksCount} <span className="text-xs font-medium text-violet-600 dark:text-violet-400">({clickRate}%)</span>
+          </div>
+          <div className="text-[10px] text-muted-foreground">{totalClicksCount} total clicks</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('DELIVERED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-emerald-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Delivered</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-emerald-600 dark:text-emerald-400">
+            {commStats?.delivered ?? dispatches.filter((d) => ['DELIVERED', 'OPENED', 'CLICKED', 'READ'].includes(d.status)).length}
+          </div>
+          <div className="text-[10px] text-muted-foreground">Accepted by recipient MX</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('SOFT_BOUNCED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-orange-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Soft Bounce</span>
+            <Clock className="w-3.5 h-3.5 text-orange-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-orange-600 dark:text-orange-400">{softBounceCount}</div>
+          <div className="text-[10px] text-muted-foreground">Temp defer / mailbox full</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('HARD_BOUNCED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-rose-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Hard Bounce</span>
+            <ShieldAlert className="w-3.5 h-3.5 text-rose-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-rose-600 dark:text-rose-400">{hardBounceCount}</div>
+          <div className="text-[10px] text-muted-foreground">Invalid / rejected address</div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setStatusFilter('NOT_DELIVERED')}
+          className="text-left p-3 rounded-xl border border-border bg-card hover:border-rose-400/60 transition-colors cursor-pointer space-y-1"
+        >
+          <div className="flex items-center justify-between text-[11px] font-semibold text-muted-foreground">
+            <span>Not Delivered</span>
+            <AlertCircle className="w-3.5 h-3.5 text-rose-500" />
+          </div>
+          <div className="text-lg font-bold font-mono text-rose-600 dark:text-rose-400">{notDeliveredCount}</div>
+          <div className="text-[10px] text-muted-foreground">Failed + all bounces</div>
+        </button>
       </div>
 
       {/* Section Tabs */}
@@ -1303,7 +1532,13 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 <option value="QUEUED">Queued ({queuedCount})</option>
                 <option value="SENT">Sent</option>
                 <option value="DELIVERED">Delivered</option>
-                <option value="FAILED">Failed ({failedCount})</option>
+                <option value="OPENED">Opened ({uniqueOpensCount})</option>
+                <option value="CLICKED">Clicked ({uniqueClicksCount})</option>
+                <option value="BOUNCED">Bounced ({softBounceCount + hardBounceCount})</option>
+                <option value="SOFT_BOUNCED">Soft Bounce ({softBounceCount})</option>
+                <option value="HARD_BOUNCED">Hard Bounce ({hardBounceCount})</option>
+                <option value="NOT_DELIVERED">Not Delivered ({notDeliveredCount})</option>
+                <option value="FAILED">Failed</option>
               </select>
 
               {/* Process Queue Button */}
@@ -1405,6 +1640,9 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                       {visibleColumns.includes('status') && (
                         <th className="py-3 px-4">Status</th>
                       )}
+                      {visibleColumns.includes('engagement') && (
+                        <th className="py-3 px-4">Opens / Clicks</th>
+                      )}
                       {visibleColumns.includes('source_type') && (
                         <th className="py-3 px-4">Source</th>
                       )}
@@ -1496,17 +1734,29 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                               <span
                                 className={cn(
                                   "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] uppercase font-bold border",
-                                  d.status === 'DELIVERED'
-                                    ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
-                                    : d.status === 'SENT'
-                                    ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
-                                    : d.status === 'QUEUED'
-                                    ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900"
-                                    : "bg-destructive/10 text-destructive border-destructive/20"
+                                  getDispatchStatusBadgeClass(d.status)
                                 )}
                               >
-                                {d.status}
+                                {d.status.replace('_', ' ')}
                               </span>
+                            </td>
+                          )}
+                          {visibleColumns.includes('engagement') && (
+                            <td className="py-3 px-4 whitespace-nowrap">
+                              {d.channel === 'EMAIL' ? (
+                                <div className="flex items-center gap-2 text-[11px] font-mono text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1" title="Email opens">
+                                    <Eye className="w-3 h-3 text-indigo-500" />
+                                    {d.open_count || 0}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1" title="Link clicks">
+                                    <MousePointerClick className="w-3 h-3 text-violet-500" />
+                                    {d.click_count || 0}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-[10px] text-muted-foreground">—</span>
+                              )}
                             </td>
                           )}
                           {visibleColumns.includes('source_type') && (
@@ -1543,7 +1793,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                                         },
                                       ]
                                     : []),
-                                  ...(d.status === 'FAILED'
+                                  ...(isFailedOrBouncedStatus(d.status)
                                     ? [
                                         {
                                           id: 'retry',
@@ -1662,16 +1912,10 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                     <span
                       className={cn(
                         "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] uppercase font-bold border",
-                        d.status === 'DELIVERED'
-                          ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900"
-                          : d.status === 'SENT'
-                          ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900"
-                          : d.status === 'QUEUED'
-                          ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900"
-                          : "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900"
+                        getDispatchStatusBadgeClass(d.status)
                       )}
                     >
-                      {d.status}
+                      {d.status.replace('_', ' ')}
                     </span>
                   </div>
 
@@ -1874,16 +2118,10 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 <span
                   className={cn(
                     "font-bold text-xs uppercase px-2 py-0.5 rounded-full inline-block mt-0.5 border",
-                    selectedDispatch.status === 'DELIVERED'
-                      ? "bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                      : selectedDispatch.status === 'SENT'
-                      ? "bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800"
-                      : selectedDispatch.status === 'QUEUED'
-                      ? "bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800"
-                      : "bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800"
+                    getDispatchStatusBadgeClass(selectedDispatch.status)
                   )}
                 >
-                  {selectedDispatch.status}
+                  {selectedDispatch.status.replace('_', ' ')}
                 </span>
               </div>
               <div>
@@ -1893,11 +2131,34 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 </span>
               </div>
               <div>
-                <span className="text-muted-foreground block font-medium">Source:</span>
+                <span className="text-muted-foreground block font-medium">Source / Provider:</span>
                 <span className="text-foreground font-mono">
-                  {selectedDispatch.source_type || 'MANUAL'}
+                  {selectedDispatch.source_type || 'MANUAL'}{selectedDispatch.provider ? ` • ${selectedDispatch.provider}` : ''}
                 </span>
               </div>
+              {selectedDispatch.channel === 'EMAIL' && (
+                <div className="col-span-2 flex flex-wrap items-center gap-4 pt-1 border-t border-border/60">
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <Eye className="w-3.5 h-3.5 text-indigo-500" />
+                    Opens: <strong className="font-mono">{selectedDispatch.open_count || 0}</strong>
+                    {selectedDispatch.first_opened_at && (
+                      <span className="text-[10px] text-muted-foreground">
+                        (first {new Date(selectedDispatch.first_opened_at).toLocaleString()})
+                      </span>
+                    )}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                    <MousePointerClick className="w-3.5 h-3.5 text-violet-500" />
+                    Clicks: <strong className="font-mono">{selectedDispatch.click_count || 0}</strong>
+                  </span>
+                  {selectedDispatch.bounce_type && (
+                    <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400 font-semibold">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      {selectedDispatch.bounce_type} BOUNCE
+                    </span>
+                  )}
+                </div>
+              )}
               {selectedDispatch.idempotency_key && (
                 <div className="col-span-2">
                   <span className="text-muted-foreground block font-medium">Idempotency Key:</span>
@@ -1908,15 +2169,47 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
               )}
             </div>
 
-            {selectedDispatch.error_details && (
+            {(selectedDispatch.error_details || selectedDispatch.bounce_reason) && (
               <div className="p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-900/60 text-xs text-rose-800 dark:text-rose-200 space-y-1">
                 <span className="font-semibold flex items-center gap-1.5 text-rose-700 dark:text-rose-300">
                   <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                  Delivery Failure Details:
+                  {selectedDispatch.bounce_type ? `${selectedDispatch.bounce_type} Bounce Reason:` : 'Delivery Failure Details:'}
                 </span>
                 <p className="font-mono text-[11px] whitespace-pre-wrap pl-5.5">
-                  {selectedDispatch.error_details}
+                  {selectedDispatch.bounce_reason || selectedDispatch.error_details}
                 </p>
+              </div>
+            )}
+
+            {selectedDispatch.channel === 'EMAIL' && (
+              <div className="text-xs space-y-1.5">
+                <span className="text-muted-foreground font-semibold block">Delivery &amp; Engagement Timeline:</span>
+                {loadingEvents ? (
+                  <div className="text-[11px] text-muted-foreground">Loading events...</div>
+                ) : dispatchEvents.length === 0 ? (
+                  <div className="text-[11px] text-muted-foreground italic">No tracking events recorded yet.</div>
+                ) : (
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {dispatchEvents.map((ev) => (
+                      <div key={ev.id} className="flex items-start justify-between gap-2 p-2 rounded-lg bg-muted/30 border border-border text-[11px]">
+                        <div className="space-y-0.5 min-w-0">
+                          <span className={cn('inline-flex px-1.5 py-0.5 rounded text-[10px] font-bold border', getDispatchStatusBadgeClass(ev.event_type))}>
+                            {ev.event_type.replace('_', ' ')}
+                          </span>
+                          {ev.target_url && (
+                            <div className="text-[10px] text-primary font-mono truncate">{ev.target_url}</div>
+                          )}
+                          {ev.reason && (
+                            <div className="text-[10px] text-rose-600 dark:text-rose-400 font-mono">{ev.reason}</div>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0">
+                          {new Date(ev.occurred_at).toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1949,7 +2242,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                     Process Queue Now
                   </Button>
                 )}
-                {selectedDispatch.status === 'FAILED' && (
+                {isFailedOrBouncedStatus(selectedDispatch.status) && (
                   <Button
                     size="sm"
                     onClick={() => handleRetrySingle(selectedDispatch.id)}
@@ -2001,7 +2294,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       {(() => {
         const selectedDispatches = filteredDispatches.filter((d) => selectedDispatchIds.has(d.id));
         const selectedQueued = selectedDispatches.filter((d) => d.status === 'QUEUED');
-        const selectedFailed = selectedDispatches.filter((d) => d.status === 'FAILED');
+        const selectedFailed = selectedDispatches.filter((d) => isFailedOrBouncedStatus(d.status));
 
         return (
           <BulkActionBar

@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { dispatchTrackedEmail } from '../services/emailService.js';
 import {
   allocateOrgRecordId,
   generatePublicId,
@@ -354,25 +355,46 @@ export function createWorkflowsRouter(db, authenticate) {
           const channel = config.channel || 'EMAIL';
           const subject = renderText(config.subject || 'Automated Update');
           const body = renderText(config.body || 'This is an automated notification.');
+          const wfDispatchNumber = `MSG-${todayStr}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-          const dispRes = await db.query(
-            `INSERT INTO message_dispatches (
-              company_id, dispatch_number, channel, recipient, subject, body_text,
-              source_type, source_id, status, provider_message_id
-            ) VALUES ($1, $2, $3, $4, $5, $6, 'WORKFLOW', $7, 'DELIVERED', $8)
-            RETURNING *;`,
-            [
+          if (channel === 'EMAIL') {
+            const wfEmailRes = await dispatchTrackedEmail(db, {
               companyId,
-              `MSG-${todayStr}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+              dispatchNumber: wfDispatchNumber,
+              recipient,
+              recipientName: recordData.customer_name || recordData.display_name || '',
+              subject,
+              bodyText: body,
+              sourceType: 'WORKFLOW',
+              sourceId: recordData.id || null,
+            });
+            executedActionsSummary.push({
+              actionType,
+              dispatchId: wfEmailRes.dispatch?.id,
               channel,
               recipient,
-              subject,
-              body,
-              recordData.id || null,
-              `wf_msg_${crypto.randomBytes(6).toString('hex')}`
-            ]
-          );
-          executedActionsSummary.push({ actionType, dispatchId: dispRes.rows[0].id, channel, recipient });
+              status: wfEmailRes.status,
+            });
+          } else {
+            const dispRes = await db.query(
+              `INSERT INTO message_dispatches (
+                company_id, dispatch_number, channel, recipient, subject, body_text,
+                source_type, source_id, status, provider_message_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, 'WORKFLOW', $7, 'DELIVERED', $8)
+              RETURNING *;`,
+              [
+                companyId,
+                wfDispatchNumber,
+                channel,
+                recipient,
+                subject,
+                body,
+                recordData.id || null,
+                `wf_msg_${crypto.randomBytes(6).toString('hex')}`
+              ]
+            );
+            executedActionsSummary.push({ actionType, dispatchId: dispRes.rows[0].id, channel, recipient });
+          }
         }
       }
 
