@@ -718,5 +718,73 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(compiledUnpaid).not.toContain('Invoice Total');
     expect(compiledUnpaid).toContain('Total:</span>');
     expect(compiledUnpaid).toContain('₹1000.00');
+
+    // 6. Option to show Total section without GST section (totals_mode: 'no-gst' or data-totals-mode="no-gst")
+    const noGstTotalsCompiled = compileTemplateHtml(templateHtml, {
+      company: { legal_name: 'AK Millets', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        totals_mode: 'no-gst',
+        gross_total_incl_gst: '1050.00',
+        discount_total: '50.00',
+        subtotal: '952.38',
+        cgst_total: '23.81',
+        sgst_total: '23.81',
+        tax_total: '47.62',
+        grand_total: '1000.00',
+        amount_paid: '400.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Organic Ragi Malt 500g', quantity: 2, unit_price: '250.00', tax_rate: '5', is_tax_inclusive: true },
+        { product_name: 'Millet Health Mix 1kg', quantity: 1, unit_price: '550.00', tax_rate: '5', is_tax_inclusive: true },
+      ],
+    });
+    expect(noGstTotalsCompiled).toContain('Total Amount');
+    expect(noGstTotalsCompiled).toContain('₹1050.00');
+    expect(noGstTotalsCompiled).toContain('- ₹50.00');
+    expect(noGstTotalsCompiled).toContain('Invoice Total:');
+    expect(noGstTotalsCompiled).toContain('Already Paid:');
+    expect(noGstTotalsCompiled).toContain('- ₹400.00');
+    expect(noGstTotalsCompiled).toContain('Total / Balance Due:');
+    expect(noGstTotalsCompiled).toContain('₹600.00');
+    expect(noGstTotalsCompiled).not.toContain('Taxable Total');
+    expect(noGstTotalsCompiled).not.toContain('CGST');
+    expect(noGstTotalsCompiled).not.toContain('SGST');
+    expect(noGstTotalsCompiled).not.toContain('IGST');
+    expect(noGstTotalsCompiled).not.toContain('GST Breakup');
+
+    // Also respects template attribute data-totals-mode="no-gst" without document.totals_mode
+    const templateNoGstAttr = `
+      <div data-block="totals" data-totals-mode="no-gst" style="display: flex; justify-content: flex-end; width: 100%;">
+        <div class="right-pane">
+          <div class="grand-total-row"><span>Total</span><span>₹\${document.net_amount}</span></div>
+        </div>
+      </div>
+    `;
+    const attrCompiled = compileTemplateHtml(templateNoGstAttr, {
+      company: { legal_name: 'AK Millets', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total_incl_gst: '430.00',
+        discount_total: '43.00',
+        subtotal: '368.57',
+        cgst_total: '9.23',
+        sgst_total: '9.20',
+        tax_total: '18.43',
+        grand_total: '387.00',
+        amount_paid: '0.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Adhirasam', quantity: 1, unit_price: '430.00', tax_rate: '5', is_tax_inclusive: true },
+      ],
+    });
+    expect(attrCompiled).toContain('Total Amount');
+    expect(attrCompiled).toContain('₹430.00');
+    expect(attrCompiled).toContain('- ₹43.00');
+    expect(attrCompiled).toContain('Total:</span>');
+    expect(attrCompiled).toContain('₹387.00');
+    expect(attrCompiled).not.toContain('Taxable Total');
+    expect(attrCompiled).not.toContain('CGST');
+    expect(attrCompiled).not.toContain('SGST');
   });
 });

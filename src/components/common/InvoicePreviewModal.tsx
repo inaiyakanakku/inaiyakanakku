@@ -97,6 +97,7 @@ export function InvoicePreviewModal({
   const [zoomLevel, setZoomLevel] = useState<number>(100);
   const [sheetHeight, setSheetHeight] = useState<number>(1123);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [hideGstInTotals, setHideGstInTotals] = useState<boolean>(false);
   const [companyLogo, setCompanyLogo] = useState<string>('/ak-millet-snacks-logo.png');
   const [generatedQrUrl, setGeneratedQrUrl] = useState<string>('');
   const [docSettings, setDocSettings] = useState<ModuleSettingsState>(() => {
@@ -427,14 +428,14 @@ export function InvoicePreviewModal({
     const explicitTaxAmount = it.taxAmount ?? it.tax_amount ?? it.totalTax ?? it.total_tax;
     const itemTaxAmount = isGstRegistered
       ? Number(
-          explicitTaxAmount !== undefined && explicitTaxAmount !== null
-            ? explicitTaxAmount
-            : itemTaxRate > 0
-              ? itemIsTaxInclusive
-                ? Math.round((lineTotal - (lineTotal / (1 + itemTaxRate / 100))) * 100) / 100
-                : Math.round(((lineTotal * itemTaxRate) / 100) * 100) / 100
-              : 0
-        )
+        explicitTaxAmount !== undefined && explicitTaxAmount !== null
+          ? explicitTaxAmount
+          : itemTaxRate > 0
+            ? itemIsTaxInclusive
+              ? Math.round((lineTotal - (lineTotal / (1 + itemTaxRate / 100))) * 100) / 100
+              : Math.round(((lineTotal * itemTaxRate) / 100) * 100) / 100
+            : 0
+      )
       : 0;
     return {
       name,
@@ -569,6 +570,7 @@ export function InvoicePreviewModal({
                 gross_total: grossTotalAmount.toFixed(2),
                 gross_total_incl_gst: grossTotalInclGstAmount.toFixed(2),
                 has_tax_inclusive_items: hasTaxInclusiveItems ? 'true' : 'false',
+                ...(hideGstInTotals ? { totals_mode: 'no-gst' } : {}),
                 subtotal: subtotalAmount.toFixed(2),
                 tax_total: effectiveTaxTotal.toFixed(2),
                 cgst_total: effectiveCgstTotal.toFixed(2),
@@ -1294,7 +1296,7 @@ export function InvoicePreviewModal({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, invoice?.id, selectedTemplateId, primaryCopy, moduleKey, token]);
+  }, [isOpen, invoice?.id, selectedTemplateId, primaryCopy, moduleKey, token, hideGstInTotals]);
 
   // Generate HTML sheet for client-side print & fallback
   const generatePrintableWindow = (title: string, subTitle: string, copies: string[]) => {
@@ -1490,6 +1492,9 @@ export function InvoicePreviewModal({
               invoice_number: invoice.invoice_number,
               place_of_supply: invoice.place_of_supply || '33 - Tamil Nadu',
               gross_total: grossTotalAmount.toFixed(2),
+              gross_total_incl_gst: grossTotalInclGstAmount.toFixed(2),
+              has_tax_inclusive_items: hasTaxInclusiveItems ? 'true' : 'false',
+              ...(hideGstInTotals ? { totals_mode: 'no-gst' } : {}),
               subtotal: subtotalAmount.toFixed(2),
               tax_total: effectiveTaxTotal.toFixed(2),
               cgst_total: effectiveCgstTotal.toFixed(2),
@@ -1857,6 +1862,16 @@ export function InvoicePreviewModal({
                   </div>
                 );
               })}
+              {isGstRegistered && (
+                <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md border border-border bg-muted/30 text-xs font-medium text-foreground cursor-pointer select-none hover:bg-accent transition-colors">
+                  <Checkbox
+                    checked={hideGstInTotals}
+                    onCheckedChange={(checked) => setHideGstInTotals(Boolean(checked))}
+                    aria-label="Hide GST in Totals"
+                  />
+                  <span>Hide GST in Totals</span>
+                </label>
+              )}
               {loadingDetails && (
                 <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground animate-pulse ml-2">
                   <Loader2 className="h-3 w-3 animate-spin text-blue-600" />
@@ -2304,7 +2319,7 @@ export function InvoicePreviewModal({
                             {/* Right: Total Amount Breakdown */}
                             <div className="p-3 flex flex-col justify-between text-[11px]">
                               <div className="space-y-1.5">
-                                {isGstRegistered && hasTaxInclusiveItems ? (
+                                {isGstRegistered && (hasTaxInclusiveItems || hideGstInTotals) ? (
                                   <>
                                     <div className="flex justify-between items-center py-1">
                                       <span className="font-bold text-slate-700">Total Amount</span>
@@ -2322,40 +2337,42 @@ export function InvoicePreviewModal({
                                       </span>
                                     </div>
 
-                                    <div className="my-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50/75 space-y-1">
-                                      <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                                        GST Breakup (Post-Discount)
-                                      </div>
-                                      <div className="flex justify-between items-center">
-                                        <span className="text-slate-600">Taxable Total</span>
-                                        <span className="font-mono font-semibold text-slate-800">
-                                          ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                        </span>
-                                      </div>
-                                      {effectiveIgstTotal > 0 ? (
+                                    {!hideGstInTotals && (
+                                      <div className="my-1 px-2.5 py-1.5 rounded-md border border-slate-200 bg-slate-50/75 space-y-1">
+                                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                                          GST Breakup (Post-Discount)
+                                        </div>
                                         <div className="flex justify-between items-center">
-                                          <span className="text-slate-600">IGST</span>
+                                          <span className="text-slate-600">Taxable Total</span>
                                           <span className="font-mono font-semibold text-slate-800">
-                                            ₹{effectiveIgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            ₹{subtotalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                           </span>
                                         </div>
-                                      ) : (
-                                        <>
+                                        {effectiveIgstTotal > 0 ? (
                                           <div className="flex justify-between items-center">
-                                            <span className="text-slate-600">CGST</span>
+                                            <span className="text-slate-600">IGST</span>
                                             <span className="font-mono font-semibold text-slate-800">
-                                              ₹{effectiveCgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              ₹{effectiveIgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                             </span>
                                           </div>
-                                          <div className="flex justify-between items-center">
-                                            <span className="text-slate-600">SGST</span>
-                                            <span className="font-mono font-semibold text-slate-800">
-                                              ₹{effectiveSgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                            </span>
-                                          </div>
-                                        </>
-                                      )}
-                                    </div>
+                                        ) : (
+                                          <>
+                                            <div className="flex justify-between items-center">
+                                              <span className="text-slate-600">CGST</span>
+                                              <span className="font-mono font-semibold text-slate-800">
+                                                ₹{effectiveCgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </span>
+                                            </div>
+                                            <div className="flex justify-between items-center">
+                                              <span className="text-slate-600">SGST</span>
+                                              <span className="font-mono font-semibold text-slate-800">
+                                                ₹{effectiveSgstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </span>
+                                            </div>
+                                          </>
+                                        )}
+                                      </div>
+                                    )}
                                   </>
                                 ) : (
                                   <>
@@ -2423,7 +2440,7 @@ export function InvoicePreviewModal({
                                   </>
                                 )}
 
-                                {amountPaidAmount > 0 && isGstRegistered && hasTaxInclusiveItems && (
+                                {amountPaidAmount > 0 && isGstRegistered && (hasTaxInclusiveItems || hideGstInTotals) && (
                                   <div className="flex justify-between items-center py-1 border-t border-slate-200">
                                     <span className="text-slate-600">Invoice Total</span>
                                     <span className="font-mono font-semibold text-slate-800">
@@ -2443,7 +2460,7 @@ export function InvoicePreviewModal({
 
                                 <div className="flex justify-between items-center py-1.5 border-t border-slate-300 font-bold">
                                   <span className="text-slate-800">
-                                    {isGstRegistered && hasTaxInclusiveItems
+                                    {isGstRegistered && (hasTaxInclusiveItems || hideGstInTotals)
                                       ? (amountPaidAmount > 0 ? 'Total / Balance Due' : 'Total')
                                       : 'Net Amount'}
                                   </span>

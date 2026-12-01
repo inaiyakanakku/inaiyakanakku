@@ -5072,8 +5072,15 @@ export function RichDocumentEditor({
       }
 
       const totalsAttr = el.getAttribute('data-totals-format');
+      const totalsModeAttr =
+        el.getAttribute('data-totals-mode') ||
+        el.querySelector('[data-block="totals"]')?.getAttribute('data-totals-mode');
       if (totalsAttr === 'standard-discount' || totalsAttr === 'gst-breakdown' || totalsAttr === 'inclusive-summary') {
         setLineItemsTotalsFormat(totalsAttr);
+      } else if (totalsModeAttr === 'no-gst') {
+        setLineItemsTotalsFormat('standard-discount');
+      } else if (totalsModeAttr === 'inclusive') {
+        setLineItemsTotalsFormat('inclusive-summary');
       }
 
       const hasBank = !!(
@@ -8318,23 +8325,11 @@ export function RichDocumentEditor({
 
       const isDiscountOnlyFormat = totalsFormat === 'standard-discount' || gstMode === 'without-gst';
       const isInclusiveSummaryFormat = !isDiscountOnlyFormat && totalsFormat === 'inclusive-summary';
+      const topTotalToken = gstMode === 'without-gst' ? 'document.gross_total' : 'document.gross_total_incl_gst';
       const summaryRowsHtml = isDiscountOnlyFormat
-        ? `<div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
-        <span>Subtotal:</span>
-        <span style="font-weight: 600; color: #1e293b;">₹\${document.gross_total}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
-        <span>Discount:</span>
-        <span style="font-weight: 600;">- ₹\${document.item_discount_total}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;">
-        <span>Extra Discount:</span>
-        <span style="font-weight: 600;">- ₹\${document.extra_discount}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;">
-        <span>Already Paid:</span>
-        <span>- ₹\${document.already_paid}</span>
-      </div>`
+        ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${${topTotalToken}}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
+      <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Already Paid:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.already_paid}</span></div>`
         : isInclusiveSummaryFormat
           ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.gross_total_incl_gst}</span></div>
       <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
@@ -8353,13 +8348,18 @@ export function RichDocumentEditor({
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>SGST:</span><span>₹\${document.sgst_total}</span></div>
       <div style="display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span>Already Paid:</span><span>- ₹\${document.already_paid}</span></div>`;
 
+      const totalsModeAttrStr = isInclusiveSummaryFormat
+        ? ' data-totals-mode="inclusive"'
+        : isDiscountOnlyFormat
+          ? ' data-totals-mode="no-gst"'
+          : '';
       totalsHtml = `
-  <div data-block="totals" data-totals-top-gap="${totalsTopGap}"${isInclusiveSummaryFormat ? ' data-totals-mode="inclusive"' : ''} style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: ${totalsTopGap}px; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
+  <div data-block="totals" data-totals-top-gap="${totalsTopGap}"${totalsModeAttrStr} style="display: flex; justify-content: ${includeBank ? 'space-between' : 'flex-end'}; align-items: flex-start; margin-top: ${totalsTopGap}px; margin-bottom: 0; font-size: 12px; gap: 20px; width: 100%; box-sizing: border-box;">
     ${bankCardHtml}
     <div class="right-pane" style="flex: 0 0 ${includeBank ? 'calc(48% - 10px)' : '320px'}; width: ${includeBank ? 'calc(48% - 10px)' : '320px'}; max-width: ${includeBank ? 'calc(48% - 10px)' : 'calc(100% - 10px)'}; box-sizing: border-box; margin-left: auto; margin-right: 10px;">
       ${summaryRowsHtml}
       <div style="display: flex; justify-content: space-between; padding: 10px 0 4px; border-top: 1.5px solid ${accentColor}; margin-top: 6px; font-size: 14px; font-weight: 700; color: #0f172a;">
-        <span>${isInclusiveSummaryFormat ? 'Total' : 'Net Amount'}:</span>
+        <span>${isInclusiveSummaryFormat || isDiscountOnlyFormat ? 'Total' : 'Net Amount'}:</span>
         <span style="font-size: 15px;">₹\${document.net_amount}</span>
       </div>
       ${includeWords ? `<div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>` : ''}
@@ -17049,7 +17049,16 @@ export function RichDocumentEditor({
 </div>`;
     } else if (sectionType === 'ITEMS_TABLE') {
       sectionHtml = getLineItemsSnippet();
-    } else if (sectionType === 'TOTALS_BLOCK' || sectionType === 'TOTALS_ONLY' || sectionType === 'TOTALS_INCLUSIVE') {
+    } else if (sectionType === 'TOTALS_BLOCK' || sectionType === 'TOTALS_ONLY' || sectionType === 'TOTALS_INCLUSIVE' || sectionType === 'TOTALS_NO_GST') {
+      const noGstTotalsRowsHtml = `
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.gross_total_incl_gst}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Already Paid:</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.already_paid}</span></div>
+    <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 0 4px; border-top: 1.5px solid #0f172a; margin-top: 6px; font-size: 15px; font-weight: 700; color: #0f172a;">
+      <span>Total:</span><span style="font-size: 16px; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.net_amount}</span>
+    </div>
+    <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>`;
+
       const inclusiveTotalsRowsHtml = `
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #475569;"><span style="color: #475569;">Total Amount</span><span style="font-weight: 600; color: #1e293b; text-align: right; font-variant-numeric: tabular-nums;">₹\${document.gross_total_incl_gst}</span></div>
     <div style="display: flex; justify-content: space-between; align-items: center; padding: 6px 0; border-bottom: 1px solid #f1f5f9; font-size: 12px; color: #16a34a;"><span style="font-weight: 500; color: #16a34a;">Discount:</span><span style="font-weight: 600; color: #16a34a; text-align: right; font-variant-numeric: tabular-nums;">- ₹\${document.total_discount}</span></div>
@@ -17078,11 +17087,11 @@ export function RichDocumentEditor({
     </div>
     <div style="font-size: 11px; color: #64748b; margin-top: 8px; line-height: 1.4;"><span style="font-weight: 600; color: #475569;">Amount in words:</span> \${document.amount_in_words}</div>`;
 
-      sectionHtml = sectionType === 'TOTALS_ONLY' || sectionType === 'TOTALS_INCLUSIVE'
+      sectionHtml = sectionType === 'TOTALS_ONLY' || sectionType === 'TOTALS_INCLUSIVE' || sectionType === 'TOTALS_NO_GST'
         ? `
-<div data-block="totals"${sectionType === 'TOTALS_INCLUSIVE' ? ' data-totals-mode="inclusive"' : ''} style="display: flex; justify-content: flex-end; align-items: flex-start; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
+<div data-block="totals"${sectionType === 'TOTALS_INCLUSIVE' ? ' data-totals-mode="inclusive"' : sectionType === 'TOTALS_NO_GST' ? ' data-totals-mode="no-gst"' : ''} style="display: flex; justify-content: flex-end; align-items: flex-start; width: 100%; box-sizing: border-box; margin-bottom: 24px;">
   <div class="right-pane" style="flex: 0 0 320px; width: 320px; max-width: calc(100% - 10px); box-sizing: border-box; margin-left: auto; margin-right: 10px;">
-    ${sectionType === 'TOTALS_INCLUSIVE' ? inclusiveTotalsRowsHtml : option1TotalsRowsHtml}
+    ${sectionType === 'TOTALS_INCLUSIVE' ? inclusiveTotalsRowsHtml : sectionType === 'TOTALS_NO_GST' ? noGstTotalsRowsHtml : option1TotalsRowsHtml}
   </div>
 </div>`
         : `
@@ -24355,8 +24364,8 @@ export function RichDocumentEditor({
                                 : 'border-border hover:bg-muted/50 bg-card text-muted-foreground'
                             }`}
                           >
-                            <div className="font-bold text-[11px] text-emerald-700 dark:text-emerald-300">Total &rarr; Discount &rarr; Net</div>
-                            <div className="text-[10px] text-muted-foreground mt-0.5">Clean non-GST invoices</div>
+                            <div className="font-bold text-[11px] text-emerald-700 dark:text-emerald-300">Total &rarr; Discount &rarr; Total (No GST)</div>
+                            <div className="text-[10px] text-muted-foreground mt-0.5">Hide GST section in Totals</div>
                           </button>
                           <button
                             type="button"
@@ -24785,8 +24794,8 @@ export function RichDocumentEditor({
                             {lineItemsTotalsFormat === 'standard-discount' ? (
                               <div className={`space-y-1 text-xs text-slate-700 ${lineItemsIncludeBank ? 'w-[48%] shrink-0' : 'max-w-[220px] ml-auto'}`}>
                                 <div className="flex justify-between pb-1 border-b border-slate-100">
-                                  <span className="text-slate-500 font-medium">Total:</span>
-                                  <span className="font-semibold">₹1,100.00</span>
+                                  <span className="text-slate-500 font-medium">Total Amount</span>
+                                  <span className="font-semibold text-slate-800">₹1,100.00</span>
                                 </div>
                                 <div className="flex justify-between pb-1 border-b border-slate-100 text-emerald-600">
                                   <span className="font-medium">Discount:</span>
@@ -24796,7 +24805,7 @@ export function RichDocumentEditor({
                                   className="flex justify-between pt-1.5 font-bold text-sm text-slate-900 border-t-[1.5px]"
                                   style={{ borderColor: curTheme.bg === 'transparent' || curTheme.bg === '#ffffff' ? '#0f172a' : curTheme.bg }}
                                 >
-                                  <span>Net total:</span>
+                                  <span>Total:</span>
                                   <span className="text-slate-900 font-extrabold">₹1,045.00</span>
                                 </div>
                                 {lineItemsIncludeWords && (
@@ -27101,7 +27110,12 @@ export function RichDocumentEditor({
                 {
                   id: 'TOTALS_INCLUSIVE',
                   title: 'Tax-Inclusive Totals Summary',
-                  desc: 'MRP / GST-inclusive summary: Total (Incl. GST), Discount, Post-Discount Taxable + CGST/SGST split, Paid, and Total.',
+                  desc: 'MRP / GST-inclusive summary: Total Amount, Discount, Post-Discount Taxable + CGST/SGST split, Paid, and Total.',
+                },
+                {
+                  id: 'TOTALS_NO_GST',
+                  title: 'Totals Without GST Section',
+                  desc: 'Clean summary without GST breakup: Total Amount, Discount, Already Paid, and Total.',
                 },
                 {
                   id: 'TOTALS_BLOCK',

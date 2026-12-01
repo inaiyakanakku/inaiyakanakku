@@ -1843,12 +1843,20 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     return { replaced: false, html };
   };
 
-  const explicitTotalsMode = String(
-    ctx?.document?.totals_mode ||
-    ctx?.company?.totals_mode ||
-    (/data-totals-mode=["']inclusive["']/i.test(compiled) ? 'inclusive' : '')
-  ).toLowerCase();
-  const useInclusiveTotalsLayout = orgGstEnabled && (explicitTotalsMode === 'inclusive' || (explicitTotalsMode !== 'exclusive' && hasTaxInclusiveLines));
+  const explicitCtxTotalsMode = String(ctx?.document?.totals_mode || ctx?.company?.totals_mode || '').toLowerCase();
+  const htmlTotalsMode = /data-totals-mode=["']no-gst["']/i.test(compiled)
+    || /data-totals-format=["']standard-discount["']/i.test(compiled)
+    || /data-gst-mode=["']without-gst["']/i.test(compiled)
+    ? 'no-gst'
+    : (/data-totals-mode=["']inclusive["']/i.test(compiled) || /data-totals-format=["']inclusive-summary["']/i.test(compiled))
+      ? 'inclusive'
+      : '';
+  const resolvedTotalsMode = explicitCtxTotalsMode || htmlTotalsMode;
+  const hideGstInTotalsLayout = resolvedTotalsMode === 'no-gst';
+  const useInclusiveTotalsLayout =
+    !hideGstInTotalsLayout &&
+    orgGstEnabled &&
+    (resolvedTotalsMode === 'inclusive' || (resolvedTotalsMode !== 'exclusive' && hasTaxInclusiveLines));
 
   const buildRightPaneInnerHtml = ({ hadWords = false } = {}) => {
     const inlineRowStyle = hasCalcRowCss
@@ -1896,7 +1904,22 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const combinedDiscountValueStr = numDiscount > 0 ? `- ₹${formattedDiscount}` : '₹0.00';
     const extraDiscountValueStr = extraDiscNum > 0 ? `- ₹${formattedExtraDiscount}` : '₹0.00';
 
-    if (useInclusiveTotalsLayout) {
+    if (hideGstInTotalsLayout) {
+      const displayTotalAmt = (hasTaxInclusiveLines || numTax > 0) ? grossTotalInclGst : grossTotal;
+      rows.push(makeRow('Total Amount', `₹${displayTotalAmt}`, { boldLabel: true, boldVal: true, noColon: true }));
+      rows.push(makeRow('Discount', combinedDiscountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
+      if (numRoundOff !== 0) {
+        const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
+        rows.push(makeRow('Round Off', roundStr, { boldVal: false }));
+      }
+      if (numPaid > 0) {
+        rows.push(makeRow('Invoice Total', `₹${grandTotal}`, { boldLabel: true, boldVal: true }));
+        rows.push(makeRow('Already Paid', `- ₹${amountPaid}`, { boldVal: true }));
+        rows.push(makeFinalRow('Total / Balance Due', `₹${netAmount}`));
+      } else {
+        rows.push(makeFinalRow('Total', `₹${netAmount}`));
+      }
+    } else if (useInclusiveTotalsLayout) {
       rows.push(makeRow('Total Amount', `₹${grossTotalInclGst}`, { boldLabel: true, boldVal: true, noColon: true }));
       rows.push(makeRow('Discount', combinedDiscountValueStr, { cls: 'calc-row discount-row', isDiscount: true }));
 
@@ -1967,7 +1990,27 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   // C. Fallback Org-level GST & Already Paid presentation for custom templates without .right-pane
   if (!rightPaneApplied.replaced) {
     const gstRowLabelPattern = '(?:Central GST(?:\\s*\\(CGST\\))?|State GST(?:\\s*\\(SGST\\))?|Integrated GST(?:\\s*\\(IGST(?:\\s*100%)?\\))?|CGST(?:\\s*\\([^)]*\\))?|SGST(?:\\s*\\([^)]*\\))?|IGST(?:\\s*\\([^)]*\\))?|Taxes\\s*\\(GST\\)|Tax\\s*\\(GST\\)|Total\\s+(?:Output\\s+)?(?:GST|Tax)|Output\\s+GST|GST\\s+Tax|Tax\\s+Amount)';
-    if (!orgGstEnabled) {
+    if (!orgGstEnabled || hideGstInTotalsLayout) {
+      // Remove any nested .gst-breakup-box container safely using div nesting depth
+      while (true) {
+        const boxMatch = compiled.match(/<div\b[^>]*class=["'][^"']*\bgst-breakup-box\b[^"']*["'][^>]*>/i);
+        if (!boxMatch || boxMatch.index === undefined) break;
+        const boxStart = boxMatch.index;
+        const boxTagRegex = /<\/?div\b[^>]*>/gi;
+        boxTagRegex.lastIndex = boxStart + boxMatch[0].length;
+        let depth = 1;
+        let bm;
+        let boxEnd = -1;
+        while ((bm = boxTagRegex.exec(compiled)) !== null) {
+          depth += bm[0].startsWith('</') ? -1 : 1;
+          if (depth === 0) {
+            boxEnd = bm.index + bm[0].length;
+            break;
+          }
+        }
+        if (boxEnd === -1) break;
+        compiled = `${compiled.slice(0, boxStart)}${compiled.slice(boxEnd)}`;
+      }
       compiled = compiled.replace(
         new RegExp(`<div\\b(?:(?!<\\/?div\\b)[\\s\\S])*?>\\s*(?:<(?:span|strong|b)\\b[^>]*>)?\\s*${gstRowLabelPattern}\\s*:?(?:<\\/(?:span|strong|b)>)?(?:(?!<\\/?div\\b)[\\s\\S])*?<\\/div>`, 'gi'),
         ''
@@ -1977,7 +2020,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         ''
       );
       compiled = compiled.replace(/Subtotal\s*\(Taxable\)/gi, 'Subtotal');
-      if (/Grand\s+Total|Subtotal/i.test(compiled)) {
+      if (/Grand\s+Total|Total\s+Amount|Subtotal/i.test(compiled)) {
         compiled = compiled.replace(
           /<div\b(?:(?!<\/?div\b)[\s\S])*?>\s*(?:<(?:span|strong|b)\b[^>]*>)?\s*Taxable\s+(?:Total|Amount|Value)\s*:?(?:<\/(?:span|strong|b)>)?(?:(?!<\/?div\b)[\s\S])*?<\/div>/gi,
           ''

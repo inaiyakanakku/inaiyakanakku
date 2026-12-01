@@ -149,6 +149,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
+  const [hideGstInTotals, setHideGstInTotals] = useState<boolean>(false);
 
   // Already Paid Reversal State
   const [reverseConfirm, setReverseConfirm] = useState<
@@ -293,6 +294,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         body: JSON.stringify({
           entityId: invoice.id,
           moduleApiName: 'invoices',
+          ...(hideGstInTotals ? { data: { document: { totals_mode: 'no-gst' } } } : {}),
         }),
       });
       const json = await res.json();
@@ -615,7 +617,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     if (activeTab === 'preview') {
       generatePreview(selectedTemplateId || 'default');
     }
-  }, [activeTab, selectedTemplateId]);
+  }, [activeTab, selectedTemplateId, hideGstInTotals]);
 
   // 4. Download PDF with chosen template
   const handleDownloadInvoice = async () => {
@@ -645,6 +647,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           entityId: invoice.id,
           documentNumber: invoice.invoice_number,
           templateId: selectedTemplateId || undefined,
+          ...(hideGstInTotals ? { data: { document: { totals_mode: 'no-gst' } } } : {}),
         },
       });
 
@@ -1340,7 +1343,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </div>
 
               <div className="md:col-span-5 space-y-1.5 text-xs">
-                {isGstRegistered && ledgerTotals.hasTaxInclusiveItems ? (
+                {isGstRegistered && (
+                  <div className="flex items-center justify-end pb-1">
+                    <label className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={hideGstInTotals}
+                        onChange={(e) => setHideGstInTotals(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                      />
+                      <span>Show total without GST section</span>
+                    </label>
+                  </div>
+                )}
+
+                {isGstRegistered && (ledgerTotals.hasTaxInclusiveItems || hideGstInTotals) ? (
                   <>
                     <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
                       <span>Total Amount</span>
@@ -1358,34 +1375,36 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="my-1 px-2.5 py-2 rounded-md border border-border bg-muted/30 space-y-1">
-                      <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                        GST Breakup (Post-Discount)
-                      </div>
-                      <div className="flex items-center justify-between text-muted-foreground">
-                        <span>Taxable Total</span>
-                        <span className="font-mono font-semibold text-foreground">
-                          ₹{ledgerTotals.subtotalNum.toFixed(2)}
-                        </span>
-                      </div>
-                      {ledgerTotals.igstNum > 0 ? (
-                        <div className="flex items-center justify-between text-muted-foreground">
-                          <span>IGST</span>
-                          <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
+                    {!hideGstInTotals && (
+                      <div className="my-1 px-2.5 py-2 rounded-md border border-border bg-muted/30 space-y-1">
+                        <div className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          GST Breakup (Post-Discount)
                         </div>
-                      ) : (
-                        <>
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span>Taxable Total</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            ₹{ledgerTotals.subtotalNum.toFixed(2)}
+                          </span>
+                        </div>
+                        {ledgerTotals.igstNum > 0 ? (
                           <div className="flex items-center justify-between text-muted-foreground">
-                            <span>CGST</span>
-                            <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
+                            <span>IGST</span>
+                            <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.igstNum.toFixed(2)}</span>
                           </div>
-                          <div className="flex items-center justify-between text-muted-foreground">
-                            <span>SGST</span>
-                            <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
-                          </div>
-                        </>
-                      )}
-                    </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between text-muted-foreground">
+                              <span>CGST</span>
+                              <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.cgstNum.toFixed(2)}</span>
+                            </div>
+                            <div className="flex items-center justify-between text-muted-foreground">
+                              <span>SGST</span>
+                              <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.sgstNum.toFixed(2)}</span>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -1454,7 +1473,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   </div>
                 )}
 
-                {ledgerTotals.amountPaidNum > 0 && isGstRegistered && ledgerTotals.hasTaxInclusiveItems && (
+                {ledgerTotals.amountPaidNum > 0 && isGstRegistered && (ledgerTotals.hasTaxInclusiveItems || hideGstInTotals) && (
                   <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
                     <span>Invoice Total</span>
                     <span className="font-mono font-semibold text-foreground">₹{ledgerTotals.grandTotalNum.toFixed(2)}</span>
@@ -1484,7 +1503,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
 
                 <div className="flex items-center justify-between pt-2 border-t border-foreground/20 font-bold text-sm">
                   <span className="text-foreground">
-                    {isGstRegistered && ledgerTotals.hasTaxInclusiveItems
+                    {isGstRegistered && (ledgerTotals.hasTaxInclusiveItems || hideGstInTotals)
                       ? (ledgerTotals.amountPaidNum > 0 ? 'Total / Balance Due' : 'Total')
                       : 'Net Amount'}
                   </span>
@@ -1535,7 +1554,18 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              {isGstRegistered && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hideGstInTotals}
+                    onChange={(e) => setHideGstInTotals(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                  />
+                  <span>Hide GST in Totals</span>
+                </label>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -1574,7 +1604,18 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              {isGstRegistered && (
+                <label className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={hideGstInTotals}
+                    onChange={(e) => setHideGstInTotals(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+                  />
+                  <span>Hide GST in Totals</span>
+                </label>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -1690,14 +1731,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     })}
                   </tbody>
                   <tfoot className="bg-slate-50 font-semibold border-t border-slate-200">
-                    <tr>
-                      <td colSpan={6} className="p-2 text-right text-slate-600">{isGstRegistered ? 'Taxable Value:' : 'Subtotal:'}</td>
-                      <td className="p-2 text-right font-mono">₹{Number(invoice.subtotal).toFixed(2)}</td>
-                    </tr>
-                    {isGstRegistered && (
+                    {isGstRegistered && !hideGstInTotals ? (
+                      <>
+                        <tr>
+                          <td colSpan={6} className="p-2 text-right text-slate-600">Taxable Value:</td>
+                          <td className="p-2 text-right font-mono">₹{Number(invoice.subtotal).toFixed(2)}</td>
+                        </tr>
+                        <tr>
+                          <td colSpan={6} className="p-2 text-right text-slate-600">Total Output Tax:</td>
+                          <td className="p-2 text-right font-mono">₹{Number(invoice.tax_total).toFixed(2)}</td>
+                        </tr>
+                      </>
+                    ) : (
                       <tr>
-                        <td colSpan={6} className="p-2 text-right text-slate-600">Total Output Tax:</td>
-                        <td className="p-2 text-right font-mono">₹{Number(invoice.tax_total).toFixed(2)}</td>
+                        <td colSpan={6} className="p-2 text-right text-slate-600">Total Amount:</td>
+                        <td className="p-2 text-right font-mono">₹{(isGstRegistered ? ledgerTotals.grossTotalInclGstNum : Number(invoice.subtotal)).toFixed(2)}</td>
                       </tr>
                     )}
                     <tr className="text-sm font-bold text-slate-900 border-t-2 border-slate-300">
