@@ -328,6 +328,7 @@ export async function getMergeFieldsForModule(db, companyId, moduleApiName) {
     { token: '${document.due_date}', label: 'Payment Due Date', example: '2026-11-09' },
     { token: '${document.place_of_supply}', label: 'Place of Supply', example: '33 - Tamil Nadu' },
     { token: '${document.gross_total}', label: 'Grand Total (Before Discount)', example: '1260.00' },
+    { token: '${document.gross_total_incl_gst}', label: 'Total Amount Incl. GST (Before Discount)', example: '1050.00' },
     { token: '${document.discount_total}', label: 'Discount', example: '60.00' },
     { token: '${document.subtotal}', label: 'Taxable Total (Subtotal)', example: '1200.00' },
     { token: '${document.taxable_total}', label: 'Taxable Total', example: '1200.00' },
@@ -1473,6 +1474,30 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
       : Math.max(0, Math.round((numSubtotal + itemDiscountNum) * 100) / 100);
   const grossTotal = numGross.toFixed(2);
 
+  const hasTaxInclusiveLines =
+    ctxLines.some((it) => Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive)) ||
+    String(flatDict['document.has_tax_inclusive_items'] || ctx?.document?.hasTaxInclusiveItems || '').toLowerCase() === 'true';
+
+  const explicitGrossIncl = toNum(
+    flatDict['invoices.gross_total_incl_gst'] ||
+    flatDict['document.gross_total_incl_gst'] ||
+    flatDict['Invoices.Gross Total Incl GST']
+  );
+  const derivedGrossIncl = ctxLines.reduce((sum, it) => {
+    const q = toNum(it?.quantity ?? it?.qty ?? 1);
+    const up = toNum(it?.unit_price ?? it?.unitPrice ?? it?.rate ?? it?.selling_price ?? it?.sellingPrice);
+    const lineGross = q * up;
+    const isIncl = Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive);
+    const rate = orgGstEnabled ? toNum(it?.tax_rate ?? it?.taxRate ?? it?.taxPercent) : 0;
+    return sum + (isIncl || rate <= 0 ? lineGross : Math.round((lineGross * (1 + rate / 100)) * 100) / 100);
+  }, 0);
+  const numGrossInclGst = explicitGrossIncl > 0
+    ? Math.round(explicitGrossIncl * 100) / 100
+    : derivedGrossIncl > 0
+      ? Math.round(derivedGrossIncl * 100) / 100
+      : Math.max(0, Math.round((numSubtotal + numTax + numDiscount) * 100) / 100);
+  const grossTotalInclGst = numGrossInclGst.toFixed(2);
+
   const rawGrandInput = flatDict['invoices.grand_total'] || flatDict['document.grand_total'] || flatDict['invoices.total'] || flatDict['document.total'] || '0.00';
   const grandTotalChanged = Math.abs(Number(grandTotal) - toNum(rawGrandInput)) > 0.005;
   const explicitNet = flatDict['invoices.net_amount'] ?? flatDict['document.net_amount'] ?? flatDict['invoices.balance_due'] ?? flatDict['document.balance_due'];
@@ -1510,6 +1535,9 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     'document.place_of_supply': pos,
     'invoices.gross_total': grossTotal,
     'document.gross_total': grossTotal,
+    'invoices.gross_total_incl_gst': grossTotalInclGst,
+    'document.gross_total_incl_gst': grossTotalInclGst,
+    'Invoices.Total Amount Incl GST': grossTotalInclGst,
     'invoices.subtotal': subtotal,
     'document.subtotal': subtotal,
     'invoices.taxable_total': subtotal,
@@ -1793,10 +1821,48 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     return { replaced: false, html };
   };
 
+  const explicitTotalsMode = String(
+    ctx?.document?.totals_mode ||
+    ctx?.company?.totals_mode ||
+    (/data-totals-mode=["']inclusive["']/i.test(compiled) ? 'inclusive' : '')
+  ).toLowerCase();
+  const useInclusiveTotalsLayout = orgGstEnabled && (explicitTotalsMode === 'inclusive' || (explicitTotalsMode !== 'exclusive' && hasTaxInclusiveLines));
+
   const rightPaneInnerHtml = (() => {
     const rows = [];
     const discountValueStr = itemDiscountNum > 0 ? `- ₹${formattedItemDiscount}` : '₹0.00';
+    const combinedDiscountValueStr = numDiscount > 0 ? `- ₹${formattedDiscount}` : '₹0.00';
     const extraDiscountValueStr = extraDiscNum > 0 ? `- ₹${formattedExtraDiscount}` : '₹0.00';
+    if (useInclusiveTotalsLayout) {
+      rows.push(`<div class="calc-row"><span class="calc-label bold">Total Amount (Incl. GST)</span><span class="calc-value bold">₹${grossTotalInclGst}</span></div>`);
+      rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${combinedDiscountValueStr}</span></div>`);
+
+      const splitRows = [
+        `<div style="font-size: 10px; font-weight: 600; color: #64748b; margin-bottom: 2px;">GST Breakup (Post-Discount)</div>`,
+        `<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">Taxable Total</span><span class="calc-value">₹${subtotal}</span></div>`,
+      ];
+      if (numIgst > 0) {
+        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">IGST</span><span class="calc-value">₹${igstTotal}</span></div>`);
+      } else {
+        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">CGST</span><span class="calc-value">₹${cgstTotal}</span></div>`);
+        splitRows.push(`<div class="calc-row" style="border-bottom: none; padding: 2px 0;"><span class="calc-label">SGST</span><span class="calc-value">₹${sgstTotal}</span></div>`);
+      }
+      rows.push(`<div class="gst-breakup-box" style="margin: 4px 0; padding: 6px 8px; border: 1px solid #e2e8f0; border-radius: 4px; background: #f8fafc;">${splitRows.join('\n      ')}</div>`);
+
+      if (numRoundOff !== 0) {
+        const roundStr = numRoundOff >= 0 ? `+ ₹${Math.abs(numRoundOff).toFixed(2)}` : `- ₹${Math.abs(numRoundOff).toFixed(2)}`;
+        rows.push(`<div class="calc-row"><span class="calc-label bold">Round Off</span><span class="calc-value">${roundStr}</span></div>`);
+      }
+      if (numPaid > 0) {
+        rows.push(`<div class="calc-row"><span class="calc-label bold">Invoice Total</span><span class="calc-value bold">₹${grandTotal}</span></div>`);
+        rows.push(`<div class="calc-row"><span class="calc-label bold">Already Paid</span><span class="calc-value">- ₹${amountPaid}</span></div>`);
+        rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Total / Balance Due</span><span class="total-value bold">₹${netAmount}</span></div>`);
+      } else {
+        rows.push(`<div class="calc-row payable-row grand-total-row"><span class="total-label bold">Total</span><span class="total-value bold">₹${netAmount}</span></div>`);
+      }
+      return rows.join('\n      ');
+    }
+
     if (orgGstEnabled) {
       rows.push(`<div class="calc-row"><span class="calc-label bold">Grand Total</span><span class="calc-value bold">₹${grossTotal}</span></div>`);
       rows.push(`<div class="calc-row discount-row"><span class="calc-label bold">Discount</span><span class="calc-value bold">${discountValueStr}</span></div>`);

@@ -196,6 +196,59 @@ export function calculateInvoiceTaxes({
     };
   });
 
+  // GST After Discount: when extraDiscount > 0 and invoice has taxable items, deduct extraDiscount
+  // proportionally BEFORE computing final taxable value and GST (CGST Act Section 15(3)).
+  const hasAnyTaxableItem = gstEnabled && calculatedItems.some((it) => it.taxRate > 0);
+  let unappliedExtraDiscount = 0;
+
+  if (extraDiscountNum > 0) {
+    if (hasAnyTaxableItem) {
+      const totalEligibleBase = calculatedItems.reduce(
+        (acc, it) => acc + (it.isTaxInclusive ? it.lineTotal : it.taxableValue),
+        0
+      );
+      const effectiveExtra = Math.min(extraDiscountNum, totalEligibleBase);
+      let remainingExtra = effectiveExtra;
+
+      calculatedItems.forEach((it, idx) => {
+        const itemBase = it.isTaxInclusive ? it.lineTotal : it.taxableValue;
+        const share =
+          idx === calculatedItems.length - 1
+            ? Math.min(itemBase, Math.round(remainingExtra * 100) / 100)
+            : totalEligibleBase > 0
+              ? Math.min(itemBase, Math.round((effectiveExtra * (itemBase / totalEligibleBase)) * 100) / 100)
+              : 0;
+        remainingExtra = Math.max(0, Math.round((remainingExtra - share) * 100) / 100);
+
+        if (it.taxRate === 0) {
+          it.taxableValue = Math.max(0, Math.round((it.taxableValue - share) * 100) / 100);
+          it.lineTotal = it.taxableValue;
+          return;
+        }
+
+        if (it.isTaxInclusive) {
+          const postExtraIncl = Math.max(0, Math.round((it.lineTotal - share) * 100) / 100);
+          it.taxableValue = Math.round((postExtraIncl / (1 + it.taxRate / 100)) * 100) / 100;
+          const postTax = Math.round((postExtraIncl - it.taxableValue) * 100) / 100;
+          it.lineTotal = postExtraIncl;
+          it.cgstAmount = !isInterState ? Math.round((postTax / 2) * 100) / 100 : 0;
+          it.sgstAmount = !isInterState ? Math.round((postTax - it.cgstAmount) * 100) / 100 : 0;
+          it.igstAmount = isInterState ? postTax : 0;
+        } else {
+          it.taxableValue = Math.max(0, Math.round((it.taxableValue - share) * 100) / 100);
+          const postTax = Math.round((it.taxableValue * (it.taxRate / 100)) * 100) / 100;
+          it.cgstAmount = !isInterState ? Math.round((postTax / 2) * 100) / 100 : 0;
+          it.sgstAmount = !isInterState ? Math.round((postTax - it.cgstAmount) * 100) / 100 : 0;
+          it.igstAmount = isInterState ? postTax : 0;
+          it.lineTotal = Math.round((it.taxableValue + postTax) * 100) / 100;
+        }
+        it.totalTax = Math.round((it.cgstAmount + it.sgstAmount + it.igstAmount) * 100) / 100;
+      });
+    } else {
+      unappliedExtraDiscount = extraDiscountNum;
+    }
+  }
+
   const subtotal = Math.round(calculatedItems.reduce((acc, it) => acc + it.taxableValue, 0) * 100) / 100;
   const itemDiscountTotal = Math.round(calculatedItems.reduce((acc, it) => acc + it.discountAmount, 0) * 100) / 100;
   const totalCgst = Math.round(calculatedItems.reduce((acc, it) => acc + it.cgstAmount, 0) * 100) / 100;
@@ -203,7 +256,19 @@ export function calculateInvoiceTaxes({
   const totalIgst = Math.round(calculatedItems.reduce((acc, it) => acc + it.igstAmount, 0) * 100) / 100;
   const taxTotal = Math.round((totalCgst + totalSgst + totalIgst) * 100) / 100;
 
-  const rawGrandTotal = Math.max(0, Math.round((subtotal + taxTotal - extraDiscountNum) * 100) / 100);
+  const hasTaxInclusiveItems = calculatedItems.some((it) => it.isTaxInclusive);
+  const grossTotalInclGst = Math.round(
+    calculatedItems.reduce(
+      (acc, it) =>
+        acc +
+        (it.isTaxInclusive
+          ? it.grossAmount
+          : Math.round((it.grossAmount * (1 + (gstEnabled ? it.taxRate : 0) / 100)) * 100) / 100),
+      0
+    ) * 100
+  ) / 100;
+
+  const rawGrandTotal = Math.max(0, Math.round((subtotal + taxTotal - unappliedExtraDiscount) * 100) / 100);
 
   let grandTotal = rawGrandTotal;
   let roundOffAmount = 0;
@@ -219,6 +284,8 @@ export function calculateInvoiceTaxes({
   return {
     items: calculatedItems,
     gstEnabled: Boolean(gstEnabled),
+    hasTaxInclusiveItems,
+    grossTotalInclGst,
     placeOfSupply,
     supplierState,
     supplierCode,

@@ -595,4 +595,124 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(compiled).toContain('<span data-t="taxable">450.00</span>');
     expect(compiled).toContain('<span data-t="extra">25.00</span>');
   });
+
+  it('applies GST After Discount for tax-inclusive 5% bills and renders the Tax-Inclusive Totals Summary layout', async () => {
+    const items = [
+      { productName: 'Organic Ragi Malt 500g', quantity: 2, unitPrice: 250, taxPercent: 5, isTaxInclusive: true },
+      { productName: 'Millet Health Mix 1kg', quantity: 1, unitPrice: 550, taxPercent: 5, isTaxInclusive: true },
+    ];
+
+    // 1. Intra-state ₹1,050 gross incl. 5% GST minus ₹50 extraDiscount -> ₹1,000.00 net -> Taxable ₹952.38 + CGST ₹23.81 + SGST ₹23.81
+    const calcIntra = calculateInvoiceTaxes({
+      items,
+      placeOfSupply: '33-Tamil Nadu',
+      supplierState: '33-Tamil Nadu',
+      extraDiscount: 50,
+      roundOff: false,
+      gstEnabled: true,
+    });
+    expect(calcIntra.hasTaxInclusiveItems).toBe(true);
+    expect(calcIntra.grossTotalInclGst).toBe(1050);
+    expect(calcIntra.totalDiscount).toBe(50);
+    expect(calcIntra.subtotal).toBe(952.38);
+    expect(calcIntra.cgstTotal).toBe(23.81);
+    expect(calcIntra.sgstTotal).toBe(23.81);
+    expect(calcIntra.taxTotal).toBe(47.62);
+    expect(calcIntra.grandTotal).toBe(1000);
+
+    // 2. Inter-state -> IGST ₹47.62
+    const calcInter = calculateInvoiceTaxes({
+      items,
+      placeOfSupply: '29-Karnataka',
+      supplierState: '33-Tamil Nadu',
+      extraDiscount: 50,
+      roundOff: false,
+      gstEnabled: true,
+    });
+    expect(calcInter.igstTotal).toBe(47.62);
+    expect(calcInter.cgstTotal).toBe(0);
+    expect(calcInter.sgstTotal).toBe(0);
+    expect(calcInter.grandTotal).toBe(1000);
+
+    // 3. Merge token exported
+    const { groups: mergeGroups } = await getMergeFieldsForModule(db, companyId, 'invoices');
+    const allTokens = mergeGroups.flatMap((g) => (g.tokens || []).map((t) => t.token));
+    expect(allTokens).toContain('${document.gross_total_incl_gst}');
+
+    // 4. Template renders Total Amount (Incl. GST) -> Discount -> GST Breakup (Taxable Total, CGST, SGST) -> Already Paid -> Total / Balance Due
+    const templateHtml = `
+      <div data-block="totals" data-totals-mode="inclusive">
+        <div class="right-pane">
+          <div class="grand-total-row"><span>Total</span><span>₹\${document.net_amount}</span></div>
+        </div>
+      </div>
+    `;
+    const compiledPaid = compileTemplateHtml(templateHtml, {
+      company: { legal_name: 'AK Millets', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total_incl_gst: '1050.00',
+        discount_total: '50.00',
+        subtotal: '952.38',
+        cgst_total: '23.81',
+        sgst_total: '23.81',
+        tax_total: '47.62',
+        grand_total: '1000.00',
+        amount_paid: '400.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Organic Ragi Malt 500g', quantity: 2, unit_price: '250.00', tax_rate: '5', is_tax_inclusive: true },
+        { product_name: 'Millet Health Mix 1kg', quantity: 1, unit_price: '550.00', tax_rate: '5', is_tax_inclusive: true },
+      ],
+    });
+
+    const idxGross = compiledPaid.indexOf('Total Amount (Incl. GST)');
+    const idxDisc = compiledPaid.indexOf('Discount');
+    const idxBreakup = compiledPaid.indexOf('GST Breakup (Post-Discount)');
+    const idxTaxable = compiledPaid.indexOf('Taxable Total');
+    const idxCgst = compiledPaid.indexOf('CGST');
+    const idxSgst = compiledPaid.indexOf('SGST');
+    const idxInvTotal = compiledPaid.indexOf('Invoice Total');
+    const idxPaid = compiledPaid.indexOf('Already Paid');
+    const idxBalance = compiledPaid.indexOf('Total / Balance Due');
+
+    expect(idxGross).toBeGreaterThan(-1);
+    expect(idxDisc).toBeGreaterThan(idxGross);
+    expect(idxBreakup).toBeGreaterThan(idxDisc);
+    expect(idxTaxable).toBeGreaterThan(idxBreakup);
+    expect(idxCgst).toBeGreaterThan(idxTaxable);
+    expect(idxSgst).toBeGreaterThan(idxCgst);
+    expect(idxInvTotal).toBeGreaterThan(idxSgst);
+    expect(idxPaid).toBeGreaterThan(idxInvTotal);
+    expect(idxBalance).toBeGreaterThan(idxPaid);
+    expect(compiledPaid).toContain('₹1050.00');
+    expect(compiledPaid).toContain('- ₹50.00');
+    expect(compiledPaid).toContain('₹952.38');
+    expect(compiledPaid).toContain('₹23.81');
+    expect(compiledPaid).toContain('- ₹400.00');
+    expect(compiledPaid).toContain('₹600.00');
+
+    // 5. Unpaid invoice collapses Invoice Total + Balance Due into a single "Total" row
+    const compiledUnpaid = compileTemplateHtml(templateHtml, {
+      company: { legal_name: 'AK Millets', gstin: '33AABCU9603R1ZM', gst_enabled: true },
+      document: {
+        gross_total_incl_gst: '1050.00',
+        discount_total: '50.00',
+        subtotal: '952.38',
+        cgst_total: '23.81',
+        sgst_total: '23.81',
+        tax_total: '47.62',
+        grand_total: '1000.00',
+        amount_paid: '0.00',
+        place_of_supply: '33-Tamil Nadu',
+      },
+      lines: [
+        { product_name: 'Organic Ragi Malt 500g', quantity: 2, unit_price: '250.00', tax_rate: '5', is_tax_inclusive: true },
+      ],
+    });
+    expect(compiledUnpaid).not.toContain('Already Paid');
+    expect(compiledUnpaid).not.toContain('Invoice Total');
+    expect(compiledUnpaid).toContain('<span class="total-label bold">Total</span>');
+    expect(compiledUnpaid).toContain('₹1000.00');
+  });
 });

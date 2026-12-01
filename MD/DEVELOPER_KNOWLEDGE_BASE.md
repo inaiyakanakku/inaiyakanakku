@@ -7173,3 +7173,21 @@ Fixed a drag-and-drop mismatch in [`RichDocumentEditor.tsx`](file:///Users/sunda
    - Updated `handleSaveLineItemsModal`, `handleSaveColumnsModal`, and `handleCanvasDrop` so full-row `'before'`/`'after'` drops only target inner table cells or columns when `position === 'inside'`, otherwise inserting full-width (`100%`) directly above or below the resolved section container.
 3. **Verification ([`line_items_drop_placement.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_drop_placement.test.ts))**:
    - Verified `resolveFullRowDropTarget` promotes flex children and table cells cleanly to their top-level section containers inside `.swipe-invoice-sheet`.
+
+
+---
+
+## 83. Tax-Inclusive Totals Summary Layout & GST-After-Discount Engine
+
+### Summary
+Added a **Tax-Inclusive Totals Summary** layout and **GST After Discount** calculation mode for MRP / tax-inclusive retail billing (allowing users to hide fractional per-row `5%` GST splits via template Column Customization while keeping a compliant post-discount GST breakdown in the Totals section):
+1. **Post-Discount GST Calculation ([`taxEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Updated `calculateInvoiceTaxes` and client calculation so `extraDiscount` on taxable invoices (including tax-inclusive `isTaxInclusive` items) is prorated proportionally **before** computing `taxableValue`, `cgstTotal`, `sgstTotal`, and `igstTotal` (CGST Act Section 15(3) compliance), preserving pre-extra-discount behavior only when all items carry `0%` tax.
+   - Returned `hasTaxInclusiveItems` and `grossTotalInclGst` from `calculateInvoiceTaxes` and persisted them inside `issue_snapshot.financials` in [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js).
+2. **Template Merge Token & Totals Rendering ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Exposed `${document.gross_total_incl_gst}` and auto-activated the inclusive `.right-pane` layout whenever `data-totals-mode="inclusive"` or tax-inclusive lines are present: **Total Amount (Incl. GST)** -> **Discount** -> grouped **GST Breakup (Post-Discount)** (`Taxable Total` + `CGST`/`SGST` or `IGST`) -> `Round Off` (when non-zero) -> `Invoice Total` + `Already Paid` + `Total / Balance Due` (or single `Total` when unpaid).
+   - Added **Incl. GST -> Split Summary** (`inclusive-summary`) as a third format in the Line Items Customizer Modal and added **Tax-Inclusive Totals Summary** (`TOTALS_INCLUSIVE`) in the Insert Section modal of [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+3. **Aligned Invoice Screens ([`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Rendered the matching inclusive post-discount Totals summary across invoice creation, invoice overview ledger, and fallback preview modals for invoices with tax-inclusive items.
+4. **Tests ([`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js))**:
+   - Added unit and template compilation tests verifying intra/inter-state `5%` inclusive GST-after-discount calculation, zero penny drift, `${document.gross_total_incl_gst}` token exposure, and paid/unpaid Inclusive Totals HTML compilation.

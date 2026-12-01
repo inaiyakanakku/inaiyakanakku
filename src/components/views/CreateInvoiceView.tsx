@@ -774,25 +774,91 @@ export function CreateInvoiceView({
     setProductDropdownOpen(false);
   };
 
-  // Calculations (respecting inclusive "with Tax" prices without adding extra GST on top)
+  // Calculations (GST After Discount, respecting inclusive "with Tax" prices without adding extra GST on top)
   const isInterState = !placeOfSupply.startsWith('33');
-  const itemTaxBreakdowns = items.map((item) => {
+  const extraDiscountNum = Math.max(0, Number(extraDiscount || 0));
+  const initialItemTaxBreakdowns = items.map((item) => {
+    const qty = Math.max(0, Number(item.quantity || 0));
+    const unitPrice = Math.max(0, Number(item.unitPrice || 0));
+    const grossAmount = Math.round(qty * unitPrice * 100) / 100;
     const lineNet = Number(item.total || 0);
     const rate = isRegisteredGst ? Math.max(0, Number(item.taxPercent || 0)) : 0;
+    const isTaxInclusive = isRegisteredGst ? Boolean(item.isTaxInclusive) : false;
     if (rate <= 0) {
-      return { taxableValue: lineNet, taxAmount: 0 };
+      return { grossAmount, netAmount: lineNet, rate, isTaxInclusive, taxableValue: lineNet, taxAmount: 0, lineTotal: lineNet };
     }
-    if (item.isTaxInclusive) {
+    if (isTaxInclusive) {
       const taxableValue = Math.round((lineNet / (1 + rate / 100)) * 100) / 100;
       const taxAmount = Math.round((lineNet - taxableValue) * 100) / 100;
-      return { taxableValue, taxAmount };
+      return { grossAmount, netAmount: lineNet, rate, isTaxInclusive, taxableValue, taxAmount, lineTotal: lineNet };
     }
     const taxAmount = Math.round((lineNet * (rate / 100)) * 100) / 100;
-    return { taxableValue: lineNet, taxAmount };
+    return {
+      grossAmount,
+      netAmount: lineNet,
+      rate,
+      isTaxInclusive,
+      taxableValue: lineNet,
+      taxAmount,
+      lineTotal: Math.round((lineNet + taxAmount) * 100) / 100,
+    };
   });
+
+  const hasAnyTaxableItem = isRegisteredGst && initialItemTaxBreakdowns.some((b) => b.rate > 0);
+  let unappliedExtraDiscount = 0;
+  const itemTaxBreakdowns = initialItemTaxBreakdowns.map((b) => ({ ...b }));
+  if (extraDiscountNum > 0) {
+    if (hasAnyTaxableItem) {
+      const totalEligibleBase = itemTaxBreakdowns.reduce(
+        (acc, b) => acc + (b.isTaxInclusive ? b.lineTotal : b.taxableValue),
+        0
+      );
+      const effectiveExtra = Math.min(extraDiscountNum, totalEligibleBase);
+      let remainingExtra = effectiveExtra;
+      itemTaxBreakdowns.forEach((b, idx) => {
+        const itemBase = b.isTaxInclusive ? b.lineTotal : b.taxableValue;
+        const share =
+          idx === itemTaxBreakdowns.length - 1
+            ? Math.min(itemBase, Math.round(remainingExtra * 100) / 100)
+            : totalEligibleBase > 0
+              ? Math.min(itemBase, Math.round((effectiveExtra * (itemBase / totalEligibleBase)) * 100) / 100)
+              : 0;
+        remainingExtra = Math.max(0, Math.round((remainingExtra - share) * 100) / 100);
+        if (b.rate <= 0) {
+          b.taxableValue = Math.max(0, Math.round((b.taxableValue - share) * 100) / 100);
+          b.lineTotal = b.taxableValue;
+          return;
+        }
+        if (b.isTaxInclusive) {
+          const postExtraIncl = Math.max(0, Math.round((b.lineTotal - share) * 100) / 100);
+          b.taxableValue = Math.round((postExtraIncl / (1 + b.rate / 100)) * 100) / 100;
+          b.taxAmount = Math.round((postExtraIncl - b.taxableValue) * 100) / 100;
+          b.lineTotal = postExtraIncl;
+        } else {
+          b.taxableValue = Math.max(0, Math.round((b.taxableValue - share) * 100) / 100);
+          b.taxAmount = Math.round((b.taxableValue * (b.rate / 100)) * 100) / 100;
+          b.lineTotal = Math.round((b.taxableValue + b.taxAmount) * 100) / 100;
+        }
+      });
+    } else {
+      unappliedExtraDiscount = extraDiscountNum;
+    }
+  }
+
+  const hasTaxInclusiveItems = isRegisteredGst && itemTaxBreakdowns.some((b) => b.isTaxInclusive);
   const itemsGrossTotal = Math.round(
     items.reduce(
       (sum, item) => sum + (Math.max(0, Number(item.quantity || 0)) * Math.max(0, Number(item.unitPrice || 0))),
+      0
+    ) * 100
+  ) / 100;
+  const itemsGrossTotalInclGst = Math.round(
+    itemTaxBreakdowns.reduce(
+      (sum, b) =>
+        sum +
+        (b.isTaxInclusive || b.rate <= 0
+          ? b.grossAmount
+          : Math.round((b.grossAmount * (1 + b.rate / 100)) * 100) / 100),
       0
     ) * 100
   ) / 100;
@@ -803,14 +869,14 @@ export function CreateInvoiceView({
       return sum + (discPct > 0 ? Math.round(gross * (discPct / 100) * 100) / 100 : 0);
     }, 0) * 100
   ) / 100;
-  const totalDiscountSummary = Math.round((itemsDiscountTotal + Number(extraDiscount || 0)) * 100) / 100;
+  const totalDiscountSummary = Math.round((itemsDiscountTotal + extraDiscountNum) * 100) / 100;
   const taxableAmount = Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxableValue, 0) * 100) / 100;
   const taxTotal = isRegisteredGst
     ? Math.round(itemTaxBreakdowns.reduce((sum, b) => sum + b.taxAmount, 0) * 100) / 100
     : 0;
   const cgstDisplay = !isInterState && isRegisteredGst ? Math.round((taxTotal / 2) * 100) / 100 : 0;
   const sgstDisplay = !isInterState && isRegisteredGst ? Math.round((taxTotal - cgstDisplay) * 100) / 100 : 0;
-  const rawTotal = Math.max(0, taxableAmount + taxTotal - Number(extraDiscount || 0));
+  const rawTotal = Math.max(0, Math.round((taxableAmount + taxTotal - unappliedExtraDiscount) * 100) / 100);
   const roundedTotal = roundOff ? Math.round(rawTotal) : rawTotal;
   const roundOffAmount = roundOff ? Number((roundedTotal - rawTotal).toFixed(2)) : 0;
 
@@ -2331,80 +2397,162 @@ export function CreateInvoiceView({
           <div className="lg:col-span-6 space-y-2.5">
             {/* Totals Summary Card */}
             <div className="bg-card border border-border rounded-lg p-3 shadow-2xs space-y-2 text-xs">
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>{isRegisteredGst ? 'Grand Total' : 'Subtotal'}</span>
-                <span className="font-mono font-semibold text-foreground">
-                  {currencySymbol}
-                  {itemsGrossTotal.toFixed(2)}
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>Discount</span>
-                <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
-                  {itemsDiscountTotal > 0 ? `- ${currencySymbol}${itemsDiscountTotal.toFixed(2)}` : `${currencySymbol}0.00`}
-                </span>
-              </div>
-
-              {isRegisteredGst && (
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span>Taxable Total</span>
-                  <span className="font-mono font-semibold text-foreground">
-                    {currencySymbol}
-                    {taxableAmount.toFixed(2)}
-                  </span>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-muted-foreground">
-                <span>Extra Discount</span>
-                <div className="flex items-center gap-1">
-                  <span>- {currencySymbol}</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={extraDiscount}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val === '') {
-                        setExtraDiscount('');
-                      } else {
-                        const parsed = parseFloat(val);
-                        setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
-                      }
-                    }}
-                    onFocus={(e) => e.target.select()}
-                    className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* GST Tax Breakdown */}
-              {isRegisteredGst && (
-                !isInterState ? (
-                  <>
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span>Central GST (CGST)</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {currencySymbol}{cgstDisplay.toFixed(2)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between text-muted-foreground">
-                      <span>State GST (SGST)</span>
-                      <span className="font-mono font-semibold text-foreground">
-                        {currencySymbol}{sgstDisplay.toFixed(2)}
-                      </span>
-                    </div>
-                  </>
-                ) : (
+              {hasTaxInclusiveItems ? (
+                <>
                   <div className="flex items-center justify-between text-muted-foreground">
-                    <span>Integrated GST (IGST 100%)</span>
+                    <span>Total Amount (Incl. GST)</span>
                     <span className="font-mono font-semibold text-foreground">
-                      {currencySymbol}{taxTotal.toFixed(2)}
+                      {currencySymbol}
+                      {itemsGrossTotalInclGst.toFixed(2)}
                     </span>
                   </div>
-                )
+
+                  {itemsDiscountTotal > 0 && (
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Item Discount</span>
+                      <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                        - {currencySymbol}{itemsDiscountTotal.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>{itemsDiscountTotal > 0 ? 'Extra Discount' : 'Discount'}</span>
+                    <div className="flex items-center gap-1">
+                      <span>- {currencySymbol}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={extraDiscount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            setExtraDiscount('');
+                          } else {
+                            const parsed = parseFloat(val);
+                            setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-md border border-border bg-muted/30 p-2 space-y-1">
+                    <div className="text-[10px] font-semibold text-muted-foreground">
+                      GST Breakup (Post-Discount)
+                    </div>
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Taxable Total</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {currencySymbol}{taxableAmount.toFixed(2)}
+                      </span>
+                    </div>
+                    {!isInterState ? (
+                      <>
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span>Central GST (CGST)</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            {currencySymbol}{cgstDisplay.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span>State GST (SGST)</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            {currencySymbol}{sgstDisplay.toFixed(2)}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span>Integrated GST (IGST 100%)</span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {currencySymbol}{taxTotal.toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>{isRegisteredGst ? 'Grand Total' : 'Subtotal'}</span>
+                    <span className="font-mono font-semibold text-foreground">
+                      {currencySymbol}
+                      {itemsGrossTotal.toFixed(2)}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Discount</span>
+                    <span className="font-mono font-semibold text-emerald-600 dark:text-emerald-400">
+                      {itemsDiscountTotal > 0 ? `- ${currencySymbol}${itemsDiscountTotal.toFixed(2)}` : `${currencySymbol}0.00`}
+                    </span>
+                  </div>
+
+                  {isRegisteredGst && (
+                    <div className="flex items-center justify-between text-muted-foreground">
+                      <span>Taxable Total</span>
+                      <span className="font-mono font-semibold text-foreground">
+                        {currencySymbol}
+                        {taxableAmount.toFixed(2)}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <span>Extra Discount</span>
+                    <div className="flex items-center gap-1">
+                      <span>- {currencySymbol}</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={extraDiscount}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '') {
+                            setExtraDiscount('');
+                          } else {
+                            const parsed = parseFloat(val);
+                            setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
+                          }
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* GST Tax Breakdown */}
+                  {isRegisteredGst && (
+                    !isInterState ? (
+                      <>
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span>Central GST (CGST)</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            {currencySymbol}{cgstDisplay.toFixed(2)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-muted-foreground">
+                          <span>State GST (SGST)</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            {currencySymbol}{sgstDisplay.toFixed(2)}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-center justify-between text-muted-foreground">
+                        <span>Integrated GST (IGST 100%)</span>
+                        <span className="font-mono font-semibold text-foreground">
+                          {currencySymbol}{taxTotal.toFixed(2)}
+                        </span>
+                      </div>
+                    )
+                  )}
+                </>
               )}
 
               <div className="flex items-center justify-between text-muted-foreground pt-0.5">
