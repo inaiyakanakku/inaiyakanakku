@@ -7140,3 +7140,36 @@ Added generic **OpenID Connect (OIDC) Authorization Code + PKCE (S256)** Single 
    - Added `?sso_code` one-time exchange handling, `"Continue with <Provider>"` SSO button on the sign-in screen when enabled, and an **All Users & Roles** status card displaying the live Callback URI and security policy flags.
 4. **Tests ([`oidc_sso.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/oidc_sso.test.js))**:
    - Verified OIDC PKCE flow, JWKS verification, state & exchange code replay rejection, unverified email rejection, MFA `amr` enforcement, isolated tenant auto-provisioning, existing role preservation, and hybrid password login.
+
+
+---
+
+## 82. Invoice Already-Paid Reversal & Payment Allocation Revert
+
+### Summary
+Added full backend and UI support to delete or reverse accidentally recorded `Already Paid` amounts on invoices so users can undo mistaken payments, recalculate `balance_due = grand_total`, and restore invoice status (`PAID`/`PARTIALLY_PAID` -> `ISSUED`):
+1. **Invoice Payment Reversal Endpoints & Partial Edit Balance Sync ([`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+   - Added `POST /api/v1/invoices/:id/reverse-payment` and `DELETE /api/v1/invoices/:id/amount-paid` (`handleReverseInvoicePayment`, authorized for `owner` / `payments:record` / `invoices:issue`): soft-deletes dedicated invoice payment receipts to the Recycle Bin, detaches allocations belonging to multi-invoice split receipts (returning `allocated_amount` to `payments.unallocated_amount`), resets `amount_paid = 0`, restores `balance_due = grand_total`, reverts `PAID`/`PARTIALLY_PAID` back to `ISSUED`, refreshes `issue_snapshot.financials`, and logs an `INVOICE_PAYMENT_REVERSED` audit event.
+   - Updated `GET /api/v1/invoices/:id` to include live non-deleted linked `payments` rows (`allocated_amount`, `payment_number`, `payment_mode`, `is_direct_link`).
+   - Updated `PATCH /api/v1/invoices/:id` partial updates so setting `amountPaid` without resending `items` recalculates `balance_due` and derives `status` (`PAID` / `PARTIALLY_PAID` / `ISSUED`) unless explicit `status` is supplied.
+2. **Payment Deletion Invoice Reversal Fix ([`payments.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/payments.js))**:
+   - Extracted `applyInvoicePaidDelta` and `revertDeletedPaymentImpact` so both `DELETE /api/v1/payments/:id` and `POST /api/v1/payments/bulk-delete` consistently revert linked invoices across both `payment_allocations` and direct `payments.invoice_id` links.
+3. **Invoice Detail & Editor Reversal Controls ([`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Added confirmation-guarded **Reverse / Delete** actions on the Overview **Already Paid** row, the **Amount Paid** KPI card, and the **Payment Settlements & Receipts** tab (displaying real linked receipts with per-receipt Delete buttons plus a `Reverse Already Paid` button for direct/full reversals).
+   - Added a `Clear` shortcut beside `Amount Paid` in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) when editing or creating an invoice.
+4. **Tests ([`invoice_payment_reversal.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_payment_reversal.test.js))**:
+   - Covered direct payment reversal, dedicated receipt soft-delete, multi-invoice split allocation detachment (`unallocated_amount` restoration without affecting sibling invoices), payment deletion cascade, `PATCH` partial `amountPaid` recalculation, and RBAC rejection for `viewer`.
+
+---
+
+## 82. Full-Row Drop Target Resolution for Line Items & Multi-Column Sections
+
+### Summary
+Fixed a drag-and-drop mismatch in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) where dropping **Line Items** (or other full-row sections) on top of an existing flex or table-based multi-column section while the full-row horizontal indicator was visible could insert the component into the section's left column/cell and split the section:
+1. **Shared Section Promotion Helpers ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx#L2185-L2250))**:
+   - Exported `getSheetContentContainer`, `isFlexOrGridContainer`, and `resolveFullRowDropTarget` to walk inner flex children (`.header-grid`, `.totals-bank-grid`, `[data-block="columns"]`, `[data-block="totals"]`, `display: flex`) and table cells (`td`/`th`/`table`) up to the enclosing top-level section row inside the sheet wrapper.
+2. **Drag-Over & Modal/Drop Symmetry ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Marked `LINE_ITEMS` as full-row (`isFullRowOnly`) during drag-over so it cannot accidentally split an existing section left/right and promotes `dropTargetInfo.targetEl` + indicator bounds to the full outer section.
+   - Updated `handleSaveLineItemsModal`, `handleSaveColumnsModal`, and `handleCanvasDrop` so full-row `'before'`/`'after'` drops only target inner table cells or columns when `position === 'inside'`, otherwise inserting full-width (`100%`) directly above or below the resolved section container.
+3. **Verification ([`line_items_drop_placement.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_drop_placement.test.ts))**:
+   - Verified `resolveFullRowDropTarget` promotes flex children and table cells cleanly to their top-level section containers inside `.swipe-invoice-sheet`.

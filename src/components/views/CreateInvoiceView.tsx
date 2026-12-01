@@ -2556,7 +2556,23 @@ export function CreateInvoiceView({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <div>
-                  <label className="text-[10px] text-muted-foreground block mb-0.5">Amount Paid</label>
+                  <div className="flex items-center justify-between gap-1 mb-0.5">
+                    <label className="text-[10px] text-muted-foreground">Amount Paid</label>
+                    {Number(paymentAmount || 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMarkFullyPaid(false);
+                          setPaymentAmount(0);
+                        }}
+                        title="Clear / delete already paid amount"
+                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-destructive hover:underline cursor-pointer"
+                      >
+                        <Trash2 className="h-2.5 w-2.5" />
+                        <span>Clear</span>
+                      </button>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"

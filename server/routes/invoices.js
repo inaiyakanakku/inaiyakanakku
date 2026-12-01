@@ -4,6 +4,7 @@ import { buildUpiUri } from '../lib/upiHelper.js';
 import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { recordAudit } from '../middleware/audit.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -148,6 +149,32 @@ export function createInvoicesRouter(db, authenticate) {
       if (!row.customer_name && row.customer_display_name) {
         row.customer_name = row.customer_display_name;
       }
+
+      // Attach active linked payment receipts / allocations for visibility and reversal
+      const linkedPayRes = await db.query(
+        `SELECT DISTINCT ON (p.id)
+           p.id,
+           p.public_id,
+           p.org_record_id,
+           p.payment_number,
+           COALESCE(pa.allocated_amount, p.amount) AS allocated_amount,
+           COALESCE(pa.allocated_amount, p.amount) AS settled_amount,
+           p.amount AS total_payment_amount,
+           p.payment_method,
+           p.payment_date,
+           p.reference_number,
+           p.status,
+           p.notes,
+           p.created_at
+         FROM payments p
+         LEFT JOIN payment_allocations pa ON pa.payment_id = p.id AND pa.invoice_id = $2::uuid
+         WHERE p.company_id = $1
+           AND p.deleted_at IS NULL
+           AND (p.invoice_id = $2::text OR pa.invoice_id = $2::uuid)
+         ORDER BY p.id, p.payment_date DESC, p.created_at DESC;`,
+        [companyId, row.id]
+      );
+      row.payments = linkedPayRes.rows.map((p) => serializeRecord(p));
 
       return res.status(200).json({ data: serializeRecord(row) });
     } catch (err) {
@@ -881,6 +908,15 @@ export function createInvoicesRouter(db, authenticate) {
       // 2. Partial Quick Update (status, notes, dueDate, amountPaid)
       const { status, notes, dueDate, amountPaid } = req.body || {};
 
+      const existingLookup = await db.query(
+        `SELECT id, grand_total, status FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
+        [companyId, lookup.param]
+      );
+      if (existingLookup.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+      const existingInv = existingLookup.rows[0];
+
       const updates = [];
       const params = [companyId, lookup.param];
       let pIdx = 3;
@@ -902,8 +938,23 @@ export function createInvoicesRouter(db, authenticate) {
         params.push(dueDate);
       }
       if (amountPaid !== undefined) {
+        const grand = Math.max(0, Number(existingInv.grand_total || 0));
+        const clampedPaid = Math.min(Math.max(0, Math.round((Number(amountPaid) || 0) * 100) / 100), grand);
+        const nextBalance = Math.max(0, Math.round((grand - clampedPaid) * 100) / 100);
         updates.push(`amount_paid = $${pIdx++}`);
-        params.push(amountPaid);
+        params.push(clampedPaid);
+        updates.push(`balance_due = $${pIdx++}`);
+        params.push(nextBalance);
+        if (!status && existingInv.status !== 'CANCELLED' && existingInv.status !== 'DRAFT') {
+          const derivedStatus =
+            clampedPaid >= grand && grand > 0
+              ? 'PAID'
+              : clampedPaid > 0
+                ? 'PARTIALLY_PAID'
+                : 'ISSUED';
+          updates.push(`status = $${pIdx++}`);
+          params.push(derivedStatus);
+        }
       }
 
       updates.push(`updated_at = now()`);
@@ -932,6 +983,138 @@ export function createInvoicesRouter(db, authenticate) {
   router.post('/:id/edit', handleUpdateInvoice);
   router.patch('/:id/edit', handleUpdateInvoice);
   router.put('/:id/edit', handleUpdateInvoice);
+
+  // 6b. POST /api/v1/invoices/:id/reverse-payment (& DELETE /:id/amount-paid) - Clear/reverse already-paid mistakes
+  const handleReverseInvoicePayment = async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const hasAuthz =
+        req.isOwner ||
+        req.permissions?.has('payments:record') ||
+        req.permissions?.has('invoices:issue');
+      if (!hasAuthz) {
+        return res.status(403).json({
+          error: {
+            code: 'FORBIDDEN',
+            message: "Forbidden: Missing permission ('payments:record' or 'invoices:issue') to reverse paid amounts.",
+          },
+        });
+      }
+
+      const lookup = buildRecordLookup(req.params.id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+
+      const invRes = await db.query(
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
+        [companyId, lookup.param]
+      );
+      if (invRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      const inv = invRes.rows[0];
+      if (inv.status === 'CANCELLED') {
+        return res.status(400).json({
+          error: { code: 'INVALID_OPERATION', message: 'Cannot reverse payments on a cancelled invoice.' },
+        });
+      }
+
+      const prevPaid = Number(inv.amount_paid || 0);
+      const linkedPayRes = await db.query(
+        `SELECT DISTINCT ON (p.id) p.id, p.amount, p.payment_number, pa.allocated_amount
+         FROM payments p
+         LEFT JOIN payment_allocations pa ON pa.payment_id = p.id AND pa.invoice_id = $2::uuid
+         WHERE p.company_id = $1
+           AND p.deleted_at IS NULL
+           AND (p.invoice_id = $2::text OR pa.invoice_id = $2::uuid);`,
+        [companyId, inv.id]
+      );
+
+      let reversedPaymentsCount = 0;
+      for (const lp of linkedPayRes.rows) {
+        const otherAllocRes = await db.query(
+          `SELECT COUNT(*)::int AS cnt FROM payment_allocations WHERE payment_id = $1 AND invoice_id <> $2;`,
+          [lp.id, inv.id]
+        );
+        const otherCount = otherAllocRes.rows[0]?.cnt || 0;
+        if (otherCount > 0) {
+          // Multi-invoice receipt: detach only this invoice's allocation and return it to unallocated credit
+          await db.query(
+            `DELETE FROM payment_allocations WHERE payment_id = $1 AND invoice_id = $2;`,
+            [lp.id, inv.id]
+          );
+          await db.query(
+            `UPDATE payments SET unallocated_amount = unallocated_amount + $1 WHERE id = $2 AND company_id = $3;`,
+            [Number(lp.allocated_amount || 0), lp.id, companyId]
+          );
+        } else {
+          // Dedicated receipt for this invoice: soft-delete to Recycle Bin
+          await db.query(
+            `UPDATE payments SET deleted_at = now(), deleted_by_user_id = $3 WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL;`,
+            [companyId, lp.id, req.user?.id || null]
+          );
+        }
+        reversedPaymentsCount++;
+      }
+
+      const grandTotal = Number(inv.grand_total || 0);
+      const nextStatus =
+        inv.status === 'PAID' || inv.status === 'PARTIALLY_PAID' ? 'ISSUED' : inv.status;
+
+      let updatedSnapshot = inv.issue_snapshot;
+      if (updatedSnapshot && typeof updatedSnapshot === 'object' && updatedSnapshot.financials) {
+        updatedSnapshot = {
+          ...updatedSnapshot,
+          financials: {
+            ...updatedSnapshot.financials,
+            amountPaid: 0,
+            balanceDue: grandTotal,
+          },
+        };
+      }
+
+      const updRes = await db.query(
+        `UPDATE invoices
+         SET amount_paid = 0,
+             balance_due = $1,
+             status = $2,
+             issue_snapshot = $3,
+             updated_at = now()
+         WHERE company_id = $4 AND id = $5 AND deleted_at IS NULL
+         RETURNING *;`,
+        [grandTotal, nextStatus, updatedSnapshot ? JSON.stringify(updatedSnapshot) : null, companyId, inv.id]
+      );
+
+      await recordAudit(db, {
+        companyId,
+        actorUserId: req.user?.id || null,
+        action: 'INVOICE_PAYMENT_REVERSED',
+        targetType: 'invoice',
+        targetId: inv.id,
+        details: {
+          invoiceNumber: inv.invoice_number,
+          previousAmountPaid: prevPaid,
+          reversedPaymentsCount,
+          restoredBalanceDue: grandTotal,
+        },
+        ipAddress: req.ip,
+      });
+
+      const serialized = serializeRecord(updRes.rows[0]);
+      serialized.payments = [];
+      return res.status(200).json({ data: serialized });
+    } catch (err) {
+      console.error('[InvoicesRoute] Error reversing paid amount:', err);
+      return res.status(500).json({
+        error: { code: 'PAYMENT_REVERSAL_ERROR', message: 'Failed to reverse already paid amount.' },
+      });
+    }
+  };
+
+  router.post('/:id/reverse-payment', handleReverseInvoicePayment);
+  router.delete('/:id/amount-paid', handleReverseInvoicePayment);
 
   // 7. POST /api/v1/invoices/bulk-status - Bulk update status (e.g. Bulk Mark as Paid)
   router.post('/bulk-status', async (req, res) => {

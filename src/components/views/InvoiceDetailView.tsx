@@ -27,11 +27,14 @@ import {
   X,
   FileCheck2,
   QrCode,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { downloadGeneratedDocumentPdf, sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import { numberToWords } from '@/lib/numberToWords';
@@ -71,6 +74,17 @@ export interface InvoiceDetail {
   cancellation_reason?: string;
   cancelled_at?: string;
   created_at: string;
+  payments?: Array<{
+    id: string;
+    payment_number?: string;
+    payment_date?: string;
+    payment_mode?: string;
+    amount?: number | string;
+    allocated_amount?: number | string;
+    reference_number?: string;
+    is_direct_link?: boolean;
+    notes?: string;
+  }>;
 }
 
 export interface DocumentTemplate {
@@ -136,6 +150,19 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [companyLogo, setCompanyLogo] = useState<string | null>(null);
 
+  // Already Paid Reversal State
+  const [reverseConfirm, setReverseConfirm] = useState<
+    | { mode: 'all'; amount: number }
+    | { mode: 'single'; paymentId: string; paymentNumber?: string; amount: number }
+    | null
+  >(null);
+  const [reversingPayment, setReversingPayment] = useState<boolean>(false);
+
+  // Sync if parent refreshes initialInvoice prop
+  useEffect(() => {
+    setInvoice((prev) => (prev.id === initialInvoice.id ? { ...prev, ...initialInvoice } : initialInvoice));
+  }, [initialInvoice]);
+
   // Fetch company logo
   useEffect(() => {
     if (!companyId) return;
@@ -180,25 +207,77 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   }, [token]);
 
   // 2. Fetch full invoice details if items not loaded
+  const reloadFullDetails = async () => {
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        setInvoice((prev) => ({ ...prev, ...json.data }));
+        if (json.data.customer_email) {
+          setEmailRecipient(json.data.customer_email);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch full invoice details:', err);
+    }
+  };
+
   useEffect(() => {
-    const fetchFullDetails = async () => {
-      try {
-        const res = await fetch(`/api/v1/invoices/${invoice.id}`, {
+    reloadFullDetails();
+  }, [invoice.id, token]);
+
+  const handleConfirmReversePayment = async () => {
+    if (!reverseConfirm) return;
+    setReversingPayment(true);
+    try {
+      if (reverseConfirm.mode === 'all') {
+        const res = await fetch(`/api/v1/invoices/${invoice.id}/reverse-payment`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ reason: 'Reversed mistake from Invoice Detail View' }),
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json?.error?.message || json?.message || 'Failed to reverse paid amount');
+        }
+        if (json?.data) {
+          setInvoice((prev) => ({ ...prev, ...json.data, payments: json.data.payments || [] }));
+        } else {
+          await reloadFullDetails();
+        }
+        onRefreshInvoice?.();
+        notifySuccess(
+          'Paid amount reversed',
+          `₹${reverseConfirm.amount.toFixed(2)} removed from ${invoice.invoice_number}. Balance due restored.`,
+        );
+      } else {
+        const res = await fetch(`/api/v1/payments/${reverseConfirm.paymentId}`, {
+          method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` },
         });
-        const json = await res.json();
-        if (res.ok && json.data) {
-          setInvoice((prev) => ({ ...prev, ...json.data }));
-          if (json.data.customer_email) {
-            setEmailRecipient(json.data.customer_email);
-          }
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(json?.error?.message || json?.message || 'Failed to delete payment receipt');
         }
-      } catch (err) {
-        console.error('Failed to fetch full invoice details:', err);
+        await reloadFullDetails();
+        onRefreshInvoice?.();
+        notifySuccess(
+          'Payment receipt deleted',
+          `${reverseConfirm.paymentNumber || 'Receipt'} (₹${reverseConfirm.amount.toFixed(2)}) moved to Recycle Bin and invoice balance updated.`,
+        );
       }
-    };
-    fetchFullDetails();
-  }, [invoice.id, token]);
+      setReverseConfirm(null);
+    } catch (err: any) {
+      notifyError('Failed to reverse payment', err?.message || 'Please try again.');
+    } finally {
+      setReversingPayment(false);
+    }
+  };
 
   // 3. Render live preview when template changes or preview tab opens
   const generatePreview = async (templateIdToUse?: string) => {
@@ -1026,7 +1105,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             </div>
 
             <div className="bg-card border border-border p-4 rounded-xl shadow-2xs">
-              <span className="text-[11px] font-medium text-muted-foreground">Amount Paid</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground">Amount Paid</span>
+                {Number(invoice.amount_paid) > 0 && invoice.status !== 'CANCELLED' && (
+                  <button
+                    type="button"
+                    onClick={() => setReverseConfirm({ mode: 'all', amount: Number(invoice.amount_paid) })}
+                    disabled={reversingPayment}
+                    title="Delete already paid amount to reverse mistake"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    <span>Reverse</span>
+                  </button>
+                )}
+              </div>
               <div className="text-xl font-bold font-mono text-emerald-600 mt-1">
                 ₹{Number(invoice.amount_paid).toFixed(2)}
               </div>
@@ -1282,7 +1375,21 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 {ledgerTotals.amountPaidNum > 0 && (
                   <div className="flex items-center justify-between py-1 border-b border-border/60 text-muted-foreground">
                     <span>Already Paid</span>
-                    <span className="font-mono text-foreground">-₹{ledgerTotals.amountPaidNum.toFixed(2)}</span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="font-mono text-foreground">-₹{ledgerTotals.amountPaidNum.toFixed(2)}</span>
+                      {invoice.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => setReverseConfirm({ mode: 'all', amount: ledgerTotals.amountPaidNum })}
+                          disabled={reversingPayment}
+                          title="Delete already paid amount to reverse mistake"
+                          aria-label="Delete already paid amount"
+                          className="inline-flex items-center justify-center rounded p-1 text-destructive hover:bg-destructive/10 transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </span>
                   </div>
                 )}
 
@@ -1561,7 +1668,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         {/* ==================================================== */}
         <TabsContent value="payments" className="space-y-4 pt-4">
           <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
                   <CreditCard className="h-4 w-4 text-violet-600 dark:text-violet-400" /> Payment Settlements &amp; Receipts
@@ -1571,21 +1678,37 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </p>
               </div>
 
-              {onRecordPayment && invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
-                <Button
-                  type="button"
-                  variant="save"
-                  size="sm"
-                  onClick={() => onRecordPayment(invoice)}
-                  className="gap-1.5 text-xs h-8"
-                >
-                  <DollarSign className="h-3.5 w-3.5" />
-                  <span>Record Collection</span>
-                </Button>
-              )}
+              <div className="flex items-center gap-2">
+                {Number(invoice.amount_paid) > 0 && invoice.status !== 'CANCELLED' && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    disabled={reversingPayment}
+                    onClick={() => setReverseConfirm({ mode: 'all', amount: Number(invoice.amount_paid) })}
+                    className="gap-1.5 text-xs h-8"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>Reverse Already Paid</span>
+                  </Button>
+                )}
+
+                {onRecordPayment && invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && (
+                  <Button
+                    type="button"
+                    variant="save"
+                    size="sm"
+                    onClick={() => onRecordPayment(invoice)}
+                    className="gap-1.5 text-xs h-8"
+                  >
+                    <DollarSign className="h-3.5 w-3.5" />
+                    <span>Record Collection</span>
+                  </Button>
+                )}
+              </div>
             </div>
 
-            {Number(invoice.amount_paid) > 0 ? (
+            {(invoice.payments && invoice.payments.length > 0) || Number(invoice.amount_paid) > 0 ? (
               <div className="border border-border rounded-lg overflow-hidden">
                 <table className="w-full text-left text-xs">
                   <thead className="bg-muted/50 border-b border-border text-muted-foreground font-semibold">
@@ -1595,22 +1718,98 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       <th className="py-2.5 px-3">Payment Method</th>
                       <th className="py-2.5 px-3 text-right">Settled Amount (₹)</th>
                       <th className="py-2.5 px-3 text-center">Status</th>
+                      <th className="py-2.5 px-3 text-right">Action</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
-                    <tr className="hover:bg-muted/20">
-                      <td className="py-2.5 px-3 font-mono font-semibold text-primary">REC-2026-0089</td>
-                      <td className="py-2.5 px-3">{new Date(invoice.issue_date).toLocaleDateString('en-IN')}</td>
-                      <td className="py-2.5 px-3 font-medium">{invoice.payment_mode || invoice.payment_method || 'UPI / NEFT'}</td>
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">
-                        ₹{Number(invoice.amount_paid).toFixed(2)}
-                      </td>
-                      <td className="py-2.5 px-3 text-center">
-                        <Badge tone="primary" className="text-[10px]">
-                          CLEARED
-                        </Badge>
-                      </td>
-                    </tr>
+                    {invoice.payments && invoice.payments.length > 0 ? (
+                      invoice.payments.map((pmt) => {
+                        const settled = Number(pmt.allocated_amount ?? pmt.amount ?? 0);
+                        return (
+                          <tr key={pmt.id} className="hover:bg-muted/20">
+                            <td className="py-2.5 px-3 font-mono font-semibold text-primary">
+                              {pmt.payment_number || pmt.reference_number || 'RECEIPT'}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {pmt.payment_date
+                                ? new Date(pmt.payment_date).toLocaleDateString('en-IN')
+                                : new Date(invoice.issue_date).toLocaleDateString('en-IN')}
+                            </td>
+                            <td className="py-2.5 px-3 font-medium">
+                              {pmt.payment_mode || invoice.payment_mode || invoice.payment_method || 'Direct'}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">
+                              ₹{settled.toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <Badge tone="primary" className="text-[10px]">
+                                CLEARED
+                              </Badge>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              {invoice.status !== 'CANCELLED' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={reversingPayment}
+                                  onClick={() =>
+                                    setReverseConfirm({
+                                      mode: 'single',
+                                      paymentId: pmt.id,
+                                      paymentNumber: pmt.payment_number || 'Receipt',
+                                      amount: settled,
+                                    })
+                                  }
+                                  className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
+                                  title="Delete receipt and restore invoice balance"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>Delete</span>
+                                </Button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    ) : (
+                      <tr className="hover:bg-muted/20">
+                        <td className="py-2.5 px-3 font-mono font-semibold text-primary">DIRECT-PAID</td>
+                        <td className="py-2.5 px-3">{new Date(invoice.issue_date).toLocaleDateString('en-IN')}</td>
+                        <td className="py-2.5 px-3 font-medium">
+                          {invoice.payment_mode || invoice.payment_method || 'Direct Invoice Entry'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600">
+                          ₹{Number(invoice.amount_paid).toFixed(2)}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <Badge tone="primary" className="text-[10px]">
+                            CLEARED
+                          </Badge>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {invoice.status !== 'CANCELLED' && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={reversingPayment}
+                              onClick={() =>
+                                setReverseConfirm({
+                                  mode: 'all',
+                                  amount: Number(invoice.amount_paid),
+                                })
+                              }
+                              className="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 gap-1"
+                              title="Delete already paid amount to reverse mistake"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Delete</span>
+                            </Button>
+                          )}
+                        </td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -1795,6 +1994,28 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           moduleKey="INVOICES"
         />
       )}
+
+      {/* Confirm Reversal of Paid Amount */}
+      <ConfirmDialog
+        open={reverseConfirm !== null}
+        onOpenChange={(open) => {
+          if (!open && !reversingPayment) setReverseConfirm(null);
+        }}
+        title={
+          reverseConfirm?.mode === 'single'
+            ? `Delete payment ${reverseConfirm.paymentNumber || ''}?`
+            : `Reverse already paid amount on ${invoice.invoice_number}?`
+        }
+        description={
+          reverseConfirm?.mode === 'single'
+            ? `This will move payment receipt ${reverseConfirm.paymentNumber || ''} (₹${reverseConfirm.amount.toFixed(2)}) to the Recycle Bin and increase the invoice balance due accordingly.`
+            : `This will clear the ₹${(reverseConfirm?.amount ?? 0).toFixed(2)} paid amount on ${invoice.invoice_number}, move any dedicated receipts to the Recycle Bin, detach split allocations, and restore Balance Due to ₹${Number(invoice.grand_total).toFixed(2)}.`
+        }
+        actionLabel={reverseConfirm?.mode === 'single' ? 'Delete Receipt' : 'Reverse Paid Amount'}
+        cancelLabel="Keep Payment"
+        destructive
+        onConfirm={handleConfirmReversePayment}
+      />
     </div>
   );
 };

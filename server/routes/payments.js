@@ -806,6 +806,43 @@ export function createPaymentsRouter(db, authenticate) {
   router.patch('/:id/edit', handleUpdatePayment);
   router.put('/:id/edit', handleUpdatePayment);
 
+  const applyInvoicePaidDelta = async (invoiceId, companyId, deltaSubtract) => {
+    const invRes = await db.query(
+      `SELECT * FROM invoices WHERE id = $1 AND company_id = $2 AND deleted_at IS NULL;`,
+      [invoiceId, companyId]
+    );
+    if (invRes.rows.length === 0) return;
+    const inv = invRes.rows[0];
+    const newPaid = Math.max(0, Math.round((parseFloat(inv.amount_paid || 0) - parseFloat(deltaSubtract || 0)) * 100) / 100);
+    const grandTotal = parseFloat(inv.grand_total || 0);
+    const newBalance = Math.max(0, Math.round((grandTotal - newPaid) * 100) / 100);
+    const newStatus = inv.status === 'CANCELLED' || inv.status === 'DRAFT'
+      ? inv.status
+      : (newPaid <= 0 ? 'ISSUED' : (newBalance > 0 ? 'PARTIALLY_PAID' : 'PAID'));
+    await db.query(
+      `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
+      [newPaid, newBalance, newStatus, inv.id]
+    );
+  };
+
+  const revertDeletedPaymentImpact = async (payment, companyId) => {
+    if (!payment || payment.status !== 'COMPLETED') return;
+    const allocRes = await db.query(
+      `SELECT invoice_id, allocated_amount FROM payment_allocations WHERE payment_id = $1;`,
+      [payment.id]
+    );
+    const revertedInvoiceIds = new Set();
+    for (const alloc of allocRes.rows) {
+      if (alloc.invoice_id) {
+        await applyInvoicePaidDelta(alloc.invoice_id, companyId, alloc.allocated_amount);
+        revertedInvoiceIds.add(String(alloc.invoice_id));
+      }
+    }
+    if (payment.invoice_id && !revertedInvoiceIds.has(String(payment.invoice_id))) {
+      await applyInvoicePaidDelta(payment.invoice_id, companyId, payment.amount);
+    }
+  };
+
   // POST /api/v1/payments/bulk-delete & DELETE /api/v1/payments/:id - Soft delete to Recycle Bin
   router.post('/bulk-delete', async (req, res) => {
     try {
@@ -822,22 +859,7 @@ export function createPaymentsRouter(db, authenticate) {
         hasUpdatedAt: false,
       });
       for (const payment of result.deletedRows) {
-        if (payment.invoice_id && payment.status === 'COMPLETED') {
-          const invRes = await db.query(
-            `SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`,
-            [payment.invoice_id, companyId]
-          );
-          if (invRes.rows.length > 0) {
-            const inv = invRes.rows[0];
-            const newPaid = Math.max(0, parseFloat(inv.amount_paid || 0) - parseFloat(payment.amount));
-            const newBalance = parseFloat(inv.grand_total) - newPaid;
-            const newStatus = newPaid <= 0 ? 'ISSUED' : (newBalance > 0 ? 'PARTIALLY_PAID' : 'PAID');
-            await db.query(
-              `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
-              [newPaid, Math.max(0, newBalance), newStatus, inv.id]
-            );
-          }
-        }
+        await revertDeletedPaymentImpact(payment, companyId);
       }
       return res.status(200).json({ data: { deletedCount: result.deletedCount } });
     } catch (err) {
@@ -867,23 +889,8 @@ export function createPaymentsRouter(db, authenticate) {
       const payment = payRes.rows[0];
       const id = payment.id;
 
-      // If linked to an invoice and completed, revert invoice paid amount
-      if (payment.invoice_id && payment.status === 'COMPLETED') {
-        const invRes = await db.query(
-          `SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`,
-          [payment.invoice_id, companyId]
-        );
-        if (invRes.rows.length > 0) {
-          const inv = invRes.rows[0];
-          const newPaid = Math.max(0, parseFloat(inv.amount_paid || 0) - parseFloat(payment.amount));
-          const newBalance = parseFloat(inv.grand_total) - newPaid;
-          const newStatus = newPaid <= 0 ? 'ISSUED' : (newBalance > 0 ? 'PARTIALLY_PAID' : 'PAID');
-          await db.query(
-            `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
-            [newPaid, Math.max(0, newBalance), newStatus, inv.id]
-          );
-        }
-      }
+      // Revert paid balance & status across all linked invoices/allocations
+      await revertDeletedPaymentImpact(payment, companyId);
 
       await db.query(
         `UPDATE payments SET deleted_at = now(), deleted_by_user_id = $3 WHERE company_id = $1 AND id = $2;`,
