@@ -23,10 +23,13 @@ import type { CustomModuleSummary } from '@/lib/modulesConfig';
 import {
   SYSTEM_IMPORT_TARGETS,
   SYSTEM_IMPORT_FIELDS,
-  parseCsvText,
+  parseSpreadsheetBuffer,
+  parseSpreadsheetFile,
+  isExcelFileName,
   autoMapCsvColumns,
   buildCustomModuleImportFields,
   buildSampleCsvForModule,
+  buildSampleXlsxForModule,
   type ImportFieldSpec,
   type ImportTargetModuleOption,
 } from '@/lib/csvImport';
@@ -79,6 +82,9 @@ export function DataAdministrationSection({
   const [fileName, setFileName] = useState<string>('');
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [csvRows, setCsvRows] = useState<Record<string, string>[]>([]);
+  const [workbookBuffer, setWorkbookBuffer] = useState<ArrayBuffer | null>(null);
+  const [sheetNames, setSheetNames] = useState<string[]>([]);
+  const [activeSheet, setActiveSheet] = useState<string>('');
   const [fieldMapping, setFieldMapping] = useState<Record<string, string>>({});
   const [dragOverFile, setDragOverFile] = useState(false);
 
@@ -103,7 +109,7 @@ export function DataAdministrationSection({
 
   // Export State
   const [exportType, setExportType] = useState<string>('CUSTOMERS_CSV');
-  const [exportFormat, setExportFormat] = useState<'CSV' | 'JSON'>('CSV');
+  const [exportFormat, setExportFormat] = useState<'CSV' | 'XLSX' | 'JSON'>('CSV');
   const [exportStartDate, setExportStartDate] = useState<string>('');
   const [exportEndDate, setExportEndDate] = useState<string>('');
   const [exporting, setExporting] = useState(false);
@@ -201,19 +207,29 @@ export function DataAdministrationSection({
     if (activeTab === 'audit') onRefreshAudit?.();
   }, [activeTab]);
 
-  // Process uploaded CSV File
+  // Process uploaded CSV / XLSX File
   const handleCsvFileSelected = async (file: File | null | undefined) => {
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = parseCsvText(text);
+      let parsed;
+      if (isExcelFileName(file.name)) {
+        const buffer = await file.arrayBuffer();
+        setWorkbookBuffer(buffer);
+        parsed = parseSpreadsheetBuffer(buffer);
+      } else {
+        setWorkbookBuffer(null);
+        parsed = await parseSpreadsheetFile(file);
+      }
+
       if (parsed.headers.length === 0 || parsed.rows.length === 0) {
-        const msg = 'No header row or data rows found in this CSV file.';
+        const msg = 'No header row or data rows found in this file.';
         showToast ? showToast(msg, true) : notifyError(msg);
         return;
       }
 
       setFileName(file.name);
+      setSheetNames(parsed.sheetNames || []);
+      setActiveSheet(parsed.activeSheet || '');
       setCsvHeaders(parsed.headers);
       setCsvRows(parsed.rows);
       setFieldMapping(autoMapCsvColumns(parsed.headers, targetFields));
@@ -221,9 +237,24 @@ export function DataAdministrationSection({
       setImportResult(null);
       setStep('mapping');
     } catch (err: any) {
-      const msg = err?.message || 'Unable to read CSV file.';
+      const msg = err?.message || 'Unable to read spreadsheet file.';
       showToast ? showToast(msg, true) : notifyError(msg);
     }
+  };
+
+  const handleSheetChange = (nextSheet: string) => {
+    if (!workbookBuffer) return;
+    const parsed = parseSpreadsheetBuffer(workbookBuffer, nextSheet);
+    if (parsed.headers.length === 0 || parsed.rows.length === 0) {
+      const msg = `Sheet "${nextSheet}" has no header or data rows.`;
+      showToast ? showToast(msg, true) : notifyError(msg);
+      return;
+    }
+    setActiveSheet(parsed.activeSheet);
+    setCsvHeaders(parsed.headers);
+    setCsvRows(parsed.rows);
+    setFieldMapping(autoMapCsvColumns(parsed.headers, targetFields));
+    setDryRunSummary(null);
   };
 
   const handleDownloadSampleCsv = () => {
@@ -233,6 +264,21 @@ export function DataAdministrationSection({
     const a = document.createElement('a');
     a.href = url;
     a.download = `${selectedTargetOption.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_sample.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadSampleXlsx = () => {
+    const bytes = buildSampleXlsxForModule(selectedTargetId, targetFields, selectedTargetOption.label);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${selectedTargetOption.label.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_sample.xlsx`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -423,9 +469,22 @@ export function DataAdministrationSection({
       if (!res.ok) throw new Error(json?.error?.message || 'Export failed.');
 
       const payload = json.data?.payload || '';
-      const blob = new Blob([payload], {
-        type: exportFormat === 'CSV' ? 'text/csv;charset=utf-8;' : 'application/json',
-      });
+      const isBase64Xlsx = json.data?.encoding === 'base64' || exportFormat === 'XLSX';
+      let blob: Blob;
+      if (isBase64Xlsx && payload) {
+        const binary = atob(payload);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        blob = new Blob([bytes], {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        });
+      } else {
+        blob = new Blob([payload], {
+          type: exportFormat === 'CSV' ? 'text/csv;charset=utf-8;' : 'application/json',
+        });
+      }
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -466,7 +525,7 @@ export function DataAdministrationSection({
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl p-2 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'import' as const, label: 'Import Data (CSV)', icon: Upload },
+            { id: 'import' as const, label: 'Import Data (CSV / XLSX)', icon: Upload },
             { id: 'export' as const, label: 'Export Data', icon: Download },
             { id: 'audit' as const, label: 'Audit Log', icon: ShieldCheck },
           ].map((tab) => {
@@ -503,7 +562,7 @@ export function DataAdministrationSection({
           {/* Step Progress Indicator */}
           <div className="bg-card border border-border rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 text-xs">
             {[
-              { id: 'upload', num: 1, title: 'Select Module & CSV File' },
+              { id: 'upload', num: 1, title: 'Select Module & File (CSV / XLSX)' },
               { id: 'mapping', num: 2, title: 'Map Fields & Mandatory Checks' },
               { id: 'result', num: 3, title: 'Import Complete' },
             ].map((s, idx) => {
@@ -596,7 +655,17 @@ export function DataAdministrationSection({
                     className="h-9 text-xs gap-1.5 cursor-pointer"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    <span>Download Sample CSV</span>
+                    <span>Sample CSV</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={handleDownloadSampleXlsx}
+                    className="h-9 text-xs gap-1.5 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5 text-emerald-600" />
+                    <span>Sample XLSX</span>
                   </Button>
                 </div>
               </div>
@@ -655,7 +724,7 @@ export function DataAdministrationSection({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,text/csv"
+                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
                   className="hidden"
                   onChange={(e) => {
                     handleCsvFileSelected(e.target.files?.[0]);
@@ -666,10 +735,10 @@ export function DataAdministrationSection({
                   <FileUp className="h-5 w-5" />
                 </div>
                 <p className="text-sm font-semibold text-foreground">
-                  Choose a CSV file or drag &amp; drop here
+                  Choose a CSV or Excel (.xlsx, .xls) file or drag &amp; drop here
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
-                  We automatically read columns, match field names, identify system pre-populated fields, and let you review mappings before importing.
+                  We automatically read columns from CSV or XLSX workbooks, match field names, identify system pre-populated fields, and let you review mappings before importing.
                 </p>
                 <Button
                   type="button"
@@ -677,7 +746,7 @@ export function DataAdministrationSection({
                   variant="outline"
                   className="mt-4 h-8 text-xs pointer-events-none"
                 >
-                  Select CSV File
+                  Select CSV / XLSX File
                 </Button>
               </div>
             </div>
@@ -700,6 +769,20 @@ export function DataAdministrationSection({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {sheetNames.length > 1 && (
+                    <select
+                      aria-label="Select Excel sheet"
+                      value={activeSheet}
+                      onChange={(e) => handleSheetChange(e.target.value)}
+                      className="h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+                    >
+                      {sheetNames.map((name) => (
+                        <option key={name} value={name}>
+                          Sheet: {name}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <Button
                     type="button"
                     size="sm"
@@ -1088,10 +1171,11 @@ export function DataAdministrationSection({
                 <label className="text-[11px] font-semibold text-foreground block">Format</label>
                 <select
                   value={exportFormat}
-                  onChange={(e) => setExportFormat(e.target.value as 'CSV' | 'JSON')}
+                  onChange={(e) => setExportFormat(e.target.value as 'CSV' | 'XLSX' | 'JSON')}
                   className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground"
                 >
                   <option value="CSV">CSV (.csv)</option>
+                  <option value="XLSX">Excel (.xlsx)</option>
                   <option value="JSON">JSON (.json)</option>
                 </select>
               </div>

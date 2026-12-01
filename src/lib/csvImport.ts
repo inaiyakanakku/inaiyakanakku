@@ -1,3 +1,5 @@
+import * as XLSX from 'xlsx';
+
 export interface ImportFieldSpec {
   key: string;
   label: string;
@@ -432,8 +434,94 @@ export function buildCustomModuleImportFields(rawFields: any[]): ImportFieldSpec
   });
 }
 
-export function buildSampleCsvForModule(targetId: string, fields: ImportFieldSpec[]): string {
-  const headers = fields.map((f) => `"${f.label.replace(/"/g, '""')}"`);
+export interface ParsedSpreadsheetData extends ParsedCsvData {
+  sheetNames: string[];
+  activeSheet: string;
+}
+
+function formatCellValue(cell: unknown): string {
+  if (cell === null || cell === undefined) return '';
+  if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+    return cell.toISOString().slice(0, 10);
+  }
+  return String(cell).trim();
+}
+
+/**
+ * Parses an Excel (.xlsx / .xls) workbook buffer into headers, row objects, and sheet list.
+ */
+export function parseSpreadsheetBuffer(
+  buffer: ArrayBuffer | Uint8Array,
+  preferredSheetName?: string
+): ParsedSpreadsheetData {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  const workbook = XLSX.read(bytes, { type: 'array', cellDates: true });
+  const sheetNames = Array.isArray(workbook.SheetNames) ? workbook.SheetNames : [];
+  if (sheetNames.length === 0) {
+    return { headers: [], rows: [], sheetNames: [], activeSheet: '' };
+  }
+
+  const activeSheet =
+    preferredSheetName && sheetNames.includes(preferredSheetName)
+      ? preferredSheetName
+      : sheetNames[0];
+  const worksheet = workbook.Sheets[activeSheet];
+  if (!worksheet) {
+    return { headers: [], rows: [], sheetNames, activeSheet };
+  }
+
+  const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
+    header: 1,
+    defval: '',
+    blankrows: false,
+  });
+
+  const nonEmptyRows = matrix.filter(
+    (row) => Array.isArray(row) && row.some((cell) => formatCellValue(cell).length > 0)
+  );
+  if (nonEmptyRows.length === 0) {
+    return { headers: [], rows: [], sheetNames, activeSheet };
+  }
+
+  const headers = nonEmptyRows[0].map((cell, idx) => {
+    const label = formatCellValue(cell);
+    return label || `Column_${idx + 1}`;
+  });
+
+  const rows = nonEmptyRows.slice(1).map((cells) => {
+    const record: Record<string, string> = {};
+    headers.forEach((header, idx) => {
+      record[header] = formatCellValue(cells[idx]);
+    });
+    return record;
+  });
+
+  return { headers, rows, sheetNames, activeSheet };
+}
+
+export function isExcelFileName(fileName: string): boolean {
+  const lower = String(fileName || '').toLowerCase();
+  return lower.endsWith('.xlsx') || lower.endsWith('.xls');
+}
+
+export async function parseSpreadsheetFile(
+  file: File,
+  preferredSheetName?: string
+): Promise<ParsedSpreadsheetData> {
+  if (isExcelFileName(file.name)) {
+    const buffer = await file.arrayBuffer();
+    return parseSpreadsheetBuffer(buffer, preferredSheetName);
+  }
+  const text = await file.text();
+  const parsed = parseCsvText(text);
+  return {
+    ...parsed,
+    sheetNames: [],
+    activeSheet: '',
+  };
+}
+
+function getSampleRowValues(targetId: string, fields: ImportFieldSpec[]): string[] {
   const sampleValues: Record<string, Record<string, string>> = {
     CUSTOMERS: {
       displayName: 'Green Valley Organics',
@@ -478,11 +566,32 @@ export function buildSampleCsvForModule(targetId: string, fields: ImportFieldSpe
     },
   };
 
-  const sampleRow = fields.map((f) => {
+  return fields.map((f) => {
     const preset = sampleValues[targetId]?.[f.key];
-    const val = preset !== undefined ? preset : f.required ? `Sample ${f.label}` : '';
-    return `"${String(val).replace(/"/g, '""')}"`;
+    return preset !== undefined ? preset : f.required ? `Sample ${f.label}` : '';
   });
+}
+
+export function buildSampleCsvForModule(targetId: string, fields: ImportFieldSpec[]): string {
+  const headers = fields.map((f) => `"${f.label.replace(/"/g, '""')}"`);
+  const sampleRow = getSampleRowValues(targetId, fields).map(
+    (val) => `"${String(val).replace(/"/g, '""')}"`
+  );
 
   return `${headers.join(',')}\n${sampleRow.join(',')}\n`;
+}
+
+export function buildSampleXlsxForModule(
+  targetId: string,
+  fields: ImportFieldSpec[],
+  sheetName = 'Import Template'
+): Uint8Array {
+  const headers = fields.map((f) => f.label);
+  const sampleRow = getSampleRowValues(targetId, fields);
+  const ws = XLSX.utils.aoa_to_sheet([headers, sampleRow]);
+  const wb = XLSX.utils.book_new();
+  const cleanSheetName = String(sheetName || 'Import Template').slice(0, 31).replace(/[\\/*?:[\]]/g, '');
+  XLSX.utils.book_append_sheet(wb, ws, cleanSheetName || 'Import Template');
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  return out instanceof Uint8Array ? out : new Uint8Array(out);
 }

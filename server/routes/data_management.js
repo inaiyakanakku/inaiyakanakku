@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import * as XLSX from 'xlsx';
 import { allocateOrgRecordId, generatePublicId, serializeRecord } from '../services/idAllocator.js';
 import { recordAudit } from '../middleware/audit.js';
 
@@ -342,11 +343,17 @@ export function createDataManagementRouter(db, authenticate) {
       const userId = req.user?.id || null;
       const {
         exportType = 'GSTR1_SALES_REGISTER',
-        format = 'CSV',
+        format: rawFormat = 'CSV',
         startDate,
         endDate,
         returnPeriod,
       } = req.body || {};
+
+      const requestedFormat = String(rawFormat || 'CSV').trim().toUpperCase();
+      const isXlsxExport = requestedFormat === 'XLSX' || requestedFormat === 'EXCEL';
+      const dbFormat = isXlsxExport ? 'EXCEL' : (['CSV', 'JSON'].includes(requestedFormat) ? requestedFormat : 'JSON');
+      // Generate tabular CSV text for XLSX conversion so all tabular exports work uniformly
+      const format = isXlsxExport ? 'CSV' : dbFormat;
 
       const jobNumber = `EXP-${Date.now()}-${Math.floor(Math.random() * 900 + 100)}`;
       const parseItems = (raw) => {
@@ -929,13 +936,40 @@ export function createDataManagementRouter(db, authenticate) {
         }
       }
 
+      let finalPayload = exportData;
+      let responseFormat = dbFormat;
+      let encoding = 'utf8';
+      let mimeType = format === 'CSV' ? 'text/csv' : 'application/json';
+
+      if (isXlsxExport) {
+        let workbook;
+        if (exportData && !exportData.trim().startsWith('{') && !exportData.trim().startsWith('[')) {
+          workbook = XLSX.read(exportData, { type: 'string', raw: true });
+        } else {
+          let sheetRows = [];
+          try {
+            const parsed = JSON.parse(exportData || '[]');
+            sheetRows = Array.isArray(parsed) ? parsed : [parsed];
+          } catch {
+            sheetRows = [];
+          }
+          const ws = XLSX.utils.json_to_sheet(sheetRows);
+          workbook = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(workbook, ws, String(exportType || 'Export').slice(0, 31));
+        }
+        finalPayload = XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
+        responseFormat = 'XLSX';
+        encoding = 'base64';
+        mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      }
+
       // Record in export_jobs
       const jobRes = await db.query(
         `INSERT INTO export_jobs (
           company_id, job_number, export_type, format, status, row_count, file_data, created_by
         ) VALUES ($1, $2, $3, $4, 'COMPLETED', $5, $6, $7)
         RETURNING *;`,
-        [companyId, jobNumber, exportType, format, rowCount, exportData, userId]
+        [companyId, jobNumber, exportType, dbFormat, rowCount, isXlsxExport ? `[XLSX base64 ${finalPayload.length} chars]` : finalPayload, userId]
       );
 
       await recordAudit(db, {
@@ -944,7 +978,7 @@ export function createDataManagementRouter(db, authenticate) {
         action: 'DATA_EXPORT',
         targetType: 'export_job',
         targetId: jobRes.rows[0]?.id || null,
-        details: { exportType, format, rowCount },
+        details: { exportType, format: responseFormat, rowCount },
         ipAddress: req.ip,
       });
 
@@ -952,9 +986,11 @@ export function createDataManagementRouter(db, authenticate) {
         data: {
           job: jobRes.rows[0],
           rowCount,
-          format,
+          format: responseFormat,
+          encoding,
+          mimeType,
           complianceConfig,
-          payload: exportData,
+          payload: finalPayload,
         },
       });
     } catch (err) {

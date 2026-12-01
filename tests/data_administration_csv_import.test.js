@@ -2,8 +2,11 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
+import * as XLSX from 'xlsx';
 import {
   parseCsvText,
+  parseSpreadsheetBuffer,
+  buildSampleXlsxForModule,
   autoMapCsvColumns,
   SYSTEM_IMPORT_FIELDS,
   buildCustomModuleImportFields,
@@ -100,6 +103,40 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(customMapping.notes).toBe('Notes');
   });
 
+  it('parses XLSX workbooks (including multi-sheet workbooks) and auto-maps columns', () => {
+    const sampleBytes = buildSampleXlsxForModule('CUSTOMERS', SYSTEM_IMPORT_FIELDS.CUSTOMERS, 'Customers');
+    const parsedSample = parseSpreadsheetBuffer(sampleBytes);
+    expect(parsedSample.rows).toHaveLength(1);
+    expect(parsedSample.rows[0]['Customer / Trade Name']).toBe('Green Valley Organics');
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['Product Name', 'Selling Price'],
+        ['Little Millet 500g', '85'],
+      ]),
+      'Products'
+    );
+    XLSX.utils.book_append_sheet(
+      wb,
+      XLSX.utils.aoa_to_sheet([
+        ['Account Code', 'Account Name', 'Opening Balance'],
+        ['1200', 'Axis Operating Bank', '95000'],
+      ]),
+      'Accounts'
+    );
+    const multiOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+    const sheet2 = parseSpreadsheetBuffer(new Uint8Array(multiOut), 'Accounts');
+    expect(sheet2.sheetNames).toEqual(['Products', 'Accounts']);
+    expect(sheet2.activeSheet).toBe('Accounts');
+    expect(sheet2.rows[0]['Account Name']).toBe('Axis Operating Bank');
+    const accMap = autoMapCsvColumns(sheet2.headers, SYSTEM_IMPORT_FIELDS.ACCOUNTS);
+    expect(accMap.accountCode).toBe('Account Code');
+    expect(accMap.accountName).toBe('Account Name');
+    expect(accMap.balance).toBe('Opening Balance');
+  });
+
   it('validates dry-run, imports mapped CSV rows into system & custom modules, exports CSV, and logs audit events', async () => {
     const authHeaders = { Authorization: `Bearer ${ownerToken}` };
 
@@ -152,13 +189,25 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(accImport.status).toBe(201);
     expect(accImport.body.data.successCount).toBe(1);
 
-    // 3. Export CUSTOMERS_CSV
+    // 3. Export CUSTOMERS_CSV in CSV and XLSX formats
     const expRes = await request(app, 'POST', '/api/v1/data/export', {
       headers: authHeaders,
       body: { exportType: 'CUSTOMERS_CSV', format: 'CSV' },
     });
     expect(expRes.status).toBe(201);
     expect(expRes.body.data.payload).toContain('CSV Imported Mart');
+
+    const xlsxExpRes = await request(app, 'POST', '/api/v1/data/export', {
+      headers: authHeaders,
+      body: { exportType: 'CUSTOMERS_CSV', format: 'XLSX' },
+    });
+    expect(xlsxExpRes.status).toBe(201);
+    expect(xlsxExpRes.body.data.format).toBe('XLSX');
+    expect(xlsxExpRes.body.data.encoding).toBe('base64');
+    const parsedXlsxExport = parseSpreadsheetBuffer(
+      new Uint8Array(Buffer.from(xlsxExpRes.body.data.payload, 'base64'))
+    );
+    expect(parsedXlsxExport.rows.some((r) => r['Customer Name'] === 'CSV Imported Mart')).toBe(true);
 
     // 4. Custom module batch import via mapped rows
     const modRes = await request(app, 'POST', '/api/v1/custom-modules', {

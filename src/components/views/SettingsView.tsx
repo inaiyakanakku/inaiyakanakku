@@ -1589,15 +1589,15 @@ export function SettingsView({
       items: [
         {
           id: 'data_import',
-          label: 'Import Data (CSV)',
+          label: 'Import Data (CSV / XLSX)',
           icon: Upload,
-          keywords: 'data administration import csv upload field mapping mandatory bulk records customers products expenses accounts custom modules',
+          keywords: 'data administration import csv xlsx excel spreadsheet workbook upload field mapping mandatory bulk records customers products expenses accounts custom modules',
         },
         {
           id: 'data_export',
           label: 'Export Data',
           icon: Download,
-          keywords: 'data administration export csv json download backup customers products expenses accounts invoices gstr',
+          keywords: 'data administration export csv xlsx excel json download backup customers products expenses accounts invoices gstr',
         },
         {
           id: 'audit',
@@ -2052,7 +2052,7 @@ export function SettingsView({
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Import CSV records with smart field mapping, export datasets, and inspect immutable audit logs for {activeCompany?.displayName}.
+                  Import CSV or Excel (.xlsx) records with smart field mapping, export datasets, and inspect immutable audit logs for {activeCompany?.displayName}.
                 </p>
               </div>
 
