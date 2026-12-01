@@ -117,7 +117,8 @@ describe('Organization Copy Customization Feature', () => {
     });
     expect(fieldRes.status).toBe(201);
 
-    // C. Custom document template
+    // C. Custom document template (include >500-byte base64 image so template_image_assets is populated)
+    const sampleBase64Logo = 'A'.repeat(600);
     const tmplRes = await request(app, 'POST', '/api/v1/templates', {
       headers: { authorization: `Bearer ${ownerToken}` },
       body: {
@@ -126,13 +127,25 @@ describe('Organization Copy Customization Feature', () => {
         document_purpose: 'INVOICE',
         output_format: 'PDF',
         page_size: 'A4',
-        content_html: '<h1>Master Tax Invoice</h1>',
+        content_html: `<h1>Master Tax Invoice</h1><img src="data:image/png;base64,${sampleBase64Logo}" alt="Logo" />`,
         content_css: 'h1 { color: #4f46e5; }',
       },
     });
     expect(tmplRes.status).toBe(201);
 
-    // D. Custom workflow definition
+    // D. Document sequence rule & falsy company setting
+    await db.query(
+      `INSERT INTO document_sequences (company_id, document_type, prefix, next_number, padding_width, period_key, active)
+       VALUES ($1, 'INVOICE', 'ACM-', 42, 5, 'ALL_TIME', true);`,
+      [sourceCompanyId]
+    );
+    await db.query(
+      `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type)
+       VALUES ($1, 'show_gst_totals', 'false'::jsonb, 'BOOLEAN');`,
+      [sourceCompanyId]
+    );
+
+    // E. Custom workflow definition
     const wfRes = await request(app, 'POST', '/api/v1/workflows', {
       headers: { authorization: `Bearer ${ownerToken}` },
       body: {
@@ -279,13 +292,49 @@ describe('Organization Copy Customization Feature', () => {
     expect(targetFields.rows.length).toBe(1);
     expect(targetFields.rows[0].module_id).toBe(targetModules.rows[0].id);
 
-    // Verify document template was cloned
+    // Verify document template and cloned image asset (with rewritten URL)
+    const sourceAssets = await db.query(
+      `SELECT * FROM template_image_assets WHERE company_id = $1;`,
+      [sourceCompanyId]
+    );
+    expect(sourceAssets.rows.length).toBe(1);
+
+    const targetAssets = await db.query(
+      `SELECT * FROM template_image_assets WHERE company_id = $1;`,
+      [newCompanyId]
+    );
+    expect(targetAssets.rows.length).toBe(1);
+    expect(targetAssets.rows[0].id).not.toBe(sourceAssets.rows[0].id);
+    expect(targetAssets.rows[0].id).toMatch(/^img_/);
+    expect(targetAssets.rows[0].mime_type).toBe('image/png');
+    expect(targetAssets.rows[0].image_data).toBe(sourceAssets.rows[0].image_data);
+
     const targetTemplates = await db.query(
       `SELECT * FROM document_templates WHERE company_id = $1 AND name = 'Custom Luxury Tax Invoice';`,
       [newCompanyId]
     );
     expect(targetTemplates.rows.length).toBe(1);
-    expect(targetTemplates.rows[0].content_html).toBe('<h1>Master Tax Invoice</h1>');
+    expect(targetTemplates.rows[0].content_html).toContain('<h1>Master Tax Invoice</h1>');
+    expect(targetTemplates.rows[0].content_html).toContain(`/api/v1/templates/images/${targetAssets.rows[0].id}`);
+    expect(targetTemplates.rows[0].content_html).not.toContain(sourceAssets.rows[0].id);
+
+    // Verify document sequence cloned with next_number reset to 1
+    const targetSequences = await db.query(
+      `SELECT * FROM document_sequences WHERE company_id = $1 AND document_type = 'INVOICE';`,
+      [newCompanyId]
+    );
+    expect(targetSequences.rows.length).toBe(1);
+    expect(targetSequences.rows[0].prefix).toBe('ACM-');
+    expect(targetSequences.rows[0].padding_width).toBe(5);
+    expect(String(targetSequences.rows[0].next_number)).toBe('1');
+
+    // Verify falsy boolean company setting cloned cleanly
+    const targetSettings = await db.query(
+      `SELECT * FROM company_settings WHERE company_id = $1 AND setting_key = 'show_gst_totals';`,
+      [newCompanyId]
+    );
+    expect(targetSettings.rows.length).toBe(1);
+    expect(targetSettings.rows[0].setting_value).toBe(false);
 
     // Verify workflow definition was cloned
     const targetWorkflows = await db.query(

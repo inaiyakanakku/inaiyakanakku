@@ -72,6 +72,18 @@ export function createCustomizationTransfersRouter(db, authenticate) {
     };
   }
 
+  // Helper: Rewrite cloned template image asset URLs (/api/v1/templates/images/:id)
+  function rewriteTemplateAssetUrls(value, assetIdMap) {
+    if (!value || typeof value !== 'string' || !assetIdMap || assetIdMap.size === 0) {
+      return value;
+    }
+    let updated = value;
+    for (const [oldId, newId] of assetIdMap.entries()) {
+      updated = updated.split(`/api/v1/templates/images/${oldId}`).join(`/api/v1/templates/images/${newId}`);
+    }
+    return updated;
+  }
+
   // Helper: Deep-clone all customizations from source to target
   async function cloneCustomizations(sourceCompanyId, targetCompanyId, userId) {
     // 1. Custom Modules & Custom Fields
@@ -167,7 +179,13 @@ export function createCustomizationTransfersRouter(db, authenticate) {
           id, company_id, entity_type, layout_type, name, fields, sections, settings, is_default
         ) VALUES (
           gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8
-        );`,
+        ) ON CONFLICT (company_id, entity_type, layout_type) DO UPDATE SET
+          name = EXCLUDED.name,
+          fields = EXCLUDED.fields,
+          sections = EXCLUDED.sections,
+          settings = EXCLUDED.settings,
+          is_default = EXCLUDED.is_default,
+          updated_at = now();`,
         [
           targetCompanyId, layout.entity_type, layout.layout_type, layout.name,
           JSON.stringify(layout.fields || []), JSON.stringify(layout.sections || []),
@@ -176,7 +194,37 @@ export function createCustomizationTransfersRouter(db, authenticate) {
       );
     }
 
-    // 3. Document Templates & Versions
+    // 3. Template Image Assets (clone before templates so HTML/CSS image URLs are rewritten to new IDs)
+    const sourceAssets = await db.query(
+      `SELECT * FROM template_image_assets WHERE company_id = $1;`,
+      [sourceCompanyId]
+    );
+
+    const assetIdMap = new Map(); // sourceAssetId -> newAssetId
+
+    for (const asset of sourceAssets.rows) {
+      const newAssetId = `img_${crypto.randomBytes(8).toString('hex')}`;
+      const ext = (asset.mime_type || 'image/png').split('/')[1] || 'png';
+      assetIdMap.set(asset.id, newAssetId);
+
+      await db.query(
+        `INSERT INTO template_image_assets (
+          id, company_id, original_filename, mime_type, byte_size, image_data
+        ) VALUES (
+          $1, $2, $3, $4, $5, $6
+        );`,
+        [
+          newAssetId,
+          targetCompanyId,
+          asset.original_filename || `${newAssetId}.${ext}`,
+          asset.mime_type || 'image/png',
+          Number.isFinite(Number(asset.byte_size)) ? Number(asset.byte_size) : 0,
+          asset.image_data
+        ]
+      );
+    }
+
+    // 4. Document Templates & Versions
     const sourceTemplates = await db.query(
       `SELECT * FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL;`,
       [sourceCompanyId]
@@ -200,7 +248,11 @@ export function createCustomizationTransfersRouter(db, authenticate) {
         [
           newTmplId, targetCompanyId, tmpl.name, tmpl.module_api_name, tmpl.document_purpose, tmpl.output_format || 'PDF',
           tmpl.page_size || 'A4', tmpl.orientation || 'PORTRAIT', tmpl.locale || 'en_IN', tmpl.is_active !== false,
-          !!tmpl.is_default, tmpl.version || 1, tmpl.content_html, tmpl.content_css, tmpl.header_html, tmpl.footer_html,
+          !!tmpl.is_default, tmpl.version || 1,
+          rewriteTemplateAssetUrls(tmpl.content_html, assetIdMap),
+          rewriteTemplateAssetUrls(tmpl.content_css, assetIdMap),
+          rewriteTemplateAssetUrls(tmpl.header_html, assetIdMap),
+          rewriteTemplateAssetUrls(tmpl.footer_html, assetIdMap),
           tmpl.sample_data ? JSON.stringify(tmpl.sample_data) : null, userId, userId, tmpl.description
         ]
       );
@@ -221,32 +273,16 @@ export function createCustomizationTransfersRouter(db, authenticate) {
             $6, $7, $8, $9, $10
           );`,
           [
-            targetCompanyId, newTmplId, ver.version_number, ver.content_html, ver.content_css,
-            ver.header_html, ver.footer_html, ver.allowed_tokens ? JSON.stringify(ver.allowed_tokens) : null,
+            targetCompanyId, newTmplId, ver.version_number,
+            rewriteTemplateAssetUrls(ver.content_html, assetIdMap),
+            rewriteTemplateAssetUrls(ver.content_css, assetIdMap),
+            rewriteTemplateAssetUrls(ver.header_html, assetIdMap),
+            rewriteTemplateAssetUrls(ver.footer_html, assetIdMap),
+            ver.allowed_tokens ? JSON.stringify(ver.allowed_tokens) : null,
             ver.change_summary, userId
           ]
         );
       }
-    }
-
-    // 4. Template Image Assets
-    const sourceAssets = await db.query(
-      `SELECT * FROM template_image_assets WHERE company_id = $1;`,
-      [sourceCompanyId]
-    );
-
-    for (const asset of sourceAssets.rows) {
-      await db.query(
-        `INSERT INTO template_image_assets (
-          id, company_id, asset_name, asset_type, mime_type, file_size_bytes, storage_path, data_url, created_by
-        ) VALUES (
-          gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8
-        );`,
-        [
-          targetCompanyId, asset.asset_name, asset.asset_type, asset.mime_type,
-          asset.file_size_bytes, asset.storage_path, asset.data_url, userId
-        ]
-      );
     }
 
     // 5. Workflow Definitions
@@ -301,7 +337,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
         [
           targetCompanyId, th.theme_preset, th.display_mode, th.custom_primary, th.radius_preset, th.font_preset,
           th.save_button_theme, th.save_button_custom_color, th.cancel_button_theme, th.cancel_button_custom_color,
-          th.extra_settings ? JSON.stringify(th.extra_settings) : null
+          JSON.stringify(th.extra_settings || {})
         ]
       );
     }
@@ -324,7 +360,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
           updated_at = now();`,
         [
           targetCompanyId, setting.setting_key,
-          setting.setting_value ? JSON.stringify(setting.setting_value) : null, setting.value_type
+          JSON.stringify(setting.setting_value ?? {}), setting.value_type
         ]
       );
     }
@@ -372,7 +408,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
       );
     }
 
-    // 10. Document Sequences (clone prefix & style, start from 1)
+    // 10. Document Sequences (clone prefix & padding style, start next_number from 1)
     const sourceSequences = await db.query(
       `SELECT * FROM document_sequences WHERE company_id = $1;`,
       [sourceCompanyId]
@@ -381,17 +417,21 @@ export function createCustomizationTransfersRouter(db, authenticate) {
     for (const seq of sourceSequences.rows) {
       await db.query(
         `INSERT INTO document_sequences (
-          id, company_id, entity_type, prefix, current_number, padding, separator, fiscal_year_format, status
+          id, company_id, document_type, prefix, next_number, padding_width, period_key, active, updated_at
         ) VALUES (
-          gen_random_uuid(), $1, $2, $3, 1, $4, $5, $6, $7
-        ) ON CONFLICT (company_id, entity_type) DO UPDATE SET
+          gen_random_uuid(), $1, $2, $3, 1, $4, $5, $6, now()
+        ) ON CONFLICT (company_id, document_type, period_key) DO UPDATE SET
           prefix = EXCLUDED.prefix,
-          padding = EXCLUDED.padding,
-          separator = EXCLUDED.separator,
-          fiscal_year_format = EXCLUDED.fiscal_year_format;`,
+          padding_width = EXCLUDED.padding_width,
+          active = EXCLUDED.active,
+          updated_at = now();`,
         [
-          targetCompanyId, seq.entity_type, seq.prefix || '', seq.padding || 4,
-          seq.separator || '/', seq.fiscal_year_format || '', seq.status || 'ACTIVE'
+          targetCompanyId,
+          seq.document_type,
+          seq.prefix ?? 'INV-',
+          seq.padding_width || 4,
+          seq.period_key || 'ALL_TIME',
+          seq.active !== false
         ]
       );
     }

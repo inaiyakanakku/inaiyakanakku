@@ -7191,3 +7191,34 @@ Added a **Tax-Inclusive Totals Summary** layout and **GST After Discount** calcu
    - Rendered the matching inclusive post-discount Totals summary across invoice creation, invoice overview ledger, and fallback preview modals for invoices with tax-inclusive items.
 4. **Tests ([`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js))**:
    - Added unit and template compilation tests verifying intra/inter-state `5%` inclusive GST-after-discount calculation, zero penny drift, `${document.gross_total_incl_gst}` token exposure, and paid/unpaid Inclusive Totals HTML compilation.
+
+
+---
+
+## 84. Option to Show Total Section Without GST Breakup
+
+### Summary
+Added an explicit option across templates, invoice previews, detail ledger, and PDF generation to hide the GST section (`Taxable Total`, `CGST`, `SGST`, `IGST`) inside the Totals block while preserving all underlying GST data for GSTR-1 filing:
+1. **Template Compilation Override ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Added `totals_mode: 'no-gst'` resolution (`ctx.document.totals_mode`, `ctx.company.totals_mode`, `data-totals-mode="no-gst"`, `data-totals-format="standard-discount"`, or `data-gst-mode="without-gst"`), rendering only **Total Amount** (`grossTotalInclGst` when tax-inclusive) -> **Discount** -> `Round Off` -> `Invoice Total` / `Already Paid` -> **Total** / **Total / Balance Due** inside `.right-pane`, and stripping `.gst-breakup-box` + GST rows in custom templates without `.right-pane` while keeping payable `grand_total` unchanged.
+2. **Template Editor & Invoice UI Controls ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Updated the `Total -> Discount -> Total (No GST)` Line Items format and added a standalone **Totals Without GST Section** (`TOTALS_NO_GST`) option in the Insert Section modal of [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+   - Added a **Hide GST in Totals** / **Show total without GST section** checkbox in [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), wired to live preview HTML, fallback summary cards, and PDF export (`totals_mode: 'no-gst'`).
+3. **Tests ([`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js))**:
+   - Added tests covering `totals_mode: 'no-gst'` and `data-totals-mode="no-gst"` omission of `Taxable Total` / `CGST` / `SGST` / `GST Breakup` while preserving inclusive totals (`₹1050.00`, `- ₹50.00`, `- ₹400.00`, `₹600.00` and `₹430.00`, `- ₹43.00`, `₹387.00`).
+
+
+---
+
+## 85. Customization Transfer Cloning Fix (`template_image_assets`, `document_sequences`, `company_settings`)
+
+### Summary
+Fixed schema mismatches in [`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js) `cloneCustomizations()` that caused `POST /api/v1/customization-transfers/accept` to fail with `column "asset_name" of relation "template_image_assets" does not exist`:
+1. **`template_image_assets` Cloning & URL Rewriting ([`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js))**:
+   - Aligned insert columns to match `V033__add_template_image_assets.sql` (`id`, `company_id`, `original_filename`, `mime_type`, `byte_size`, `image_data`) using `img_<16-hex>` IDs instead of non-existent columns (`asset_name`, `asset_type`, `file_size_bytes`, `storage_path`, `data_url`, `created_by`).
+   - Cloned `template_image_assets` before `document_templates` and `document_template_versions` and rewrote `/api/v1/templates/images/:id` references across cloned HTML/CSS via `rewriteTemplateAssetUrls()`.
+2. **`document_sequences`, `page_layouts`, `company_theme_settings`, and `company_settings` Alignment**:
+   - Updated `document_sequences` cloning to use the actual `V003` columns (`document_type`, `prefix`, `next_number`, `padding_width`, `period_key`, `active`, `updated_at`) and conflict key `(company_id, document_type, period_key)` with `next_number` reset to `1`.
+   - Added `ON CONFLICT (company_id, entity_type, layout_type) DO UPDATE` for `page_layouts`, `|| {}` fallback for `company_theme_settings.extra_settings`, and nullish coalescing (`?? {}`) for `company_settings.setting_value` so falsy values like `false` do not become `NULL`.
+3. **Regression Tests ([`customization_transfer.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customization_transfer.test.ts))**:
+   - Extended tests with embedded base64 template image extraction/cloning + URL rewriting, `document_sequences` cloning, and boolean `false` `company_settings` cloning.
