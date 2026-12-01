@@ -2178,6 +2178,82 @@ export function extractDropCandidateBlocks(root: HTMLElement): HTMLElement[] {
   return blocks;
 }
 
+/**
+ * Unwraps single-child sheet wrappers (e.g. .swipe-invoice-sheet, [data-canvas-root])
+ * to return the container whose direct children are top-level document sections.
+ */
+export function getSheetContentContainer(root: HTMLElement | null): HTMLElement | null {
+  let container: HTMLElement | null = root;
+  if (!container) return container;
+  while (container.children && container.children.length === 1) {
+    const firstChild = container.firstElementChild as HTMLElement | null;
+    if (!firstChild || firstChild.nodeType !== 1 || !firstChild.children || firstChild.children.length === 0) break;
+    if (['TABLE', 'P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'HR', 'IMG'].includes(firstChild.tagName)) break;
+    container = firstChild;
+  }
+  return container;
+}
+
+/**
+ * Checks whether an element is a flex/grid row layout container whose direct
+ * children sit side-by-side horizontally (e.g. .header-grid, .totals-bank-grid,
+ * [data-block="columns"], or inline display:flex rows).
+ */
+export function isFlexOrGridContainer(el: HTMLElement | null): boolean {
+  if (!el || el.nodeType !== 1) return false;
+  const dataBlock = typeof el.getAttribute === 'function' ? el.getAttribute('data-block') : null;
+  const dataLayout = typeof el.getAttribute === 'function' ? el.getAttribute('data-layout') : null;
+  if (dataBlock === 'columns' || dataBlock === 'totals' || dataLayout === 'row') return true;
+  const cls = typeof el.className === 'string' ? el.className : '';
+  if (/\b(header-grid|totals-bank-grid|bank-content-flex|footer-sign-row)\b/.test(cls)) return true;
+  const inlineStyle = (el.getAttribute?.('style') || '').toLowerCase();
+  if (/display\s*:\s*(?:inline-)?(?:flex|grid)/.test(inlineStyle)) return true;
+  if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+    try {
+      const disp = window.getComputedStyle(el).display;
+      if (disp === 'flex' || disp === 'inline-flex' || disp === 'grid' || disp === 'inline-grid') return true;
+    } catch {
+      // Ignore in mocked/headless environments
+    }
+  }
+  return false;
+}
+
+/**
+ * Resolves any inner target (flex child, left/right pane, column, or table cell/row)
+ * up to its enclosing top-level section row inside the sheet container so full-row
+ * drops (e.g. Line Items on top of an existing section) never split flex/table rows.
+ */
+export function resolveFullRowDropTarget(targetEl: HTMLElement, root: HTMLElement | null): HTMLElement {
+  if (!targetEl || !root) return targetEl;
+  const sheetRoot = getSheetContentContainer(root);
+  let current: HTMLElement = targetEl;
+
+  // Climb out of any table structure (td/th/tr/tbody/thead/table)
+  const tableEl = (current.tagName === 'TABLE' ? current : current.closest?.('table')) as HTMLElement | null;
+  if (tableEl && root.contains(tableEl)) {
+    let outermostTable: HTMLElement = tableEl;
+    let parentTable = outermostTable.parentElement?.closest?.('table') as HTMLElement | null;
+    while (parentTable && root.contains(parentTable)) {
+      outermostTable = parentTable;
+      parentTable = outermostTable.parentElement?.closest?.('table') as HTMLElement | null;
+    }
+    const lineItemsWrap = outermostTable.closest?.('[data-block="line-items"], [data-line-items="true"]') as HTMLElement | null;
+    current = lineItemsWrap && root.contains(lineItemsWrap) ? lineItemsWrap : outermostTable;
+  }
+
+  // Climb to direct section child of sheetRoot (escaping any flex/grid/section sub-wrappers)
+  while (
+    current.parentElement &&
+    current.parentElement !== sheetRoot &&
+    current.parentElement !== root &&
+    !current.parentElement.hasAttribute?.('data-canvas-root')
+  ) {
+    current = current.parentElement;
+  }
+  return current;
+}
+
 // Curated 30 Supported Template Editor Fonts (Sans-serif, Serif, Display, Monospace)
 export const EDITOR_FONT_GROUPS = [
   {
@@ -8396,13 +8472,16 @@ export function RichDocumentEditor({
 
     // 2. Pending drop onto canvas
     const dropInfo = pendingLineItemDropRef.current;
-    if (dropInfo && dropInfo.targetEl && dropInfo.targetEl.parentNode) {
+    if (dropInfo && dropInfo.targetEl && dropInfo.targetEl.parentNode && editableRef.current) {
       const wrapper = document.createElement('div');
       wrapper.innerHTML = snippet.trim();
       const targetEl = dropInfo.targetEl;
       const targetCell = (targetEl.tagName === 'TD' || targetEl.tagName === 'TH')
         ? (targetEl as HTMLTableCellElement)
         : (targetEl.closest('td, th') as HTMLTableCellElement | null);
+      const targetCol = targetEl.getAttribute('data-column-placeholder') === 'true'
+        ? ((targetEl.closest('[data-col="true"]') as HTMLElement | null) || targetEl.parentElement)
+        : (targetEl.hasAttribute('data-col') ? targetEl : (targetEl.closest('[data-col="true"]') as HTMLElement | null));
 
       const firstChild = wrapper.firstElementChild as HTMLElement;
       if (firstChild) {
@@ -8417,8 +8496,9 @@ export function RichDocumentEditor({
           innerTable.style.tableLayout = 'fixed';
         }
 
-        if (targetCell && editableRef.current?.contains(targetCell)) {
-          // Zero cell padding so component can fit 100% flush
+        // Only insert inside a table cell or layout column when explicitly dropped 'inside' an empty placeholder;
+        // full-row drops ('before' / 'after') MUST escape to section level so they never split flex/table sections.
+        if (dropInfo.position === 'inside' && targetCell && editableRef.current.contains(targetCell)) {
           targetCell.style.padding = '0px';
           if (typeof targetCell.style?.setProperty === 'function') {
             targetCell.style.setProperty('padding', '0px', 'important');
@@ -8433,12 +8513,6 @@ export function RichDocumentEditor({
           } else if (!hasCellNonPlaceholderContent(targetCell)) {
             targetCell.innerHTML = '';
             targetCell.appendChild(firstChild);
-          } else if (targetCell.contains(targetEl) && targetEl !== targetCell) {
-            if (dropInfo.position === 'before') {
-              targetEl.before(firstChild);
-            } else {
-              targetEl.after(firstChild);
-            }
           } else {
             targetCell.appendChild(firstChild);
           }
@@ -8463,16 +8537,35 @@ export function RichDocumentEditor({
           return;
         }
 
-        const isEmptyPara =
-          targetEl.tagName === 'P' &&
-          (targetEl.innerHTML === '<br>' || targetEl.innerHTML === '' || targetEl.textContent?.trim() === '');
+        if (dropInfo.position === 'inside' && targetCol && editableRef.current.contains(targetCol)) {
+          const colPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]') ||
+            (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
+          if (colPlaceholder) {
+            colPlaceholder.replaceWith(firstChild);
+          } else {
+            targetCol.appendChild(firstChild);
+          }
+          pendingLineItemDropRef.current = null;
+          syncDomContent();
+          setActiveBlockEl(firstChild);
+          setActiveBlockType('line-items');
+          setBlockOverlayRect(getRelativeRect(firstChild));
+          setLineItemsModalOpen(false);
+          showEditorToast('Line items component placed inside column!', true);
+          return;
+        }
 
-        if (isEmptyPara) {
-          targetEl.parentNode.replaceChild(firstChild, targetEl);
+        const fullRowTarget = resolveFullRowDropTarget(targetEl, editableRef.current);
+        const isEmptyPara =
+          fullRowTarget.tagName === 'P' &&
+          (fullRowTarget.innerHTML === '<br>' || fullRowTarget.innerHTML === '' || fullRowTarget.textContent?.trim() === '');
+
+        if (isEmptyPara && fullRowTarget.parentNode) {
+          fullRowTarget.parentNode.replaceChild(firstChild, fullRowTarget);
         } else if (dropInfo.position === 'before') {
-          targetEl.parentNode.insertBefore(firstChild, targetEl);
+          fullRowTarget.before(firstChild);
         } else {
-          targetEl.after(firstChild);
+          fullRowTarget.after(firstChild);
         }
 
         pendingLineItemDropRef.current = null;
@@ -8995,17 +9088,11 @@ export function RichDocumentEditor({
           // Explicit side-by-side drop requested: place side-by-side next to the table!
           const sideTarget = effectiveTable || targetEl;
           insertSideBySide(sideTarget, newEl, position);
-        } else if (targetCell && editableRef.current?.contains(targetCell)) {
+        } else if (position === 'inside' && targetCell && editableRef.current?.contains(targetCell)) {
           // Dropped inside a table column/cell!
           if (!hasCellNonPlaceholderContent(targetCell)) {
             targetCell.innerHTML = '';
             targetCell.appendChild(newEl);
-          } else if (targetEl !== targetCell && targetCell.contains(targetEl)) {
-            if (position === 'before') {
-              targetEl.before(newEl);
-            } else {
-              targetEl.after(newEl);
-            }
           } else {
             targetCell.appendChild(newEl);
           }
@@ -9013,30 +9100,22 @@ export function RichDocumentEditor({
           afterP.innerHTML = '<br/>';
           afterP.style.cssText = 'margin: 0; line-height: 1; min-height: 0; font-size: 11px; outline: none;';
           newEl.after(afterP);
-        } else if (effectiveTable) {
-          // Target is a table or inside a table: place OUTSIDE the table, before or after
-          if (position === 'before') {
-            effectiveTable.before(newEl);
-          } else {
-            effectiveTable.after(newEl);
-          }
-        } else if (targetCol && editableRef.current?.contains(targetCol)) {
+        } else if (position === 'inside' && targetCol && editableRef.current?.contains(targetCol)) {
           const colPlaceholder = targetCol.querySelector('[data-column-placeholder="true"]') ||
             (targetEl.getAttribute('data-column-placeholder') === 'true' ? targetEl : null);
           if (colPlaceholder) {
             colPlaceholder.replaceWith(newEl);
-          } else if (position === 'before') {
-            targetEl.before(newEl);
-          } else if (position === 'after') {
-            targetEl.after(newEl);
           } else {
             targetCol.appendChild(newEl);
           }
         } else {
+          const fullTarget = editableRef.current
+            ? resolveFullRowDropTarget(effectiveTable || targetEl, editableRef.current)
+            : (effectiveTable || targetEl);
           if (position === 'before') {
-            targetEl.before(newEl);
+            fullTarget.before(newEl);
           } else {
-            targetEl.after(newEl);
+            fullTarget.after(newEl);
           }
         }
         pendingColumnDropRef.current = null;
@@ -15337,7 +15416,13 @@ export function RichDocumentEditor({
       // Determine drop zone:
       // Allow side-by-side placement (left / right) ONLY for non-empty blocks when dragging explicitly near outer side borders
       let pos: 'before' | 'after' | 'left' | 'right' | 'inside';
-      const isFullRowOnly = draggedComponent === 'SPACER' || draggedComponent === 'PAGE_BREAK';
+      const isLineItemsDrag =
+        draggedComponent === 'LINE_ITEMS' ||
+        (!!droppedCanvasEl && (
+          droppedCanvasEl.getAttribute('data-block') === 'line-items' ||
+          droppedCanvasEl.getAttribute('data-line-items') === 'true'
+        ));
+      const isFullRowOnly = draggedComponent === 'SPACER' || draggedComponent === 'PAGE_BREAK' || isLineItemsDrag;
       const isTargetBlockEmpty =
         targetBlock.getAttribute('data-column-placeholder') === 'true' ||
         ((!targetBlock.textContent || !targetBlock.textContent.trim()) &&
@@ -15351,7 +15436,7 @@ export function RichDocumentEditor({
         )
       ) {
         pos = 'inside';
-      } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty) {
+      } else if (!isInsideCol && !isInsideCell && !isFullRowOnly && !isTargetBlockEmpty && !isFlexOrGridContainer(targetBlock.parentElement)) {
         const sideThreshold = isTargetTableOrLineItems
           ? Math.max(Math.min(width * 0.35, 200), 60)
           : Math.min(width * 0.15, 60);
@@ -15374,22 +15459,38 @@ export function RichDocumentEditor({
         pos = relY < height * 0.5 ? 'before' : 'after';
       }
 
+      // Whenever a full-row indicator ('before'/'after') is shown for Line Items / full-row blocks
+      // or over a flex/grid container child without [data-col], promote targetBlock & rect to the enclosing section row
+      let effectiveDropBlock = targetBlock;
+      if (
+        pos !== 'inside' &&
+        (isFullRowOnly || (isFlexOrGridContainer(targetBlock.parentElement) && !isInsideCol))
+      ) {
+        const promoted = resolveFullRowDropTarget(targetBlock, editableRef.current);
+        if (promoted && editableRef.current.contains(promoted)) {
+          effectiveDropBlock = promoted;
+          const promotedRect = promoted.getBoundingClientRect();
+          pos = mouseY < promotedRect.top + promotedRect.height * 0.5 ? 'before' : 'after';
+        }
+      }
+      const effectiveRect = effectiveDropBlock === targetBlock ? rect : effectiveDropBlock.getBoundingClientRect();
+
       const z = zoomScaleRef.current || 1;
       const unscaledPaperHeight = paperBounds.height / z;
       let yPos: number;
       if (pos === 'before') {
-        yPos = (rect.top - paperBounds.top) / z;
+        yPos = (effectiveRect.top - paperBounds.top) / z;
       } else if (pos === 'after') {
-        yPos = (rect.bottom - paperBounds.top) / z;
+        yPos = (effectiveRect.bottom - paperBounds.top) / z;
       } else {
-        yPos = (rect.top + rect.height / 2 - paperBounds.top) / z;
+        yPos = (effectiveRect.top + effectiveRect.height / 2 - paperBounds.top) / z;
       }
 
       setDropTargetInfo({
-        targetEl: targetBlock,
+        targetEl: effectiveDropBlock,
         position: pos,
         yOffset: Math.max(12, Math.min(unscaledPaperHeight - 12, yPos)),
-        rect: unscaleRectByZoom(rect, paperBounds, z),
+        rect: unscaleRectByZoom(effectiveRect, paperBounds, z),
       });
     }
   };
@@ -15455,11 +15556,13 @@ export function RichDocumentEditor({
         }
 
         if (isDroppedMajorGrid && effectiveTable && !target.closest('td, th')) {
-          const reorderTarget = effectiveTable || target.closest('table') || target;
-          if (dropTargetInfo.position === 'before') {
-            reorderTarget.before(droppedCanvasEl);
-          } else {
-            reorderTarget.after(droppedCanvasEl);
+          const reorderTarget = resolveFullRowDropTarget(effectiveTable || target, editableRef.current);
+          if (reorderTarget !== droppedCanvasEl && !droppedCanvasEl.contains(reorderTarget)) {
+            if (dropTargetInfo.position === 'before') {
+              reorderTarget.before(droppedCanvasEl);
+            } else {
+              reorderTarget.after(droppedCanvasEl);
+            }
           }
           syncDomContent();
           showEditorToast('Component reordered next to table!', true);
@@ -15477,7 +15580,12 @@ export function RichDocumentEditor({
           ? (target as HTMLTableCellElement)
           : (target.closest('td, th') as HTMLTableCellElement | null);
 
-        if (targetCell && editableRef.current?.contains(targetCell) && !targetCell.contains(droppedCanvasEl)) {
+        if (
+          targetCell &&
+          editableRef.current?.contains(targetCell) &&
+          !targetCell.contains(droppedCanvasEl) &&
+          !(isDroppedMajorGrid && (dropTargetInfo.position === 'before' || dropTargetInfo.position === 'after'))
+        ) {
           if (!hasCellNonPlaceholderContent(targetCell)) {
             targetCell.innerHTML = '';
             targetCell.appendChild(droppedCanvasEl);
@@ -15497,6 +15605,15 @@ export function RichDocumentEditor({
           let reorderTarget = target;
           if (['TR', 'TD', 'TH', 'TBODY', 'THEAD'].includes(reorderTarget.tagName)) {
             reorderTarget = reorderTarget.closest('table') || reorderTarget;
+          }
+          if (
+            dropTargetInfo.position === 'before' ||
+            dropTargetInfo.position === 'after' ||
+            isDroppedMajorGrid
+          ) {
+            if (isDroppedMajorGrid || isFlexOrGridContainer(reorderTarget.parentElement)) {
+              reorderTarget = resolveFullRowDropTarget(reorderTarget, editableRef.current);
+            }
           }
           if (reorderTarget !== droppedCanvasEl && !droppedCanvasEl.contains(reorderTarget)) {
             if (dropTargetInfo.position === 'before') {
@@ -15783,11 +15900,12 @@ export function RichDocumentEditor({
         return;
       }
 
-      if (isMajorGrid && effectiveTable && !targetCell) {
+      if (isMajorGrid && effectiveTable && (!targetCell || dropTargetInfo.position === 'before' || dropTargetInfo.position === 'after')) {
+        const fullTarget = resolveFullRowDropTarget(effectiveTable, editableRef.current);
         if (dropTargetInfo.position === 'before') {
-          effectiveTable.before(newElement);
+          fullTarget.before(newElement);
         } else {
-          effectiveTable.after(newElement);
+          fullTarget.after(newElement);
         }
         syncDomContent();
         setActiveBlockEl(newElement);
@@ -15796,7 +15914,7 @@ export function RichDocumentEditor({
         setBlockOverlayRect(getRelativeRect(newElement));
         setDropTargetInfo(null);
         setDraggedComponent(null);
-        showEditorToast(`Placed ${compType.toLowerCase()} next to table!`, true);
+        showEditorToast(`Placed ${compType.toLowerCase()} cleanly in full row!`, true);
         return;
       }
 
@@ -15880,11 +15998,12 @@ export function RichDocumentEditor({
       }
 
       // Check if dropped inside a column of a multi-column flex row or onto a column placeholder
+      // (For full-row major grids dropped with before/after, escape to section row rather than trapping inside a column)
       const targetCol = target.getAttribute('data-column-placeholder') === 'true'
         ? (target.closest('[data-col="true"]') as HTMLElement | null || target.parentElement)
         : (target.hasAttribute('data-col') ? target : (target.closest('[data-col="true"]') as HTMLElement | null));
 
-      if (targetCol && editableRef.current?.contains(targetCol)) {
+      if (targetCol && editableRef.current?.contains(targetCol) && (!isMajorGrid || dropTargetInfo.position === 'inside')) {
         newElement.style.width = '100%';
         newElement.style.maxWidth = '100%';
         newElement.style.boxSizing = 'border-box';
@@ -15945,14 +16064,8 @@ export function RichDocumentEditor({
         }
       }
 
-      // Normalize target to the top-level block child of editable canvas
-      while (
-        target.parentElement &&
-        target.parentElement !== editableRef.current &&
-        !target.parentElement.hasAttribute('data-canvas-root')
-      ) {
-        target = target.parentElement;
-      }
+      // Normalize target to the top-level section child of the sheet container when placing full-row blocks
+      target = resolveFullRowDropTarget(target, editableRef.current);
 
       // If the target element is an empty paragraph or empty block, replace it directly spanning the entire row at 100% width
       const isTargetEmpty =
