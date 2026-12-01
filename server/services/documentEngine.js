@@ -1607,7 +1607,10 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   const finalQrUrl = qrUrl || rawPaymentQr || '/sample-payment-qr.png';
   const hasQr = Boolean(qrUrl || (shouldShowQr && finalQrUrl));
   if (shouldShowQr && hasQr) {
-    const qrImgBlock = `<div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;"><img src="${escapeHtml(finalQrUrl)}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" /></div>`;
+    const safeQrSrc = /^(https?:\/\/|data:image\/|\/)/i.test(String(finalQrUrl || '').trim())
+      ? escapeHtml(finalQrUrl)
+      : '/sample-payment-qr.png';
+    const qrImgBlock = `<div class="bank-qr-col" style="flex-shrink: 0; text-align: center; margin-left: auto;"><img src="${safeQrSrc}" alt="Scan to Pay" class="payment-qr-img" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" /></div>`;
 
     if (!compiled.includes(qrUrl) && !compiled.includes('bank-qr-col') && !compiled.includes('alt="Scan to Pay"')) {
       if (compiled.includes('bank-subgrid')) {
@@ -2113,6 +2116,14 @@ function findMatchingDiv(html, startIndex) {
  */
 export function sanitizeDocumentHtml(rawHtml) {
   let s = String(rawHtml || '');
+
+  // 0. Strip dangerous XSS tags, inline event handlers, and javascript:/vbscript:/data:text/html URIs
+  s = s
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<(iframe|object|embed|applet|base|form)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(?:iframe|object|embed|applet|base|meta)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[\s\S]*?\2/gi, '$1=$2#$2');
 
   // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
   // Preserving borders, backgrounds, margins, padding, and border-radius.

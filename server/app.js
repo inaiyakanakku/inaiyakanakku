@@ -1,7 +1,12 @@
 import express from 'express';
-import cors from 'cors';
 import crypto from 'crypto';
-import { createAuthMiddleware } from './middleware/auth.js';
+import { createAuthMiddleware, requirePermission } from './middleware/auth.js';
+import {
+  blockSensitiveStaticPaths,
+  createCorsMiddleware,
+  createRateLimiter,
+  securityHeaders,
+} from './middleware/security.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createMeRouter } from './routes/me.js';
 import { createCompaniesRouter } from './routes/companies.js';
@@ -37,14 +42,53 @@ import { createCustomizationTransfersRouter } from './routes/customizationTransf
 
 export function createApp(db) {
   const app = express();
+  const isProd = process.env.NODE_ENV === 'production';
 
-  // Basic security and parsing middleware
-  app.use(cors());
-  app.use(express.json({ limit: '100mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '100mb' }));
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
-  // Handle body parser errors immediately as structured JSON
+  // Security headers, sensitive path blocking, strict CORS, and bounded body parsing
+  app.use(blockSensitiveStaticPaths);
+  app.use(securityHeaders);
+  app.use(createCorsMiddleware());
+  app.use(express.json({ limit: '15mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '15mb' }));
+
+  // Rate limiters (automatically bypassed under Vitest/test unless explicitly enforced)
+  const authRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 25,
+    keyPrefix: 'auth',
+    message: 'Too many authentication attempts. Please wait before trying again.',
+  });
+  const publicFormRateLimiter = createRateLimiter({
+    windowMs: 15 * 60 * 1000,
+    max: 40,
+    keyPrefix: 'public-form',
+    message: 'Too many form submissions from this IP. Please try again later.',
+  });
+  const apiRateLimiter = createRateLimiter({
+    windowMs: 60 * 1000,
+    max: 300,
+    keyPrefix: 'api',
+    message: 'Rate limit exceeded. Please slow down API requests.',
+  });
+
+  app.use('/api/v1/auth/login', authRateLimiter);
+  app.use('/api/v1/auth/register', authRateLimiter);
+  app.use('/api/v1/forms/public', publicFormRateLimiter);
+  app.use('/api/v1', apiRateLimiter);
+
+  // Handle CORS & body parser errors cleanly as structured JSON
   app.use((err, req, res, next) => {
+    if (err && typeof err.message === 'string' && err.message.startsWith('CORS policy:')) {
+      return res.status(403).json({
+        error: {
+          code: 'CORS_FORBIDDEN',
+          message: 'Origin not permitted by CORS policy.',
+        },
+      });
+    }
     if (err && (err.type === 'entity.too.large' || err.status === 413)) {
       return res.status(413).json({
         error: {
@@ -65,11 +109,18 @@ export function createApp(db) {
 
   const authenticate = createAuthMiddleware(db);
 
-  // Platform Baseline: Health and Version endpoints
+  // Platform Baseline: Health and Version endpoints (internal details hidden in production)
   app.get('/api/v1/health', async (req, res) => {
     try {
       const dbCheck = await db.query('SELECT 1 AS alive;');
       const isAlive = dbCheck.rows.length > 0 && dbCheck.rows[0].alive === 1;
+
+      if (isProd) {
+        return res.status(200).json({
+          status: isAlive ? 'healthy' : 'degraded',
+          timestamp: new Date().toISOString(),
+        });
+      }
 
       return res.status(200).json({
         status: isAlive ? 'healthy' : 'degraded',
@@ -85,13 +136,21 @@ export function createApp(db) {
         status: 'unhealthy',
         error: {
           code: 'DATABASE_DISCONNECTED',
-          message: 'Unable to communicate with PostgreSQL system of record.',
+          message: 'Service temporarily unavailable.',
         },
       });
     }
   });
 
-  app.get('/api/v1/version', (req, res) => {
+  const requireDocsAccessInProd = (req, res, next) => {
+    if (!isProd) return next();
+    if (process.env.ENABLE_API_DOCS !== 'true') {
+      return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Endpoint does not exist.' } });
+    }
+    return authenticate(req, res, () => requirePermission('company:manage')(req, res, next));
+  };
+
+  app.get('/api/v1/version', requireDocsAccessInProd, (req, res) => {
     res.status(200).json({
       name: 'Billing & Business Management Platform API',
       version: '1.0.0-phase1',
@@ -100,8 +159,8 @@ export function createApp(db) {
     });
   });
 
-  // OpenAPI Specification endpoint
-  app.get('/api/v1/openapi.json', (req, res) => {
+  // OpenAPI Specification endpoint (gated in production)
+  app.get('/api/v1/openapi.json', requireDocsAccessInProd, (req, res) => {
     res.status(200).json({
       openapi: '3.0.3',
       info: {
@@ -230,13 +289,18 @@ export function createApp(db) {
     });
   });
 
-  // Standardized Error Handler (Never leak SQL stacks to client)
+  // Standardized Error Handler (Never leak SQL stacks or internal messages in production)
   app.use((err, req, res, next) => {
     console.error(`[UnhandledError] Request ID ${req.id}:`, err);
-    res.status(err.status || 500).json({
+    const status = err.status || 500;
+    const safeMessage =
+      isProd && status >= 500
+        ? 'An unexpected internal error occurred.'
+        : err.message || 'An unexpected error occurred.';
+    res.status(status).json({
       error: {
         code: err.code || 'INTERNAL_SERVER_ERROR',
-        message: err.message || 'An unexpected error occurred.',
+        message: safeMessage,
         requestId: req.id,
       },
     });

@@ -26,6 +26,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -176,6 +177,35 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
     }));
     exportToCSV(`stock_summary_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
     notifySuccess(`Exported ${selected.length} items to CSV.`);
+  };
+
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+
+  const handleBulkDeleteMovements = async () => {
+    if (selectedMovementIds.size === 0) return;
+    const ids = Array.from(selectedMovementIds);
+    setBulkProcessing(true);
+    try {
+      const res = await fetch('/api/v1/inventory/movements/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} stock movement(s) to Recycle Bin.`);
+      setSelectedMovementIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadInventoryData();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
+    } finally {
+      setBulkProcessing(false);
+    }
   };
 
   const handleBulkExportMovementsCSV = () => {
@@ -1160,14 +1190,34 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
           onClearSelection={() => setSelectedMovementIds(new Set())}
         >
           <BulkActionButton
+            variant="destructive"
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={() => setShowBulkDeleteConfirm(true)}
+            disabled={bulkProcessing}
+          >
+            {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+          </BulkActionButton>
+          <BulkActionButton
             variant="default"
             icon={<Download className="h-3.5 w-3.5" />}
             onClick={handleBulkExportMovementsCSV}
+            disabled={bulkProcessing}
           >
             Export CSV
           </BulkActionButton>
         </BulkActionBar>
       )}
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Stock Movements?"
+        description={`Move ${selectedMovementIds.size} selected stock movement(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDeleteMovements}
+      />
     </div>
   );
 }

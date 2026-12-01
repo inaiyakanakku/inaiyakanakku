@@ -12,12 +12,8 @@ export function createAuthMiddleware(db) {
   return async function authenticate(req, res, next) {
     let token = null;
     const authHeader = req.headers.authorization;
-    if (authHeader && authHeader.startsWith('Bearer ')) {
+    if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
       token = authHeader.substring(7).trim();
-    } else if (req.query?.token && typeof req.query.token === 'string') {
-      token = req.query.token.trim();
-    } else if (req.query?.auth_token && typeof req.query.auth_token === 'string') {
-      token = req.query.auth_token.trim();
     }
 
     if (!token) {

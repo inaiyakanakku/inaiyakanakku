@@ -7,6 +7,7 @@ import {
   buildRecordLookup,
   serializeRecord,
 } from '../services/idAllocator.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createTasksRouter(db, authenticate) {
   const router = express.Router();
@@ -26,7 +27,7 @@ export function createTasksRouter(db, authenticate) {
         FROM tasks t
         LEFT JOIN users creator ON t.created_by = creator.id
         LEFT JOIN users assignee ON t.assigned_to = assignee.id
-        WHERE t.company_id = $1
+        WHERE t.company_id = $1 AND t.deleted_at IS NULL
       `;
       const params = [companyId];
       let paramIndex = 2;
@@ -50,7 +51,7 @@ export function createTasksRouter(db, authenticate) {
       params.push(parseInt(limit, 10), parseInt(offset, 10));
 
       const result = await db.query(query, params);
-      const countRes = await db.query(`SELECT COUNT(*) AS total FROM tasks WHERE company_id = $1;`, [companyId]);
+      const countRes = await db.query(`SELECT COUNT(*) AS total FROM tasks WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]);
 
       return res.status(200).json({
         data: serializeRecord(result.rows),
@@ -74,7 +75,10 @@ export function createTasksRouter(db, authenticate) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
-      const taskRes = await db.query(`SELECT * FROM tasks WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, req.company.id]);
+      const taskRes = await db.query(
+        `SELECT * FROM tasks WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
+        [lookup.param, req.company.id]
+      );
       if (taskRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
       const task = taskRes.rows[0];
@@ -289,7 +293,7 @@ export function createTasksRouter(db, authenticate) {
     }
   });
 
-  // DELETE /api/v1/tasks/:id
+  // DELETE /api/v1/tasks/:id (Soft delete to Recycle Bin)
   const handleDeleteTask = async (req, res) => {
     try {
       const lookup = buildRecordLookup(req.params.id, '', 1);
@@ -298,8 +302,11 @@ export function createTasksRouter(db, authenticate) {
       }
 
       const taskRes = await db.query(
-        `SELECT id, title FROM tasks WHERE ${lookup.clause} AND company_id = $2;`,
-        [lookup.param, req.company.id]
+        `UPDATE tasks
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL
+          RETURNING id, public_id, title;`,
+        [lookup.param, req.company.id, req.user?.id || null]
       );
 
       if (taskRes.rows.length === 0) {
@@ -307,23 +314,31 @@ export function createTasksRouter(db, authenticate) {
       }
 
       const task = taskRes.rows[0];
-
-      // First delete any comments associated with the task
-      await db.query(`DELETE FROM task_comments WHERE task_id = $1 AND company_id = $2;`, [task.id, req.company.id]);
-
-      await db.query(
-        `DELETE FROM tasks
-         WHERE id = $1 AND company_id = $2;`,
-        [task.id, req.company.id]
-      );
-
       return res.status(200).json({
-        data: { message: `Task '${task.title}' deleted successfully.` }
+        data: { message: `Task '${task.title}' moved to Recycle Bin.` }
       });
     } catch (err) {
-      return res.status(500).json({ error: { code: 'TASK_DELETE_ERROR', message: err.message || 'Failed to delete task.' } });
+      return res.status(500).json({ error: { code: 'TASK_DELETE_ERROR', message: 'Failed to delete task.' } });
     }
   };
+
+  router.post('/bulk-delete', authenticate, requirePermission('tasks:manage'), async (req, res) => {
+    try {
+      const ids = req.body?.taskIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'tasks',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete selected tasks.' } });
+    }
+  });
 
   router.delete('/:id', authenticate, requirePermission('tasks:manage'), handleDeleteTask);
   router.delete('/:id/delete', authenticate, requirePermission('tasks:manage'), handleDeleteTask);

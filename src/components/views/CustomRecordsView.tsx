@@ -34,6 +34,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, parseCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
@@ -115,7 +116,7 @@ export function CustomRecordsView({
   const [records, setRecords] = useState<CustomRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ACTIVE');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE'>('ACTIVE');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
@@ -139,6 +140,7 @@ export function CustomRecordsView({
   // Multi-select & Bulk operations
   const [selectedRecordIds, setSelectedRecordIds] = useState<Set<string>>(new Set());
   const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
 
   // Clear selections when module or status filter changes
   useEffect(() => {
@@ -162,47 +164,27 @@ export function CustomRecordsView({
     }
   };
 
-  const handleBulkArchive = async () => {
-    if (selectedRecordIds.size === 0) return;
+  const handleBulkDelete = async () => {
+    if (selectedRecordIds.size === 0 || !selectedModuleApi) return;
     const ids = Array.from(selectedRecordIds);
     setBulkProcessing(true);
     try {
-      await Promise.all(
-        ids.map((id) =>
-          fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/archive`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-          })
-        )
-      );
-      notifySuccess(`Archived ${ids.length} records.`);
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/bulk-delete`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} record(s) to Recycle Bin.`);
       setSelectedRecordIds(new Set());
+      setShowBulkDeleteConfirm(false);
       loadModuleData();
     } catch (err: any) {
-      notifyError(err.message || 'Bulk archive failed');
-    } finally {
-      setBulkProcessing(false);
-    }
-  };
-
-  const handleBulkRestore = async () => {
-    if (selectedRecordIds.size === 0) return;
-    const ids = Array.from(selectedRecordIds);
-    setBulkProcessing(true);
-    try {
-      await Promise.all(
-        ids.map((id) =>
-          fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/restore`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-          })
-        )
-      );
-      notifySuccess(`Restored ${ids.length} records.`);
-      setSelectedRecordIds(new Set());
-      loadModuleData();
-    } catch (err: any) {
-      notifyError(err.message || 'Bulk restore failed');
+      notifyError(err.message || 'Bulk delete failed');
     } finally {
       setBulkProcessing(false);
     }
@@ -290,7 +272,7 @@ export function CustomRecordsView({
 
       // Fetch records
       const params = new URLSearchParams();
-      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+      params.append('status', 'ACTIVE');
       if (search.trim()) params.append('search', search.trim());
 
       const recRes = await fetch(`/api/v1/modules/${selectedModuleApi}/records?${params.toString()}`, {
@@ -486,15 +468,15 @@ export function CustomRecordsView({
   };
 
   const handleArchive = async (id: string, recordNum?: string) => {
-    if (!confirm(`Archive record ${recordNum || id}?`)) return;
+    if (!confirm(`Delete record ${recordNum || id} and move to Recycle Bin?`)) return;
     try {
-      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}/archive`, {
-        method: 'POST',
+      const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}`, {
+        method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Archive error');
-      const msg = 'Record archived.';
+      if (!res.ok) throw new Error(data.error?.message || 'Delete error');
+      const msg = 'Record moved to Recycle Bin.';
       setSuccessMessage(msg);
       notifySuccess(msg);
       setTimeout(() => setSuccessMessage(null), 3000);
@@ -1127,20 +1109,9 @@ export function CustomRecordsView({
         </form>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-muted-foreground font-medium">Status:</span>
-          {(['ACTIVE', 'ALL', 'ARCHIVED'] as const).map((st) => (
-            <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                statusFilter === st
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'bg-muted/50 text-muted-foreground hover:bg-muted'
-              }`}
-            >
-              {st}
-            </button>
-          ))}
+          <span className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary text-primary-foreground shadow-xs">
+            Active ({records.length})
+          </span>
 
           <Button variant="outline" size="sm" onClick={loadModuleData} disabled={loading} className="gap-1 text-xs">
             <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1272,8 +1243,8 @@ export function CustomRecordsView({
                           onEdit={() => handleOpenEditModal(rec)}
                           editLabel="Edit Record"
                           onDelete={() => handleArchive(rec.id, rec.record_number)}
-                          deleteLabel={rec.status === 'ACTIVE' ? 'Archive Record' : 'Delete Record'}
-                          deleteConfirmMessage={`Are you sure you want to archive record #${rec.record_number || rec.id.slice(0, 8)}?`}
+                          deleteLabel="Delete Record"
+                          deleteConfirmMessage={`Move record #${rec.record_number || rec.id.slice(0, 8)} to the Recycle Bin?`}
                           extraItems={[
                             {
                               id: 'notes',
@@ -1661,20 +1632,12 @@ export function CustomRecordsView({
         onClearSelection={() => setSelectedRecordIds(new Set())}
       >
         <BulkActionButton
-          variant="outline"
-          icon={<Archive className="h-3.5 w-3.5" />}
-          onClick={handleBulkArchive}
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
           disabled={bulkProcessing}
         >
-          {bulkProcessing ? 'Archiving...' : 'Archive Selected'}
-        </BulkActionButton>
-        <BulkActionButton
-          variant="outline"
-          icon={<RotateCcw className="h-3.5 w-3.5" />}
-          onClick={handleBulkRestore}
-          disabled={bulkProcessing}
-        >
-          {bulkProcessing ? 'Restoring...' : 'Restore Selected'}
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
         </BulkActionButton>
         <BulkActionButton
           variant="default"
@@ -1685,6 +1648,17 @@ export function CustomRecordsView({
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Records?"
+        description={`Move ${selectedRecordIds.size} selected record(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDelete}
+      />
 
       {/* Document Settings Slide-over Drawer */}
       <DocumentSettingsModal

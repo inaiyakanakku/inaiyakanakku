@@ -91,6 +91,14 @@ function findMatchingDiv(html: string, startIndex: number): number {
 export function sanitizeDocumentHtml(rawHtml: string): string {
   let s = String(rawHtml || '');
 
+  // 0. Strip dangerous XSS tags, inline event handlers, and javascript:/vbscript:/data:text/html URIs
+  s = s
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<(iframe|object|embed|applet|base|form)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+    .replace(/<(?:iframe|object|embed|applet|base|meta)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src|action|formaction|xlink:href)\s*=\s*(["'])\s*(?:javascript:|vbscript:|data\s*:\s*text\/html)[\s\S]*?\2/gi, '$1=$2#$2');
+
   // 1. Sanitize all table elements: force 100% width, table-layout fixed, max-width 100%
   // Preserving borders, backgrounds, margins, padding, and border-radius.
   // Tables with border-radius or explicit separate collapse KEEP border-collapse: separate; border-spacing: 0;

@@ -2,6 +2,7 @@ import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createProductsRouter(db, authenticate) {
   const router = express.Router();
@@ -12,7 +13,7 @@ export function createProductsRouter(db, authenticate) {
       const result = await db.query(
         `SELECT pc.*, COUNT(p.id) AS product_count
          FROM product_categories pc
-         LEFT JOIN products p ON pc.id = p.category_id AND p.sale_status != 'ARCHIVED'
+         LEFT JOIN products p ON pc.id = p.category_id AND p.sale_status != 'ARCHIVED' AND p.deleted_at IS NULL
          WHERE pc.company_id = $1
          GROUP BY pc.id
          ORDER BY pc.display_order ASC, pc.name ASC;`,
@@ -54,7 +55,7 @@ export function createProductsRouter(db, authenticate) {
     try {
       // Check for dependent products
       const countCheck = await db.query(
-        `SELECT COUNT(*) AS total FROM products WHERE category_id = $1 AND company_id = $2;`,
+        `SELECT COUNT(*) AS total FROM products WHERE category_id = $1 AND company_id = $2 AND deleted_at IS NULL;`,
         [req.params.id, req.company.id]
       );
       const total = parseInt(countCheck.rows[0].total, 10);
@@ -97,11 +98,13 @@ export function createProductsRouter(db, authenticate) {
         LEFT JOIN product_pricing_profiles ppp ON p.id = ppp.product_id
         LEFT JOIN product_sales_options pso ON p.id = pso.product_id AND pso.active = true
         WHERE p.company_id = $1
+          AND p.deleted_at IS NULL
+          AND p.sale_status != 'ARCHIVED'
       `;
       const params = [companyId];
       let paramIndex = 2;
 
-      if (saleStatus && saleStatus !== 'ALL') {
+      if (saleStatus && saleStatus !== 'ALL' && saleStatus !== 'ARCHIVED') {
         query += ` AND p.sale_status = $${paramIndex++}`;
         params.push(saleStatus);
       }
@@ -153,7 +156,10 @@ export function createProductsRouter(db, authenticate) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
-      const prodRes = await db.query(`SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2;`, [lookup.param, companyId]);
+      const prodRes = await db.query(
+        `SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
+        [lookup.param, companyId]
+      );
       if (prodRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
       const prod = prodRes.rows[0];
@@ -536,7 +542,7 @@ export function createProductsRouter(db, authenticate) {
                 ppp.selling_mode, ppp.per_kg_rate, ppp.unit_rate, ppp.unit_label
          FROM products p
          JOIN product_pricing_profiles ppp ON p.id = ppp.product_id
-         WHERE p.id = $1 AND p.company_id = $2;`,
+         WHERE p.id = $1 AND p.company_id = $2 AND p.deleted_at IS NULL;`,
         [productId, companyId]
       );
 
@@ -653,43 +659,57 @@ export function createProductsRouter(db, authenticate) {
     }
   });
 
-  // 9. DELETE /api/v1/products/:id (Safe Delete or Archive Product)
+  // 9. DELETE /api/v1/products/:id (Soft delete to Recycle Bin)
   const handleDeleteProduct = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      // Check if product is referenced in invoices
-      const invoiceCheck = await db.query(
-        `SELECT COUNT(*) AS total FROM invoice_items WHERE product_id = $1;`,
-        [id]
-      ).catch(() => ({ rows: [{ total: 0 }] }));
-
-      const inUse = parseInt(invoiceCheck.rows[0]?.total || 0, 10);
-      if (inUse > 0) {
-        await db.query(
-          `UPDATE products SET sale_status = 'ARCHIVED', updated_at = now() WHERE id = $1 AND company_id = $2;`,
-          [id, companyId]
-        );
-        return res.status(200).json({ success: true, message: 'Product archived successfully due to historical records.', data: { id, archived: true } });
+      const lookup = buildRecordLookup(id, '', 1);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
-      await db.exec('BEGIN;');
-      await db.query(`DELETE FROM product_pricing WHERE product_id = $1;`, [id]);
-      const delRes = await db.query(`DELETE FROM products WHERE id = $1 AND company_id = $2 RETURNING id;`, [id, companyId]);
-      await db.exec('COMMIT;');
+      const delRes = await db.query(
+        `UPDATE products
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL
+          RETURNING id, public_id, name;`,
+        [lookup.param, companyId, req.user?.id || null]
+      );
 
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product not found.' } });
       }
 
-      return res.status(200).json({ success: true, message: 'Product deleted successfully.', data: { id } });
+      return res.status(200).json({
+        success: true,
+        message: 'Product moved to Recycle Bin.',
+        data: { id: delRes.rows[0].public_id || delRes.rows[0].id },
+      });
     } catch (err) {
-      await db.exec('ROLLBACK;').catch(() => {});
       console.error('[ProductsRoute] Delete error:', err);
-      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete product.' } });
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: 'Failed to delete product.' } });
     }
   };
+
+  router.post('/bulk-delete', authenticate, requirePermission('products:manage'), async (req, res) => {
+    try {
+      const ids = req.body?.productIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'products',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete selected products.' } });
+    }
+  });
 
   router.delete('/:id', authenticate, requirePermission('products:manage'), handleDeleteProduct);
   router.delete('/:id/delete', authenticate, requirePermission('products:manage'), handleDeleteProduct);

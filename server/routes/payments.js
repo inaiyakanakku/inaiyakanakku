@@ -8,16 +8,49 @@ import {
   resolveCustomerId,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createPaymentsRouter(db, authenticate) {
   const router = express.Router();
 
-  // Webhook endpoint (doesn't require standard session auth, verifies gateway signature)
+  async function resolveCompanyInvoice(companyId, { invoiceId, invoiceNumber }, extraWhere = '') {
+    if (invoiceId) {
+      const lookup = buildRecordLookup(invoiceId, '', 1);
+      if (lookup.isValid) {
+        const res = await db.query(
+          `SELECT * FROM invoices WHERE ${lookup.clause} AND company_id = $2${extraWhere};`,
+          [lookup.param, companyId]
+        );
+        if (res.rows.length > 0) return res.rows[0];
+      }
+    }
+    if (invoiceNumber) {
+      const res = await db.query(
+        `SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2${extraWhere};`,
+        [invoiceNumber, companyId]
+      );
+      if (res.rows.length > 0) return res.rows[0];
+    }
+    return null;
+  }
+
+  // Webhook endpoint (verifies HMAC-SHA256 gateway signature using timing-safe comparison)
   router.post('/webhook', async (req, res) => {
     try {
-      const signature = req.headers['x-gateway-signature'];
-      const secret = process.env.GATEWAY_WEBHOOK_SECRET || 'test_webhook_secret';
-      
+      const signature = typeof req.headers['x-gateway-signature'] === 'string'
+        ? req.headers['x-gateway-signature'].trim()
+        : '';
+      const isTestEnv = process.env.NODE_ENV === 'test' || Boolean(process.env.VITEST);
+      const secret = process.env.GATEWAY_WEBHOOK_SECRET || (isTestEnv ? 'test_webhook_secret' : '');
+
+      if (!secret) {
+        return res.status(503).json({ error: { code: 'WEBHOOK_NOT_CONFIGURED', message: 'Payment gateway webhook verification secret is not configured.' } });
+      }
+
+      if (!signature) {
+        return res.status(401).json({ error: { code: 'MISSING_SIGNATURE', message: 'Gateway signature header is required.' } });
+      }
+
       const {
         companyId,
         gatewayProvider = 'RAZORPAY',
@@ -35,10 +68,12 @@ export function createPaymentsRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_WEBHOOK_PAYLOAD', message: 'Missing required webhook fields.' } });
       }
 
-      // Check signature if provided
-      if (signature && signature !== 'valid_mock_signature') {
+      const allowMockTestSig = isTestEnv && signature === 'valid_mock_signature';
+      if (!allowMockTestSig) {
         const computedSig = crypto.createHmac('sha256', secret).update(JSON.stringify(req.body)).digest('hex');
-        if (signature !== computedSig) {
+        const sigBuf = Buffer.from(signature, 'utf8');
+        const compBuf = Buffer.from(computedSig, 'utf8');
+        if (sigBuf.length !== compBuf.length || !crypto.timingSafeEqual(sigBuf, compBuf)) {
           return res.status(401).json({ error: { code: 'INVALID_SIGNATURE', message: 'Gateway signature verification failed.' } });
         }
       }
@@ -70,8 +105,11 @@ export function createPaymentsRouter(db, authenticate) {
       const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
       const publicId = generatePublicId();
 
-      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+      // Safely resolve customerId and target invoice across UUID, public_id, org_record_id, or invoice_number
       const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+      const targetInvoice = (invoiceId || invoiceNumber)
+        ? await resolveCompanyInvoice(companyId, { invoiceId, invoiceNumber })
+        : null;
 
       // 3. Create Gateway Payment Record
       const insertRes = await db.query(
@@ -87,8 +125,8 @@ export function createPaymentsRouter(db, authenticate) {
           paymentNumber,
           resolvedCustomerId,
           customerName || 'Online Customer',
-          invoiceId || null,
-          invoiceNumber || null,
+          targetInvoice?.id || null,
+          targetInvoice?.invoice_number || invoiceNumber || null,
           paymentAmt,
           gatewayProvider,
           gatewayOrderId || null,
@@ -102,41 +140,32 @@ export function createPaymentsRouter(db, authenticate) {
       const payment = insertRes.rows[0];
 
       // 4. Allocate to invoice if provided
-      if (invoiceId || invoiceNumber) {
-        let invRes;
-        if (invoiceId) {
-          invRes = await db.query(`SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`, [invoiceId, companyId]);
-        } else {
-          invRes = await db.query(`SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2;`, [invoiceNumber, companyId]);
-        }
+      if (targetInvoice) {
+        const inv = targetInvoice;
+        const allocAmount = Math.min(paymentAmt, parseFloat(inv.balance_due));
 
-        if (invRes.rows.length > 0) {
-          const inv = invRes.rows[0];
-          const allocAmount = Math.min(paymentAmt, parseFloat(inv.balance_due));
+        await db.query(
+          `INSERT INTO payment_allocations (company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes)
+           VALUES ($1, $2, $3, $4, $5, 'Gateway webhook auto-allocation')
+           ON CONFLICT (payment_id, invoice_id) DO NOTHING;`,
+          [companyId, payment.id, inv.id, inv.invoice_number, allocAmount]
+        );
 
+        await db.query(
+          `UPDATE invoices
+           SET amount_paid = amount_paid + $1,
+               balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
+               status = CASE WHEN (amount_paid + $1) >= grand_total THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
+               updated_at = now()
+           WHERE id = $2;`,
+          [allocAmount, inv.id]
+        );
+
+        if (paymentAmt > allocAmount) {
           await db.query(
-            `INSERT INTO payment_allocations (company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes)
-             VALUES ($1, $2, $3, $4, $5, 'Gateway webhook auto-allocation')
-             ON CONFLICT (payment_id, invoice_id) DO NOTHING;`,
-            [companyId, payment.id, inv.id, inv.invoice_number, allocAmount]
+            `UPDATE payments SET unallocated_amount = $1 WHERE id = $2;`,
+            [paymentAmt - allocAmount, payment.id]
           );
-
-          await db.query(
-            `UPDATE invoices
-             SET amount_paid = amount_paid + $1,
-                 balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
-                 status = CASE WHEN (amount_paid + $1) >= grand_total THEN 'PAID' ELSE 'PARTIALLY_PAID' END,
-                 updated_at = now()
-             WHERE id = $2;`,
-            [allocAmount, inv.id]
-          );
-
-          if (paymentAmt > allocAmount) {
-            await db.query(
-              `UPDATE payments SET unallocated_amount = $1 WHERE id = $2;`,
-              [paymentAmt - allocAmount, payment.id]
-            );
-          }
         }
       }
 
@@ -165,7 +194,7 @@ export function createPaymentsRouter(db, authenticate) {
         FROM payments p
         LEFT JOIN payment_allocations pa ON p.id = pa.payment_id
         LEFT JOIN payment_refunds pr ON p.id = pr.payment_id AND pr.status = 'COMPLETED'
-        WHERE p.company_id = $1
+        WHERE p.company_id = $1 AND p.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -213,7 +242,7 @@ export function createPaymentsRouter(db, authenticate) {
           COALESCE(SUM(unallocated_amount), 0) AS total_unallocated,
           COUNT(*) FILTER (WHERE unallocated_amount > 0) AS unallocated_payments_count
         FROM payments
-        WHERE company_id = $1 AND status != 'FAILED';
+        WHERE company_id = $1 AND status != 'FAILED' AND deleted_at IS NULL;
       `, [companyId]);
 
       // Summary of all invoices balance
@@ -224,14 +253,14 @@ export function createPaymentsRouter(db, authenticate) {
           COALESCE(SUM(balance_due), 0) AS total_balance_due,
           COUNT(*) FILTER (WHERE status = 'ISSUED' OR status = 'PARTIALLY_PAID') AS unpaid_invoices_count
         FROM invoices
-        WHERE company_id = $1 AND status != 'CANCELLED';
+        WHERE company_id = $1 AND status != 'CANCELLED' AND deleted_at IS NULL;
       `, [companyId]);
 
       // Methods breakdown
       const methodRes = await db.query(`
         SELECT payment_method, COALESCE(SUM(amount), 0) AS total, COUNT(*) AS count
         FROM payments
-        WHERE company_id = $1 AND status = 'COMPLETED'
+        WHERE company_id = $1 AND status = 'COMPLETED' AND deleted_at IS NULL
         GROUP BY payment_method;
       `, [companyId]);
 
@@ -258,7 +287,7 @@ export function createPaymentsRouter(db, authenticate) {
       }
 
       const payRes = await db.query(
-        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2;`,
+        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
         [lookup.param, companyId]
       );
       if (payRes.rows.length === 0) {
@@ -334,7 +363,7 @@ export function createPaymentsRouter(db, authenticate) {
         if (existingKeyRes.rows.length > 0) {
           const existing = existingKeyRes.rows[0];
           const allocs = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [existing.id]);
-          return res.status(200).json({ data: { ...existing, allocations: allocs.rows } });
+          return res.status(200).json({ data: { ...serializeRecord(existing), allocations: allocs.rows } });
         }
       }
 
@@ -356,14 +385,10 @@ export function createPaymentsRouter(db, authenticate) {
         const allocAmt = parseFloat(item.amount);
         if (allocAmt <= 0) continue;
 
-        let inv;
-        if (item.invoiceId) {
-          const invRes = await db.query(`SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`, [item.invoiceId, companyId]);
-          inv = invRes.rows[0];
-        } else if (item.invoiceNumber) {
-          const invRes = await db.query(`SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2;`, [item.invoiceNumber, companyId]);
-          inv = invRes.rows[0];
-        }
+        const inv = await resolveCompanyInvoice(companyId, {
+          invoiceId: item.invoiceId,
+          invoiceNumber: item.invoiceNumber,
+        });
 
         if (!inv) {
           return res.status(404).json({
@@ -660,12 +685,12 @@ export function createPaymentsRouter(db, authenticate) {
       const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
 
       for (const invId of invoiceIds) {
-        const invRes = await db.query(
-          `SELECT * FROM invoices WHERE id = $1 AND company_id = $2 AND status NOT IN ('PAID', 'CANCELLED') AND balance_due > 0;`,
-          [invId, companyId]
+        const inv = await resolveCompanyInvoice(
+          companyId,
+          { invoiceId: invId },
+          ` AND status NOT IN ('PAID', 'CANCELLED') AND balance_due > 0`
         );
-        if (invRes.rows.length === 0) continue;
-        const inv = invRes.rows[0];
+        if (!inv) continue;
 
         const countRes = await db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1;`, [companyId]);
         const nextNum = parseInt(countRes.rows[0].count) + 1;
@@ -781,7 +806,45 @@ export function createPaymentsRouter(db, authenticate) {
   router.patch('/:id/edit', handleUpdatePayment);
   router.put('/:id/edit', handleUpdatePayment);
 
-  // DELETE /api/v1/payments/:id - Delete / Void payment
+  // POST /api/v1/payments/bulk-delete & DELETE /api/v1/payments/:id - Soft delete to Recycle Bin
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.paymentIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const companyId = req.company.id;
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'payments',
+        companyId,
+        userId: req.user?.id,
+        ids,
+        hasUpdatedAt: false,
+      });
+      for (const payment of result.deletedRows) {
+        if (payment.invoice_id && payment.status === 'COMPLETED') {
+          const invRes = await db.query(
+            `SELECT * FROM invoices WHERE id = $1 AND company_id = $2;`,
+            [payment.invoice_id, companyId]
+          );
+          if (invRes.rows.length > 0) {
+            const inv = invRes.rows[0];
+            const newPaid = Math.max(0, parseFloat(inv.amount_paid || 0) - parseFloat(payment.amount));
+            const newBalance = parseFloat(inv.grand_total) - newPaid;
+            const newStatus = newPaid <= 0 ? 'ISSUED' : (newBalance > 0 ? 'PARTIALLY_PAID' : 'PAID');
+            await db.query(
+              `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
+              [newPaid, Math.max(0, newBalance), newStatus, inv.id]
+            );
+          }
+        }
+      }
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'PAYMENT_BULK_DELETE_ERROR', message: 'Failed to delete selected payments.' } });
+    }
+  });
+
   const handleDeletePayment = async (req, res) => {
     try {
       const companyId = req.company.id;
@@ -793,7 +856,7 @@ export function createPaymentsRouter(db, authenticate) {
 
       // Check payment and associated invoice
       const payRes = await db.query(
-        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2;`,
+        `SELECT * FROM payments WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
         [lookup.param, companyId]
       );
 
@@ -814,7 +877,7 @@ export function createPaymentsRouter(db, authenticate) {
           const inv = invRes.rows[0];
           const newPaid = Math.max(0, parseFloat(inv.amount_paid || 0) - parseFloat(payment.amount));
           const newBalance = parseFloat(inv.grand_total) - newPaid;
-          const newStatus = newPaid <= 0 ? 'SENT' : (newBalance > 0 ? 'PARTIAL' : 'PAID');
+          const newStatus = newPaid <= 0 ? 'ISSUED' : (newBalance > 0 ? 'PARTIALLY_PAID' : 'PAID');
           await db.query(
             `UPDATE invoices SET amount_paid = $1, balance_due = $2, status = $3, updated_at = now() WHERE id = $4;`,
             [newPaid, Math.max(0, newBalance), newStatus, inv.id]
@@ -822,14 +885,13 @@ export function createPaymentsRouter(db, authenticate) {
         }
       }
 
-      // Delete allocations and refunds
-      await db.query(`DELETE FROM payment_allocations WHERE payment_id = $1;`, [id]);
-      await db.query(`DELETE FROM payment_refunds WHERE payment_id = $1;`, [id]);
-
-      await db.query(`DELETE FROM payments WHERE company_id = $1 AND id = $2;`, [companyId, id]);
+      await db.query(
+        `UPDATE payments SET deleted_at = now(), deleted_by_user_id = $3 WHERE company_id = $1 AND id = $2;`,
+        [companyId, id, req.user?.id || null]
+      );
 
       return res.status(200).json({
-        data: { message: `Payment #${payment.payment_number} deleted successfully.` }
+        data: { message: `Payment #${payment.payment_number} moved to Recycle Bin.` }
       });
     } catch (err) {
       console.error('[PaymentsRoute] Error deleting payment:', err);

@@ -22,10 +22,15 @@ import {
   Edit,
   Trash2,
   Clock,
+  Download,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
+import { Checkbox } from '@/components/ui/checkbox';
+import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { exportToCSV } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
@@ -76,6 +81,9 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   // Detail and Edit States
   const [selectedAccount, setSelectedAccount] = useState<Account | null>(null);
   const [editingAccount, setEditingAccount] = useState<Account | null>(null);
+  const [selectedAccountIds, setSelectedAccountIds] = useState<Set<string>>(new Set());
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
 
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
@@ -245,6 +253,65 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     setErrorMessage(null);
   };
   const isFormDirty = newCode.trim() !== '' || newName.trim() !== '' || newImageUrl.trim() !== '';
+
+  const toggleSelectAccount = (id: string) => {
+    setSelectedAccountIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleSelectAllAccounts = () => {
+    if (selectedAccountIds.size === accounts.length && accounts.length > 0) {
+      setSelectedAccountIds(new Set());
+    } else {
+      setSelectedAccountIds(new Set(accounts.map((a) => a.id)));
+    }
+  };
+
+  const handleBulkDeleteAccounts = async () => {
+    if (selectedAccountIds.size === 0) return;
+    const ids = Array.from(selectedAccountIds);
+    setBulkProcessing(true);
+    try {
+      const res = await fetch('/api/v1/accounts/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} account(s) to Recycle Bin.`);
+      setSelectedAccountIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadAccounts();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkExportCSV = () => {
+    if (selectedAccountIds.size === 0) return;
+    const selected = accounts.filter((a) => selectedAccountIds.has(a.id));
+    const rows = selected.map((a) => ({
+      'Account Code': a.account_code,
+      'Account Name': a.account_name,
+      Type: a.account_type,
+      Classification: a.classification,
+      Balance: a.balance,
+      Currency: a.currency,
+      Status: a.status,
+    }));
+    exportToCSV(`accounts_selected_${new Date().toISOString().slice(0, 10)}.csv`, rows);
+    notifySuccess(`Exported ${selected.length} accounts to CSV.`);
+  };
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode);
@@ -996,6 +1063,13 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             <table className="w-full text-left text-xs border-collapse">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                  <th className="py-3 px-3 w-10 text-center" onClick={(e) => e.stopPropagation()}>
+                    <Checkbox
+                      checked={accounts.length > 0 && selectedAccountIds.size === accounts.length}
+                      onCheckedChange={toggleSelectAllAccounts}
+                      aria-label="Select all accounts"
+                    />
+                  </th>
                   {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
                   {visibleColumns.includes('account_code') && <th className="py-3 px-4">Account Code</th>}
                   {visibleColumns.includes('account_name') && <th className="py-3 px-4">Account Title</th>}
@@ -1012,8 +1086,15 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                   <tr
                     key={acc.id}
                     onClick={() => openAccountDetail(acc)}
-                    className="hover:bg-muted/20 transition-colors cursor-pointer"
+                    className={`hover:bg-muted/20 transition-colors cursor-pointer ${selectedAccountIds.has(acc.id) ? 'bg-primary/5' : ''}`}
                   >
+                    <td className="py-2.5 px-3 w-10 text-center" onClick={(e) => e.stopPropagation()}>
+                      <Checkbox
+                        checked={selectedAccountIds.has(acc.id)}
+                        onCheckedChange={() => toggleSelectAccount(acc.id)}
+                        aria-label={`Select ${acc.account_name}`}
+                      />
+                    </td>
                     {visibleColumns.includes('image') && (
                       <td className="py-2.5 px-3 w-12 text-center">
                         {acc.image_url ? (
@@ -1112,7 +1193,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 ))}
                 {accounts.length === 0 && !loading && (
                   <tr>
-                    <td colSpan={visibleColumns.length} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
                       <div className="max-w-xs mx-auto space-y-2">
                         <Building2 className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                         <p className="text-xs font-semibold text-foreground">No accounts found</p>
@@ -1230,6 +1311,39 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
       )}
 
 
+      <BulkActionBar
+        selectedCount={selectedAccountIds.size}
+        entityLabel="accounts"
+        onClearSelection={() => setSelectedAccountIds(new Set())}
+      >
+        <BulkActionButton
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+        </BulkActionButton>
+        <BulkActionButton
+          variant="default"
+          icon={<Download className="h-3.5 w-3.5" />}
+          onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
+        >
+          Export CSV
+        </BulkActionButton>
+      </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Accounts?"
+        description={`Move ${selectedAccountIds.size} selected account(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDeleteAccounts}
+      />
     </div>
   );
 }

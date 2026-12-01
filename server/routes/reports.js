@@ -65,7 +65,7 @@ export function createReportsRouter(db, authenticate) {
       const { reportKey = 'SALES_REGISTER_DETAILED', startDate, endDate, customerId } = req.body;
 
       // Base query params for invoices
-      const invoiceConditions = ['i.company_id = $1'];
+      const invoiceConditions = ['i.company_id = $1', 'i.deleted_at IS NULL'];
       const invoiceParams = [companyId];
       let pIdx = 2;
 
@@ -102,7 +102,7 @@ export function createReportsRouter(db, authenticate) {
       );
 
       // Total Collections Received (From actual payments, separated from invoiced value)
-      const paymentConditions = ['p.company_id = $1', "p.status = 'COMPLETED'"];
+      const paymentConditions = ['p.company_id = $1', "p.status = 'COMPLETED'", 'p.deleted_at IS NULL'];
       const paymentParams = [companyId];
       let payIdx = 2;
       if (startDate) {
@@ -229,7 +229,7 @@ export function createReportsRouter(db, authenticate) {
           `SELECT cn.*, i.invoice_number AS original_invoice_number
            FROM credit_notes cn
            LEFT JOIN invoices i ON i.id = cn.invoice_id
-           WHERE cn.company_id = $1 AND cn.status = 'ISSUED'
+           WHERE cn.company_id = $1 AND cn.status = 'ISSUED' AND cn.deleted_at IS NULL
            ORDER BY cn.created_at DESC;`,
           [companyId]
         );
@@ -337,13 +337,13 @@ export function createReportsRouter(db, authenticate) {
             COALESCE((
               SELECT SUM(CASE WHEN sm.movement_type IN ('OPENING_STOCK', 'PURCHASE_RECEIPT', 'RETURN') THEN sm.quantity ELSE -sm.quantity END)
               FROM stock_movements sm
-              WHERE sm.product_id = p.id
+              WHERE sm.product_id = p.id AND sm.deleted_at IS NULL
             ), 50.00) AS stock_quantity,
             10.00 AS reorder_level,
             COALESCE(pp.unit_rate, pp.per_kg_rate, 100.00) AS selling_price
            FROM products p
            LEFT JOIN product_pricing_profiles pp ON pp.product_id = p.id
-           WHERE p.company_id = $1
+           WHERE p.company_id = $1 AND p.deleted_at IS NULL AND p.sale_status != 'ARCHIVED'
            ORDER BY p.name ASC;`,
           [companyId]
         );
@@ -435,7 +435,7 @@ export function createReportsRouter(db, authenticate) {
         `SELECT i.invoice_number, i.grand_total, c.display_name AS customer_name
          FROM invoices i
          JOIN customers c ON c.id = i.customer_id
-         WHERE i.company_id = $1 AND i.status != 'CANCELLED' AND c.customer_type = 'WHOLESALE' AND (c.gstin IS NULL OR c.gstin = '')
+         WHERE i.company_id = $1 AND i.deleted_at IS NULL AND i.status != 'CANCELLED' AND c.customer_type = 'WHOLESALE' AND (c.gstin IS NULL OR c.gstin = '')
          LIMIT 20;`,
         [companyId]
       );
@@ -454,7 +454,7 @@ export function createReportsRouter(db, authenticate) {
       const missingHsnRes = await db.query(
         `SELECT i.invoice_number, i.items
          FROM invoices i
-         WHERE i.company_id = $1 AND i.status != 'CANCELLED'
+         WHERE i.company_id = $1 AND i.deleted_at IS NULL AND i.status != 'CANCELLED'
          LIMIT 50;`,
         [companyId]
       );
@@ -482,7 +482,7 @@ export function createReportsRouter(db, authenticate) {
       // C. Invalid GSTIN format scanner
       const invalidGstinRes = await db.query(
         `SELECT display_name, gstin FROM customers
-         WHERE company_id = $1 AND gstin IS NOT NULL AND gstin != ''
+         WHERE company_id = $1 AND deleted_at IS NULL AND status != 'ARCHIVED' AND gstin IS NOT NULL AND gstin != ''
            AND NOT (gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$')
          LIMIT 20;`,
         [companyId]

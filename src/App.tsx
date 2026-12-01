@@ -298,6 +298,7 @@ export type SettingsSubTab =
   | 'rbac'
   | 'data_import'
   | 'data_export'
+  | 'recycle_bin'
   | 'audit'
   | 'health';
 
@@ -374,6 +375,10 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'settings/data-import': { tab: 'settings', subTab: 'data_import' },
   'settings/data_export': { tab: 'settings', subTab: 'data_export' },
   'settings/data-export': { tab: 'settings', subTab: 'data_export' },
+  'settings/recycle_bin': { tab: 'settings', subTab: 'recycle_bin' },
+  'settings/recycle-bin': { tab: 'settings', subTab: 'recycle_bin' },
+  'recycle-bin': { tab: 'settings', subTab: 'recycle_bin' },
+  'recycle_bin': { tab: 'settings', subTab: 'recycle_bin' },
   'settings/data-administration': { tab: 'settings', subTab: 'data_import' },
   'settings/data_administration': { tab: 'settings', subTab: 'data_import' },
   'data-administration': { tab: 'settings', subTab: 'data_import' },

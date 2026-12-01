@@ -20,7 +20,7 @@ export function createCreditNotesRouter(db, authenticate) {
       let query = `
         SELECT cn.*
         FROM credit_notes cn
-        WHERE cn.company_id = $1
+        WHERE cn.company_id = $1 AND cn.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -57,13 +57,13 @@ export function createCreditNotesRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'cn');
+      const lookup = buildRecordLookup(id, 'cn', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `SELECT * FROM credit_notes cn WHERE cn.company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM credit_notes cn WHERE cn.company_id = $1 AND ${lookup.clause} AND cn.deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 

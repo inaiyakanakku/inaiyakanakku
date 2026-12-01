@@ -39,10 +39,13 @@ export async function getDb(customDataDir = null) {
 
   // Remote PostgreSQL client (Prisma Postgres, Vercel Postgres, Neon, Supabase)
   if (connectionString && !customDataDir) {
-    console.log(`[Database] Connecting to remote PostgreSQL database (${connectionString.split('@')[1] || 'remote'})...`);
+    console.log('[Database] Connecting to configured remote PostgreSQL database...');
+    const strictSsl = process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true';
     const pool = new Pool({
       connectionString,
-      ssl: { rejectUnauthorized: false },
+      ssl: process.env.PGSSL_CA
+        ? { rejectUnauthorized: true, ca: process.env.PGSSL_CA }
+        : { rejectUnauthorized: strictSsl },
     });
 
     // Safely attach database pool for Vercel Serverless environment if available

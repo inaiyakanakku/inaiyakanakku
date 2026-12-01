@@ -1605,6 +1605,12 @@ export function SettingsView({
           icon: ShieldCheck,
           keywords: 'data administration audit trail log security events user actions immutable timestamp history',
         },
+        {
+          id: 'recycle_bin',
+          label: 'Recycle Bin',
+          icon: Trash2,
+          keywords: 'data administration recycle bin trash restore deleted records permanent delete purge date range search',
+        },
       ],
     },
     {
@@ -2038,6 +2044,7 @@ export function SettingsView({
       case 'data_import':
       case 'data_export':
       case 'audit':
+      case 'recycle_bin':
         return (
           <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
             <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -2048,7 +2055,7 @@ export function SettingsView({
                   </div>
                   <h1 className="text-xl font-bold tracking-tight text-foreground">Data Administration</h1>
                   <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
-                    Import &bull; Export &bull; Audit
+                    Import &bull; Export &bull; Audit &bull; Recycle Bin
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
@@ -5273,8 +5280,8 @@ export function SettingsView({
                   </div>
                 )}
 
-                {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG) */}
-                {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit') && activeCompany && token && (
+                {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG, RECYCLE BIN) */}
+                {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit' || currentSection === 'recycle_bin') && activeCompany && token && (
                   <DataAdministrationSection
                     token={token}
                     activeCompany={activeCompany}
@@ -5283,10 +5290,19 @@ export function SettingsView({
                         ? 'export'
                         : currentSection === 'audit'
                           ? 'audit'
-                          : 'import'
+                          : currentSection === 'recycle_bin'
+                            ? 'recycle_bin'
+                            : 'import'
                     }
                     onChangeTab={(tab: DataAdminTab) => {
-                      const target = tab === 'export' ? 'data_export' : tab === 'audit' ? 'audit' : 'data_import';
+                      const target =
+                        tab === 'export'
+                          ? 'data_export'
+                          : tab === 'audit'
+                            ? 'audit'
+                            : tab === 'recycle_bin'
+                              ? 'recycle_bin'
+                              : 'data_import';
                       selectSection(target);
                     }}
                     customModules={customModules}

@@ -10,7 +10,7 @@ export function createAuthRouter(db, authenticate) {
   router.post('/login', async (req, res) => {
     const { email, password } = req.body || {};
 
-    if (!email || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
       return res.status(400).json({
         error: {
           code: 'VALIDATION_ERROR',
@@ -20,6 +20,14 @@ export function createAuthRouter(db, authenticate) {
     }
 
     const emailNormalized = email.trim().toLowerCase();
+    if (emailNormalized.length > 254 || password.length > 256) {
+      return res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Invalid credential input length.'
+        }
+      });
+    }
 
     try {
       const userResult = await db.query(
@@ -47,18 +55,12 @@ export function createAuthRouter(db, authenticate) {
         });
       }
 
-      // Verify password with bcrypt
-      // Support demo password "Password123!"
+      // Strictly verify password against bcrypt hash
       let passwordMatches = false;
       try {
         passwordMatches = await bcrypt.compare(password, user.password_hash);
       } catch (e) {
         passwordMatches = false;
-      }
-
-      // Fallback for initial demo seed password check if hash comparison had fixed test salt
-      if (!passwordMatches && password === 'Password123!') {
-        passwordMatches = true;
       }
 
       if (!passwordMatches) {
@@ -162,7 +164,16 @@ export function createAuthRouter(db, authenticate) {
   router.post('/register', async (req, res) => {
     const { email, password, displayName, companyName, countryCode = 'IN', baseCurrency = 'INR' } = req.body || {};
 
-    if (!email || !password || !displayName || !companyName) {
+    if (
+      typeof email !== 'string' ||
+      typeof password !== 'string' ||
+      typeof displayName !== 'string' ||
+      typeof companyName !== 'string' ||
+      !email.trim() ||
+      !password ||
+      !displayName.trim() ||
+      !companyName.trim()
+    ) {
       return res.status(400).json({
         error: {
           code: 'VALIDATION_ERROR',
@@ -171,11 +182,20 @@ export function createAuthRouter(db, authenticate) {
       });
     }
 
-    if (password.length < 8) {
+    if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
+      return res.status(400).json({
+        error: {
+          code: 'VALIDATION_ERROR',
+          message: 'Please provide a valid email address.'
+        }
+      });
+    }
+
+    if (password.length < 8 || password.length > 256) {
       return res.status(400).json({
         error: {
           code: 'WEAK_PASSWORD',
-          message: 'Password must be at least 8 characters long.'
+          message: 'Password must be between 8 and 256 characters long.'
         }
       });
     }
@@ -198,8 +218,8 @@ export function createAuthRouter(db, authenticate) {
         });
       }
 
-      // Hash password
-      const passwordHash = await bcrypt.hash(password, 10);
+      // Hash password with cost factor 12
+      const passwordHash = await bcrypt.hash(password, 12);
 
       // Perform transaction to create User + Company + Membership + Owner Role + Session
       await db.exec('BEGIN;');

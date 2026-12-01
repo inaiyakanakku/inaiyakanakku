@@ -5,6 +5,7 @@ import {
   buildRecordLookup,
   serializeRecord,
 } from '../services/idAllocator.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createAccountsRouter(db, authenticate) {
   const router = express.Router();
@@ -19,7 +20,7 @@ export function createAccountsRouter(db, authenticate) {
       let query = `
         SELECT a.*
         FROM accounts a
-        WHERE a.company_id = $1
+        WHERE a.company_id = $1 AND a.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -43,13 +44,13 @@ export function createAccountsRouter(db, authenticate) {
   const handleGetAccount = async (req, res) => {
     try {
       const companyId = req.company.id;
-      const lookup = buildRecordLookup(req.params.id, 'accounts');
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `SELECT * FROM accounts WHERE company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM accounts WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
       if (result.rows.length === 0) {
@@ -183,22 +184,41 @@ export function createAccountsRouter(db, authenticate) {
   router.patch('/:id/edit', handleUpdateAccount);
   router.put('/:id/edit', handleUpdateAccount);
 
-  // 4. DELETE /api/v1/accounts/:id - Delete ledger account
+  // 4. POST /api/v1/accounts/bulk-delete & DELETE /api/v1/accounts/:id - Soft delete to Recycle Bin
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.accountIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'accounts',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'ACCOUNT_BULK_DELETE_ERROR', message: 'Failed to delete selected accounts.' } });
+    }
+  });
+
   const handleDeleteAccount = async (req, res) => {
     try {
       const companyId = req.company.id;
       const accountId = req.params.id;
 
-      const lookup = buildRecordLookup(accountId, 'accounts');
+      const lookup = buildRecordLookup(accountId, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `DELETE FROM accounts
-         WHERE company_id = $1 AND ${lookup.clause}
+        `UPDATE accounts
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING id, public_id, account_name;`,
-        [companyId, lookup.param]
+        [companyId, lookup.param, req.user?.id || null]
       );
 
       if (result.rows.length === 0) {
@@ -206,7 +226,7 @@ export function createAccountsRouter(db, authenticate) {
       }
 
       return res.status(200).json({
-        data: { message: `Account '${result.rows[0].account_name}' deleted successfully.` }
+        data: { message: `Account '${result.rows[0].account_name}' moved to Recycle Bin.` }
       });
     } catch (err) {
       console.error('[AccountsRoute] Error deleting account:', err);

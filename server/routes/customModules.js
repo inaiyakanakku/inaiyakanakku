@@ -73,7 +73,7 @@ export function createCustomModulesRouter(db, authenticate) {
                COALESCE(u_cr.display_name, 'Admin') AS creator_name
         FROM custom_modules cm
         LEFT JOIN custom_fields cf ON cm.id = cf.module_id AND cf.status != 'ARCHIVED'
-        LEFT JOIN custom_records cr ON cm.id = cr.module_id AND cr.status != 'ARCHIVED'
+        LEFT JOIN custom_records cr ON cm.id = cr.module_id AND cr.status != 'ARCHIVED' AND cr.deleted_at IS NULL
         LEFT JOIN users u_cr ON u_cr.id = cm.created_by
         LEFT JOIN users u_upd ON u_upd.id = cm.updated_by
         WHERE cm.company_id = $1
@@ -360,7 +360,7 @@ export function createCustomModulesRouter(db, authenticate) {
       if (!forceDelete) {
         // Safe check: Do custom records exist for this module?
         const countRes = await db.query(
-          `SELECT COUNT(id) AS cnt FROM custom_records WHERE module_id = $1 AND status != 'ARCHIVED';`,
+          `SELECT COUNT(id) AS cnt FROM custom_records WHERE module_id = $1 AND status != 'ARCHIVED' AND deleted_at IS NULL;`,
           [module.id]
         );
         const recordCount = parseInt(countRes.rows[0].cnt, 10);

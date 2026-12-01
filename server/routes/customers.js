@@ -3,6 +3,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { lookupPincode } from '../services/pincodeService.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createCustomersRouter(db, authenticate) {
   const router = express.Router();
@@ -49,11 +50,13 @@ export function createCustomersRouter(db, authenticate) {
                notes, created_at, updated_at
         FROM customers
         WHERE company_id = $1
+          AND deleted_at IS NULL
+          AND status != 'ARCHIVED'
       `;
       const params = [companyId];
       let paramIndex = 2;
 
-      if (status && status !== 'ALL') {
+      if (status && status !== 'ALL' && status !== 'ARCHIVED') {
         query += ` AND status = $${paramIndex++}`;
         params.push(status);
       }
@@ -73,7 +76,10 @@ export function createCustomersRouter(db, authenticate) {
       params.push(parseInt(limit, 10), parseInt(offset, 10));
 
       const result = await db.query(query, params);
-      const countRes = await db.query(`SELECT COUNT(*) AS total FROM customers WHERE company_id = $1;`, [companyId]);
+      const countRes = await db.query(
+        `SELECT COUNT(*) AS total FROM customers WHERE company_id = $1 AND deleted_at IS NULL AND status != 'ARCHIVED';`,
+        [companyId]
+      );
 
       return res.status(200).json({
         data: serializeRecord(result.rows),
@@ -98,7 +104,7 @@ export function createCustomersRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `SELECT * FROM customers WHERE ${lookup.clause} AND company_id = $2;`,
+        `SELECT * FROM customers WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
         [lookup.param, req.company.id]
       );
 
@@ -428,8 +434,14 @@ export function createCustomersRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `UPDATE customers SET status = 'ARCHIVED', updated_at = now() WHERE ${lookup.clause} AND company_id = $2 RETURNING id, status, public_id;`,
-        [lookup.param, req.company.id]
+        `UPDATE customers
+            SET status = 'ARCHIVED',
+                deleted_at = now(),
+                deleted_by_user_id = $3,
+                updated_at = now()
+          WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL
+          RETURNING id, status, public_id;`,
+        [lookup.param, req.company.id, req.user?.id || null]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
@@ -453,6 +465,34 @@ export function createCustomersRouter(db, authenticate) {
   router.delete('/:id/delete', authenticate, requirePermission('customers:manage'), handleArchive);
   router.post('/:id/delete', authenticate, requirePermission('customers:manage'), handleArchive);
 
+  // POST /api/v1/customers/bulk-delete - Soft delete selected customers to Recycle Bin
+  router.post('/bulk-delete', authenticate, requirePermission('customers:manage'), async (req, res) => {
+    try {
+      const ids = req.body?.customerIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'customers',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+        extraSetSql: `, status = 'ARCHIVED'`,
+      });
+      await recordAudit(db, {
+        companyId: req.company.id,
+        actorUserId: req.user?.id,
+        action: 'CUSTOMER_BULK_DELETE',
+        targetType: 'customer',
+        details: { deletedCount: result.deletedCount },
+        ipAddress: req.ip,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete selected customers.' } });
+    }
+  });
+
   // POST /api/v1/customers/:id/restore
   router.post('/:id/restore', authenticate, requirePermission('customers:manage'), async (req, res) => {
     try {
@@ -462,7 +502,7 @@ export function createCustomersRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `UPDATE customers SET status = 'ACTIVE', updated_at = now() WHERE ${lookup.clause} AND company_id = $2 RETURNING id, status, public_id;`,
+        `UPDATE customers SET status = 'ACTIVE', deleted_at = NULL, deleted_by_user_id = NULL, updated_at = now() WHERE ${lookup.clause} AND company_id = $2 RETURNING id, status, public_id;`,
         [lookup.param, req.company.id]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });

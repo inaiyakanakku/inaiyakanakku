@@ -3220,9 +3220,9 @@ export function InvoicesView({
       <ConfirmDialog
         open={showBulkDeleteConfirm}
         onOpenChange={setShowBulkDeleteConfirm}
-        title="Confirm Bulk Deletion"
-        description={`Are you sure you want to permanently delete ${selectedInvoiceIds.size} selected invoices? This action cannot be undone.`}
-        actionLabel="Delete Invoices"
+        title="Delete Selected Invoices?"
+        description={`Move ${selectedInvoiceIds.size} selected invoice(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
         cancelLabel="Cancel"
         destructive
         onConfirm={handleBulkDelete}

@@ -9,6 +9,8 @@ build/
 # Local databases & runtime data
 data/
 *.local
+scratch/
+*.log
 
 # System & IDE files
 .DS_Store
@@ -20,8 +22,10 @@ ehthumbs.db
 Thumbs.db
 *.tsbuildinfo
 
-# Environment variables
+# Environment variables & certificates/keys
 .env
-.env.local
-.env.production
-.env.development
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12

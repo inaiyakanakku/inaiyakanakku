@@ -76,7 +76,7 @@ export function createInvoicesRouter(db, authenticate) {
           ) as billing_address
         FROM invoices inv
         LEFT JOIN customers c ON c.id = inv.customer_id
-        WHERE inv.company_id = $1
+        WHERE inv.company_id = $1 AND inv.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -130,7 +130,7 @@ export function createInvoicesRouter(db, authenticate) {
           ) as customer_shipping_address
         FROM invoices inv
         LEFT JOIN customers c ON c.id = inv.customer_id
-        WHERE inv.company_id = $1 AND ${lookup.clause};`,
+        WHERE inv.company_id = $1 AND ${lookup.clause} AND inv.deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -512,7 +512,7 @@ export function createInvoicesRouter(db, authenticate) {
       }
 
       const existingRes = await db.query(
-        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -580,7 +580,7 @@ export function createInvoicesRouter(db, authenticate) {
       const result = await db.query(
         `UPDATE invoices
          SET status = $1, updated_at = now()
-         WHERE company_id = $2 AND id = $3
+         WHERE company_id = $2 AND id = $3 AND deleted_at IS NULL
          RETURNING *;`,
         [status, companyId, id]
       );
@@ -911,7 +911,7 @@ export function createInvoicesRouter(db, authenticate) {
       const result = await db.query(
         `UPDATE invoices
          SET ${updates.join(', ')}
-         WHERE company_id = $1 AND ${lookup.clause}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
         params
       );
@@ -954,13 +954,13 @@ export function createInvoicesRouter(db, authenticate) {
       if (status === 'PAID') {
         query = `UPDATE invoices
                  SET status = $1, amount_paid = grand_total, balance_due = 0, updated_at = now()
-                 WHERE company_id = $2 AND ${filter.clause}
+                 WHERE company_id = $2 AND deleted_at IS NULL AND ${filter.clause}
                  RETURNING id, invoice_number, status;`;
         params = [status, companyId, ...filter.params];
       } else {
         query = `UPDATE invoices
                  SET status = $1, updated_at = now()
-                 WHERE company_id = $2 AND ${filter.clause}
+                 WHERE company_id = $2 AND deleted_at IS NULL AND ${filter.clause}
                  RETURNING id, invoice_number, status;`;
         params = [status, companyId, ...filter.params];
       }
@@ -1034,7 +1034,7 @@ export function createInvoicesRouter(db, authenticate) {
 
       const query = `UPDATE invoices
                      SET ${setClauses.join(', ')}
-                     WHERE company_id = $${companyParamIdx} AND ${filter.clause}
+                     WHERE company_id = $${companyParamIdx} AND deleted_at IS NULL AND ${filter.clause}
                      RETURNING id, invoice_number, status, payment_mode, due_date;`;
 
       const result = await db.query(query, params);
@@ -1050,22 +1050,24 @@ export function createInvoicesRouter(db, authenticate) {
     }
   });
 
-  // 9. POST /api/v1/invoices/bulk-delete - Bulk delete invoices
+  // 9. POST /api/v1/invoices/bulk-delete - Soft delete selected invoices to Recycle Bin
   router.post('/bulk-delete', async (req, res) => {
     try {
       const companyId = req.company.id;
       const { invoiceIds } = req.body || {};
+      const ids = Array.isArray(invoiceIds) ? invoiceIds : req.body?.ids;
 
-      if (!Array.isArray(invoiceIds) || invoiceIds.length === 0) {
+      if (!Array.isArray(ids) || ids.length === 0) {
         return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'invoiceIds array is required.' } });
       }
 
-      const filter = buildBulkIdFilter(invoiceIds, 2);
+      const filter = buildBulkIdFilter(ids, 3);
       const result = await db.query(
-        `DELETE FROM invoices
-         WHERE company_id = $1 AND ${filter.clause}
-         RETURNING id, invoice_number;`,
-        [companyId, ...filter.params]
+        `UPDATE invoices
+            SET deleted_at = now(), deleted_by_user_id = $2, updated_at = now()
+          WHERE company_id = $1 AND deleted_at IS NULL AND ${filter.clause}
+          RETURNING id, invoice_number, public_id;`,
+        [companyId, req.user?.id || null, ...filter.params]
       );
 
       return res.status(200).json({
@@ -1076,11 +1078,11 @@ export function createInvoicesRouter(db, authenticate) {
       });
     } catch (err) {
       console.error('[InvoicesRoute] Bulk delete error:', err);
-      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: err.message || 'Failed to delete invoices.' } });
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete invoices.' } });
     }
   });
 
-  // 10. DELETE /api/v1/invoices/:id - Delete single invoice (dual lookup)
+  // 10. DELETE /api/v1/invoices/:id - Soft delete single invoice to Recycle Bin
   const handleDeleteInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
@@ -1092,18 +1094,21 @@ export function createInvoicesRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `DELETE FROM invoices WHERE company_id = $1 AND ${lookup.clause} RETURNING id, invoice_number;`,
-        [companyId, lookup.param]
+        `UPDATE invoices
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
+          RETURNING id, invoice_number, public_id;`,
+        [companyId, lookup.param, req.user?.id || null]
       );
 
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Invoice not found.' } });
       }
 
-      return res.status(200).json({ data: { message: 'Invoice deleted successfully.', invoice: result.rows[0] } });
+      return res.status(200).json({ data: { message: 'Invoice moved to Recycle Bin.', invoice: result.rows[0] } });
     } catch (err) {
       console.error('[InvoicesRoute] Delete invoice error:', err);
-      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete invoice.' } });
+      return res.status(500).json({ error: { code: 'DELETE_ERROR', message: 'Failed to delete invoice.' } });
     }
   };
 

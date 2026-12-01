@@ -6,6 +6,7 @@ import {
   serializeRecord,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createExpensesRouter(db, authenticate) {
   const router = express.Router();
@@ -61,7 +62,7 @@ export function createExpensesRouter(db, authenticate) {
         SELECT e.*, c.name AS category_name_canonical
         FROM expenses e
         LEFT JOIN expense_categories c ON e.category_id = c.id
-        WHERE e.company_id = $1
+        WHERE e.company_id = $1 AND e.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -99,13 +100,13 @@ export function createExpensesRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'expenses');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `SELECT * FROM expenses WHERE company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM expenses WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
       if (result.rows.length === 0) {
@@ -296,25 +297,47 @@ export function createExpensesRouter(db, authenticate) {
   router.patch('/:id/edit', handleUpdateExpense);
   router.put('/:id/edit', handleUpdateExpense);
 
-  // 5. DELETE /api/v1/expenses/:id - Delete expense
+  // 5. POST /api/v1/expenses/bulk-delete & DELETE /api/v1/expenses/:id - Soft delete to Recycle Bin
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.expenseIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'expenses',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+        hasUpdatedAt: false,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'EXPENSE_BULK_DELETE_ERROR', message: 'Failed to delete selected expenses.' } });
+    }
+  });
+
   const handleDeleteExpense = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'expenses');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const delRes = await db.query(
-        `DELETE FROM expenses WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
-        [companyId, lookup.param]
+        `UPDATE expenses
+            SET deleted_at = now(), deleted_by_user_id = $3
+          WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
+          RETURNING id, public_id;`,
+        [companyId, lookup.param, req.user?.id || null]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Expense deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
+      return res.status(200).json({ success: true, message: 'Expense moved to Recycle Bin.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[ExpensesRoute] Error deleting expense:', err);
       return res.status(500).json({ error: { code: 'EXPENSE_DELETE_ERROR', message: 'Failed to delete expense.' } });

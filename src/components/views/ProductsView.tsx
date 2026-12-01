@@ -38,6 +38,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
@@ -291,7 +292,7 @@ export function ProductsView({
             fetch(`/api/v1/products/${id}`, { headers: { Authorization: `Bearer ${token}` } })
               .then((r) => r.json())
               .then((d) => { if (d.data) setDrawerProduct(d.data); })
-              .catch(() => {});
+              .catch(() => { });
           }
         }
       } else {
@@ -338,7 +339,7 @@ export function ProductsView({
     try {
       const saved = localStorage.getItem('view_cols_products');
       if (saved) return JSON.parse(saved);
-    } catch {}
+    } catch { }
     return PRODUCT_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
   });
 
@@ -393,7 +394,7 @@ export function ProductsView({
     setViewMode(mode);
     try {
       localStorage.setItem('view_mode_products', mode);
-    } catch {}
+    } catch { }
   };
 
   const loadData = async () => {
@@ -517,8 +518,8 @@ export function ProductsView({
         itemUnit === 'KG' || itemUnit === 'G'
           ? 'WEIGHT'
           : itemUnit === 'LTR' || itemUnit === 'ML'
-          ? 'VOLUME'
-          : 'QUANTITY';
+            ? 'VOLUME'
+            : 'QUANTITY';
 
       const skuGen = itemBarcode.trim() || `SKU-${Date.now().toString().slice(-6)}`;
 
@@ -618,7 +619,7 @@ export function ProductsView({
     setItemTaxRate(String(p.tax_rate !== undefined && p.tax_rate !== null ? Number(p.tax_rate) : 5));
     setItemUnit(
       p.unit_label ||
-        (p.measurement_type === 'WEIGHT' ? 'KG' : p.measurement_type === 'VOLUME' ? 'LTR' : 'BOX')
+      (p.measurement_type === 'WEIGHT' ? 'KG' : p.measurement_type === 'VOLUME' ? 'LTR' : 'BOX')
     );
     setItemHsn(p.hsn_sac || '');
     setItemBarcode(p.sku || '');
@@ -645,7 +646,7 @@ export function ProductsView({
         .then((d) => {
           if (d.data) handleEditProduct(d.data);
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   }, [editingProductId, products, token]);
 
@@ -684,7 +685,7 @@ export function ProductsView({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete product');
-      notifySuccess(data.message || `Product '${p.name}' deleted successfully.`);
+      notifySuccess(data.message || `Product '${p.name}' moved to Recycle Bin.`);
       loadData();
     } catch (err: any) {
       notifyError(err.message || 'Failed to delete product');
@@ -734,7 +735,35 @@ export function ProductsView({
     }
   };
 
-  const handleBulkStatusChange = async (newStatus: 'AVAILABLE' | 'UNAVAILABLE' | 'ARCHIVED') => {
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+
+  const handleBulkDeleteProducts = async () => {
+    if (selectedProductIds.size === 0) return;
+    const ids = Array.from(selectedProductIds);
+    setBulkProcessing(true);
+    try {
+      const res = await fetch('/api/v1/products/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} product(s) to Recycle Bin.`);
+      setSelectedProductIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadData();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const handleBulkStatusChange = async (newStatus: 'AVAILABLE' | 'UNAVAILABLE') => {
     if (selectedProductIds.size === 0) return;
     const ids = Array.from(selectedProductIds);
     setBulkProcessing(true);
@@ -783,7 +812,6 @@ export function ProductsView({
     if (kanbanGrouping === 'status') {
       const availableTasks: KanbanTask[] = [];
       const unavailableTasks: KanbanTask[] = [];
-      const archivedTasks: KanbanTask[] = [];
 
       filteredProducts.forEach((p) => {
         const task: KanbanTask = {
@@ -791,7 +819,7 @@ export function ProductsView({
           title: p.name,
           note: `${p.sku} • ₹${Number(p.unit_rate || p.per_kg_rate || 0).toFixed(2)}${p.unit_label ? ` / ${p.unit_label}` : ''}`,
           category: p.category_name || 'General',
-          priority: p.sale_status === 'AVAILABLE' ? 'normal' : p.sale_status === 'UNAVAILABLE' ? 'high' : 'low',
+          priority: p.sale_status === 'AVAILABLE' ? 'normal' : 'high',
           icon: p.measurement_type === 'WEIGHT' ? 'infra' : p.measurement_type === 'VOLUME' ? 'mobile' : 'dashboard',
           due: isRegisteredGst ? `GST ${p.tax_rate}%` : undefined,
           metadata: {
@@ -802,8 +830,7 @@ export function ProductsView({
         };
 
         if (p.sale_status === 'AVAILABLE') availableTasks.push(task);
-        else if (p.sale_status === 'UNAVAILABLE') unavailableTasks.push(task);
-        else archivedTasks.push(task);
+        else unavailableTasks.push(task);
       });
 
       return [
@@ -818,12 +845,6 @@ export function ProductsView({
           name: 'Unavailable / Out of Stock',
           accent: 'amber',
           tasks: unavailableTasks,
-        },
-        {
-          id: 'ARCHIVED',
-          name: 'Archived / Inactive',
-          accent: 'slate',
-          tasks: archivedTasks,
         },
       ];
     }
@@ -979,8 +1000,8 @@ export function ProductsView({
                     drawerProduct.sale_status === 'AVAILABLE'
                       ? 'success'
                       : drawerProduct.sale_status === 'UNAVAILABLE'
-                      ? 'warning'
-                      : 'neutral'
+                        ? 'warning'
+                        : 'neutral'
                   }
                   size="sm"
                   dot
@@ -1000,15 +1021,15 @@ export function ProductsView({
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  if (confirm(`Are you sure you want to archive or delete '${drawerProduct.name}'?`)) {
-                    handleToggleProductStatus(drawerProduct, 'ARCHIVED');
+                  if (confirm(`Delete '${drawerProduct.name}' and move to Recycle Bin?`)) {
+                    handleDeleteProduct(drawerProduct);
                     closeProductDetail();
                   }
                 }}
                 className="h-8 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 border-rose-200 dark:border-rose-900/40 gap-1.5 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" />
-                <span>Archive</span>
+                <span>Delete</span>
               </Button>
               <Button
                 size="sm"
@@ -1107,7 +1128,7 @@ export function ProductsView({
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                   Availability &amp; Sale Status
                 </h3>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2">
                   <Button
                     size="sm"
                     variant={drawerProduct.sale_status === 'AVAILABLE' ? 'primary' : 'outline'}
@@ -1123,14 +1144,6 @@ export function ProductsView({
                     className="text-xs h-8 cursor-pointer"
                   >
                     Unavailable
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant={drawerProduct.sale_status === 'ARCHIVED' ? 'primary' : 'outline'}
-                    onClick={() => handleToggleProductStatus(drawerProduct, 'ARCHIVED')}
-                    className="text-xs h-8 cursor-pointer"
-                  >
-                    Archived
                   </Button>
                 </div>
               </div>
@@ -1259,22 +1272,20 @@ export function ProductsView({
                     <button
                       type="button"
                       onClick={() => setItemType('product')}
-                      className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
-                        itemType === 'product'
-                          ? 'pill-active-theme shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${itemType === 'product'
+                        ? 'pill-active-theme shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       Product
                     </button>
                     <button
                       type="button"
                       onClick={() => setItemType('service')}
-                      className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${
-                        itemType === 'service'
-                          ? 'pill-active-theme shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`px-3 py-1 rounded-md text-xs font-bold transition-all ${itemType === 'service'
+                        ? 'pill-active-theme shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       Service
                     </button>
@@ -1587,11 +1598,10 @@ export function ProductsView({
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
           <button
             onClick={() => setSelectedCategory('ALL')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              selectedCategory === 'ALL'
-                ? 'pill-active-theme shadow-xs'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            }`}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${selectedCategory === 'ALL'
+              ? 'pill-active-theme shadow-xs'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+              }`}
           >
             All Products ({products.length})
           </button>
@@ -1599,11 +1609,10 @@ export function ProductsView({
             <button
               key={cat.id}
               onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                selectedCategory === cat.id
-                  ? 'pill-active-theme shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${selectedCategory === cat.id
+                ? 'pill-active-theme shadow-xs'
+                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
             >
               {cat.name} ({cat.product_count || 0})
             </button>
@@ -1666,8 +1675,8 @@ export function ProductsView({
                         filteredProducts.length > 0 && selectedProductIds.size === filteredProducts.length
                           ? true
                           : selectedProductIds.size > 0
-                          ? 'indeterminate'
-                          : false
+                            ? 'indeterminate'
+                            : false
                       }
                       onCheckedChange={toggleSelectAll}
                       aria-label="Select all products"
@@ -1681,9 +1690,8 @@ export function ProductsView({
                     return (
                       <th
                         key={colKey}
-                        className={`py-3 px-4 ${
-                          isRightAlign ? 'text-right' : isCenterAlign ? 'text-center' : ''
-                        }`}
+                        className={`py-3 px-4 ${isRightAlign ? 'text-right' : isCenterAlign ? 'text-center' : ''
+                          }`}
                       >
                         {colDef.label}
                       </th>
@@ -1697,8 +1705,8 @@ export function ProductsView({
                   const displayPrice = p.unit_rate
                     ? `₹${Number(p.unit_rate).toFixed(2)} / ${p.unit_label || 'unit'}`
                     : p.per_kg_rate
-                    ? `₹${Number(p.per_kg_rate).toFixed(2)} / kg`
-                    : '—';
+                      ? `₹${Number(p.per_kg_rate).toFixed(2)} / kg`
+                      : '—';
 
                   return (
                     <tr
@@ -1814,13 +1822,12 @@ export function ProductsView({
                             return (
                               <td key={colKey} className="py-3 px-4 text-center">
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                                    p.sale_status === 'AVAILABLE'
-                                      ? 'bg-emerald-500/10 text-emerald-600'
-                                      : p.sale_status === 'UNAVAILABLE'
+                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${p.sale_status === 'AVAILABLE'
+                                    ? 'bg-emerald-500/10 text-emerald-600'
+                                    : p.sale_status === 'UNAVAILABLE'
                                       ? 'bg-amber-500/10 text-amber-600'
                                       : 'bg-muted text-muted-foreground'
-                                  }`}
+                                    }`}
                                 >
                                   {p.sale_status}
                                 </span>
@@ -1886,22 +1893,20 @@ export function ProductsView({
                 <button
                   type="button"
                   onClick={() => setKanbanGrouping('category')}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                    kanbanGrouping === 'category'
-                      ? 'pill-active-theme shadow-xs font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${kanbanGrouping === 'category'
+                    ? 'pill-active-theme shadow-xs font-semibold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   Category ({categories.length})
                 </button>
                 <button
                   type="button"
                   onClick={() => setKanbanGrouping('status')}
-                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                    kanbanGrouping === 'status'
-                      ? 'pill-active-theme shadow-xs font-semibold'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${kanbanGrouping === 'status'
+                    ? 'pill-active-theme shadow-xs font-semibold'
+                    : 'text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   Sale Status (3)
                 </button>
@@ -1972,13 +1977,12 @@ export function ProductsView({
                   </div>
                 </div>
                 <span
-                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                    p.sale_status === 'AVAILABLE'
-                      ? 'bg-emerald-500/10 text-emerald-600'
-                      : p.sale_status === 'UNAVAILABLE'
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold ${p.sale_status === 'AVAILABLE'
+                    ? 'bg-emerald-500/10 text-emerald-600'
+                    : p.sale_status === 'UNAVAILABLE'
                       ? 'bg-amber-500/10 text-amber-600'
                       : 'bg-muted text-muted-foreground'
-                  }`}
+                    }`}
                 >
                   {p.sale_status}
                 </span>
@@ -2109,6 +2113,14 @@ export function ProductsView({
           {bulkProcessing ? 'Updating...' : 'Mark Unavailable'}
         </BulkActionButton>
         <BulkActionButton
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+        </BulkActionButton>
+        <BulkActionButton
           variant="default"
           icon={<Download className="h-3.5 w-3.5" />}
           onClick={handleBulkExportCSV}
@@ -2117,6 +2129,17 @@ export function ProductsView({
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Products?"
+        description={`Move ${selectedProductIds.size} selected product(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDeleteProducts}
+      />
     </div>
   );
 }

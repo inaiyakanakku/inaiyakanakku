@@ -63,15 +63,30 @@ export function BarcodeDisplay({
     notifySuccess('Barcode downloaded as PNG');
   };
 
+  const escapeHtmlStr = (raw: string) =>
+    String(raw || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeSvg = String(svgContent || '')
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/\s+on[a-z0-9_-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+
   const handlePrint = () => {
-    const printWindow = window.open('', '_blank', 'width=450,height=300');
+    const printWindow = window.open('', '_blank', 'width=450,height=300,noopener,noreferrer');
     if (!printWindow) return;
+
+    const safeTitle = escapeHtmlStr(value);
+    const safeProduct = productName ? escapeHtmlStr(productName) : '';
 
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Print Barcode - ${value}</title>
+          <title>Print Barcode - ${safeTitle}</title>
           <style>
             body {
               font-family: system-ui, -apple-system, sans-serif;
@@ -97,9 +112,9 @@ export function BarcodeDisplay({
           </style>
         </head>
         <body>
-          ${productName ? `<div class="title">${productName}</div>` : ''}
+          ${safeProduct ? `<div class="title">${safeProduct}</div>` : ''}
           <div class="barcode-box">
-            ${svgContent}
+            ${safeSvg}
           </div>
           <script>
             window.onload = function() {
@@ -117,7 +132,7 @@ export function BarcodeDisplay({
     <div className={`flex flex-col items-center bg-white dark:bg-card border border-border/70 rounded-xl p-3 shadow-2xs ${className}`}>
       <div
         className="w-full flex items-center justify-center overflow-x-auto p-1 bg-white rounded-lg"
-        dangerouslySetInnerHTML={{ __html: svgContent }}
+        dangerouslySetInnerHTML={{ __html: safeSvg }}
       />
       {showActions && (
         <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-border/40 w-full justify-center">

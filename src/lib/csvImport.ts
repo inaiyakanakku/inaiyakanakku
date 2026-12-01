@@ -414,11 +414,17 @@ export function parseCsvText(csvText: string): ParsedCsvData {
 
   if (matrix.length === 0) return { headers: [], rows: [] };
 
-  const headers = matrix[0].map((h, idx) => (h.trim() ? h.trim() : `Column_${idx + 1}`));
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const headers = matrix[0].map((h, idx) => {
+    const clean = h.trim();
+    return clean && !FORBIDDEN_KEYS.has(clean) ? clean : `Column_${idx + 1}`;
+  });
   const rows = matrix.slice(1).map((cells) => {
     const record: Record<string, string> = {};
     headers.forEach((h, idx) => {
-      record[h] = cells[idx] !== undefined ? cells[idx] : '';
+      if (!FORBIDDEN_KEYS.has(h)) {
+        record[h] = cells[idx] !== undefined ? cells[idx] : '';
+      }
     });
     return record;
   });
@@ -559,15 +565,18 @@ export function parseSpreadsheetBuffer(
     return { headers: [], rows: [], sheetNames, activeSheet };
   }
 
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
   const headers = nonEmptyRows[0].map((cell, idx) => {
     const label = formatCellValue(cell);
-    return label || `Column_${idx + 1}`;
+    return label && !FORBIDDEN_KEYS.has(label) ? label : `Column_${idx + 1}`;
   });
 
   const rows = nonEmptyRows.slice(1).map((cells) => {
     const record: Record<string, string> = {};
     headers.forEach((header, idx) => {
-      record[header] = formatCellValue(cells[idx]);
+      if (!FORBIDDEN_KEYS.has(header)) {
+        record[header] = formatCellValue(cells[idx]);
+      }
     });
     return record;
   });

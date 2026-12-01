@@ -15,10 +15,12 @@ import {
   Search,
   Check,
   Database,
+  Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { RecycleBinPanel } from './RecycleBinPanel';
 import type { CustomModuleSummary } from '@/lib/modulesConfig';
 import {
   SYSTEM_IMPORT_TARGETS,
@@ -34,7 +36,7 @@ import {
   type ImportTargetModuleOption,
 } from '@/lib/csvImport';
 
-export type DataAdminTab = 'import' | 'export' | 'audit';
+export type DataAdminTab = 'import' | 'export' | 'audit' | 'recycle_bin';
 
 interface DataAdministrationSectionProps {
   token: string;
@@ -528,6 +530,7 @@ export function DataAdministrationSection({
             { id: 'import' as const, label: 'Import Data', icon: Upload },
             { id: 'export' as const, label: 'Export Data', icon: Download },
             { id: 'audit' as const, label: 'Audit Log', icon: ShieldCheck },
+            { id: 'recycle_bin' as const, label: 'Recycle Bin', icon: Trash2 },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1350,6 +1353,18 @@ export function DataAdministrationSection({
             </div>
           </div>
         </div>
+      )}
+
+      {/* ============================================================ */}
+      {/* TAB 4: RECYCLE BIN                                           */}
+      {/* ============================================================ */}
+      {activeTab === 'recycle_bin' && (
+        <RecycleBinPanel
+          token={token}
+          activeCompany={activeCompany}
+          onRefreshAudit={onRefreshAudit}
+          showToast={showToast}
+        />
       )}
     </div>
   );

@@ -8,6 +8,7 @@ import {
   resolveCustomerId,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createQuotationsRouter(db, authenticate) {
   const router = express.Router();
@@ -23,7 +24,7 @@ export function createQuotationsRouter(db, authenticate) {
         SELECT q.*, inv.invoice_number as converted_invoice_number
         FROM quotations q
         LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
-        WHERE q.company_id = $1
+        WHERE q.company_id = $1 AND q.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -55,7 +56,7 @@ export function createQuotationsRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'q');
+      const lookup = buildRecordLookup(id, 'q', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
@@ -64,7 +65,7 @@ export function createQuotationsRouter(db, authenticate) {
         `SELECT q.*, inv.invoice_number as converted_invoice_number
          FROM quotations q
          LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
-         WHERE q.company_id = $1 AND ${lookup.clause};`,
+         WHERE q.company_id = $1 AND ${lookup.clause} AND q.deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -249,7 +250,7 @@ export function createQuotationsRouter(db, authenticate) {
       }
 
       const qRes = await db.query(
-        `SELECT * FROM quotations WHERE company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM quotations WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -389,7 +390,25 @@ export function createQuotationsRouter(db, authenticate) {
     }
   });
 
-  // 6. DELETE /api/v1/quotations/:id - Delete quotation
+  // 6. POST /api/v1/quotations/bulk-delete & DELETE /api/v1/quotations/:id - Soft delete to Recycle Bin
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.quotationIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'quotations',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'QUOTATION_BULK_DELETE_ERROR', message: 'Failed to delete selected quotations.' } });
+    }
+  });
+
   const handleDeleteQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
@@ -401,13 +420,16 @@ export function createQuotationsRouter(db, authenticate) {
       }
 
       const delRes = await db.query(
-        `DELETE FROM quotations WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
-        [companyId, lookup.param]
+        `UPDATE quotations
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
+          RETURNING id, public_id;`,
+        [companyId, lookup.param, req.user?.id || null]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Quotation not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Quotation deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
+      return res.status(200).json({ success: true, message: 'Quotation moved to Recycle Bin.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[QuotationsRoute] Error deleting quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_DELETE_ERROR', message: 'Failed to delete quotation.' } });

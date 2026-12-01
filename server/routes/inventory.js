@@ -1,4 +1,5 @@
 import express from 'express';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createInventoryRouter(db, authenticate) {
   const router = express.Router();
@@ -28,8 +29,8 @@ export function createInventoryRouter(db, authenticate) {
           COUNT(sm.id) AS movement_count
         FROM products p
         LEFT JOIN product_pricing_profiles pp ON p.id = pp.product_id
-        LEFT JOIN stock_movements sm ON p.id = sm.product_id AND sm.company_id = p.company_id
-        WHERE p.company_id = $1
+        LEFT JOIN stock_movements sm ON p.id = sm.product_id AND sm.company_id = p.company_id AND sm.deleted_at IS NULL
+        WHERE p.company_id = $1 AND p.deleted_at IS NULL AND p.sale_status != 'ARCHIVED'
         GROUP BY p.id, p.name, p.sku, pp.unit_rate, pp.per_kg_rate, pp.unit_label, p.measurement_type, p.created_at
         ORDER BY p.name ASC;
       `, [companyId]);
@@ -83,7 +84,7 @@ export function createInventoryRouter(db, authenticate) {
         SELECT sm.*, p.sku, p.measurement_type AS unit_of_measure
         FROM stock_movements sm
         LEFT JOIN products p ON sm.product_id = p.id
-        WHERE sm.company_id = $1
+        WHERE sm.company_id = $1 AND sm.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -202,15 +203,38 @@ export function createInventoryRouter(db, authenticate) {
     }
   });
 
-  // 4. DELETE /api/v1/inventory/movements/:id - Delete / Void stock movement
+  // 4. POST /api/v1/inventory/movements/bulk-delete & DELETE /api/v1/inventory/movements/:id - Soft delete to Recycle Bin
+  router.post('/movements/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.movementIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'stock_movements',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+        hasThreeLevelId: false,
+        hasUpdatedAt: false,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'STOCK_BULK_DELETE_ERROR', message: 'Failed to delete stock movements.' } });
+    }
+  });
+
   router.delete('/movements/:id', async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
       const delRes = await db.query(
-        `DELETE FROM stock_movements WHERE company_id = $1 AND id = $2 RETURNING id, movement_number;`,
-        [companyId, id]
+        `UPDATE stock_movements
+            SET deleted_at = now(), deleted_by_user_id = $3
+          WHERE company_id = $1 AND id = $2 AND deleted_at IS NULL
+          RETURNING id, movement_number;`,
+        [companyId, id, req.user?.id || null]
       );
 
       if (delRes.rows.length === 0) {
@@ -218,7 +242,7 @@ export function createInventoryRouter(db, authenticate) {
       }
 
       return res.status(200).json({
-        data: { message: `Stock movement '${delRes.rows[0].movement_number}' deleted successfully.` }
+        data: { message: `Stock movement '${delRes.rows[0].movement_number}' moved to Recycle Bin.` }
       });
     } catch (err) {
       console.error('[InventoryRoute] Error deleting movement:', err);

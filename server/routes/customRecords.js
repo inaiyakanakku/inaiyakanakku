@@ -299,12 +299,12 @@ export function createCustomRecordsRouter(db, authenticate) {
         LEFT JOIN users u ON cr.created_by = u.id
         LEFT JOIN users owner ON cr.owner_id = owner.id
         LEFT JOIN custom_record_comments cc ON cr.id = cc.record_id
-        WHERE cr.company_id = $1 AND cr.module_id = $2
+        WHERE cr.company_id = $1 AND cr.module_id = $2 AND cr.deleted_at IS NULL AND cr.status != 'ARCHIVED'
       `;
       const params = [companyId, module.id];
       let pIdx = 3;
 
-      if (status !== 'ALL') {
+      if (status && status !== 'ALL' && status !== 'ARCHIVED') {
         query += ` AND cr.status = $${pIdx++}`;
         params.push(status);
       }
@@ -321,9 +321,10 @@ export function createCustomRecordsRouter(db, authenticate) {
       const result = await db.query(query, params);
 
       // Total count query
+      const activeStatusFilter = status && status !== 'ALL' && status !== 'ARCHIVED';
       const countRes = await db.query(
-        `SELECT COUNT(id) AS total FROM custom_records WHERE company_id = $1 AND module_id = $2 ${status !== 'ALL' ? 'AND status = $3' : ''};`,
-        status !== 'ALL' ? [companyId, module.id, status] : [companyId, module.id]
+        `SELECT COUNT(id) AS total FROM custom_records WHERE company_id = $1 AND module_id = $2 AND deleted_at IS NULL AND status != 'ARCHIVED' ${activeStatusFilter ? 'AND status = $3' : ''};`,
+        activeStatusFilter ? [companyId, module.id, status] : [companyId, module.id]
       );
 
       return res.status(200).json({
@@ -441,7 +442,7 @@ export function createCustomRecordsRouter(db, authenticate) {
          FROM custom_records cr
          LEFT JOIN users u ON cr.created_by = u.id
          LEFT JOIN users owner ON cr.owner_id = owner.id
-         WHERE ${lookup.clause} AND cr.module_id = $2 AND cr.company_id = $3;`,
+         WHERE ${lookup.clause} AND cr.module_id = $2 AND cr.company_id = $3 AND cr.deleted_at IS NULL;`,
         [lookup.param, module.id, companyId]
       );
 
@@ -471,7 +472,7 @@ export function createCustomRecordsRouter(db, authenticate) {
       }
 
       const currentRes = await db.query(
-        `SELECT * FROM custom_records WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3;`,
+        `SELECT * FROM custom_records WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3 AND deleted_at IS NULL;`,
         [lookup.param, module.id, companyId]
       );
       if (currentRes.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -530,10 +531,10 @@ export function createCustomRecordsRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `UPDATE custom_records SET status = 'ARCHIVED', updated_at = now()
-         WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3
+        `UPDATE custom_records SET status = 'ARCHIVED', deleted_at = now(), deleted_by_user_id = $4, updated_at = now()
+         WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3 AND deleted_at IS NULL
          RETURNING id, record_number, status, public_id;`,
-        [lookup.param, module.id, companyId]
+        [lookup.param, module.id, companyId, req.user?.id || null]
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -566,7 +567,7 @@ export function createCustomRecordsRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `UPDATE custom_records SET status = 'ACTIVE', updated_at = now()
+        `UPDATE custom_records SET status = 'ACTIVE', deleted_at = NULL, deleted_by_user_id = NULL, updated_at = now()
          WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3
          RETURNING id, record_number, status, public_id;`,
         [lookup.param, module.id, companyId]
@@ -582,6 +583,33 @@ export function createCustomRecordsRouter(db, authenticate) {
 
   // Wire up module record routes: /:moduleApiName/records...
   router.get('/:moduleApiName/records', authenticate, handleListRecords);
+  router.post('/:moduleApiName/records/bulk-delete', authenticate, async (req, res) => {
+    const { moduleApiName } = req.params;
+    const companyId = req.company.id;
+    const ids = req.body?.recordIds || req.body?.ids || [];
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+    }
+    try {
+      const module = await resolveModule(companyId, moduleApiName);
+      if (!module) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
+      let deletedCount = 0;
+      for (const rawId of ids) {
+        const lookup = buildRecordLookup(String(rawId || ''), '', 1);
+        if (!lookup.isValid) continue;
+        const r = await db.query(
+          `UPDATE custom_records SET status = 'ARCHIVED', deleted_at = now(), deleted_by_user_id = $4, updated_at = now()
+            WHERE ${lookup.clause} AND module_id = $2 AND company_id = $3 AND deleted_at IS NULL
+            RETURNING id;`,
+          [lookup.param, module.id, companyId, req.user?.id || null]
+        );
+        deletedCount += r.rows.length;
+      }
+      return res.status(200).json({ data: { deletedCount } });
+    } catch (e) {
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete selected records.' } });
+    }
+  });
   router.post('/:moduleApiName/records', authenticate, handleCreateRecord);
   router.post('/:moduleApiName/records/create', authenticate, handleCreateRecord);
   router.get('/:moduleApiName/records/:recordId', authenticate, handleGetRecord);
@@ -795,7 +823,7 @@ export function createCustomRecordsRouter(db, authenticate) {
       const recordsRes = await db.query(
         `SELECT cr.id, cr.record_number, cr.data, cr.status, cr.created_at, cr.updated_at
          FROM custom_records cr
-         WHERE cr.module_id = $1 AND cr.company_id = $2
+         WHERE cr.module_id = $1 AND cr.company_id = $2 AND cr.deleted_at IS NULL AND cr.status != 'ARCHIVED'
          ORDER BY cr.created_at ASC;`,
         [module.id, companyId]
       );

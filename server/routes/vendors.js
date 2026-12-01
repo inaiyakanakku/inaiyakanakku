@@ -7,6 +7,7 @@ import {
   buildRecordLookup,
   serializeRecord,
 } from '../services/idAllocator.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createVendorsRouter(db, authenticate) {
   const router = express.Router();
@@ -17,11 +18,11 @@ export function createVendorsRouter(db, authenticate) {
     const companyId = req.company.id;
 
     try {
-      let query = `SELECT * FROM vendors WHERE company_id = $1`;
+      let query = `SELECT * FROM vendors WHERE company_id = $1 AND deleted_at IS NULL AND status != 'ARCHIVED'`;
       const params = [companyId];
       let paramIndex = 2;
 
-      if (status && status !== 'ALL') {
+      if (status && status !== 'ALL' && status !== 'ARCHIVED') {
         query += ` AND status = $${paramIndex++}`;
         params.push(status);
       }
@@ -36,7 +37,7 @@ export function createVendorsRouter(db, authenticate) {
       params.push(parseInt(limit, 10), parseInt(offset, 10));
 
       const result = await db.query(query, params);
-      const countRes = await db.query(`SELECT COUNT(*) AS total FROM vendors WHERE company_id = $1;`, [companyId]);
+      const countRes = await db.query(`SELECT COUNT(*) AS total FROM vendors WHERE company_id = $1 AND deleted_at IS NULL AND status != 'ARCHIVED';`, [companyId]);
 
       return res.status(200).json({
         data: serializeRecord(result.rows),
@@ -55,13 +56,13 @@ export function createVendorsRouter(db, authenticate) {
   // GET /api/v1/vendors/:id
   const handleGetVendor = async (req, res) => {
     try {
-      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `SELECT * FROM vendors WHERE company_id = $1 AND ${lookup.clause};`,
+        `SELECT * FROM vendors WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
         [req.company.id, lookup.param]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -216,19 +217,20 @@ export function createVendorsRouter(db, authenticate) {
   router.patch('/:id/edit', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
   router.put('/:id/edit', authenticate, requirePermission('vendors:manage'), handleUpdateVendor);
 
-  // DELETE /api/v1/vendors/:id
+  // DELETE /api/v1/vendors/:id (Soft delete to Recycle Bin)
   const handleDeleteVendor = async (req, res) => {
     try {
-      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const result = await db.query(
-        `DELETE FROM vendors
-         WHERE company_id = $1 AND ${lookup.clause}
-         RETURNING id, public_id, display_name;`,
-        [req.company.id, lookup.param]
+        `UPDATE vendors
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
+          RETURNING id, public_id, display_name;`,
+        [req.company.id, lookup.param, req.user?.id || null]
       );
 
       if (result.rows.length === 0) {
@@ -238,14 +240,32 @@ export function createVendorsRouter(db, authenticate) {
       }
 
       return res.status(200).json({
-        data: { message: `Vendor '${result.rows[0].display_name}' deleted successfully.` }
+        data: { message: `Vendor '${result.rows[0].display_name}' moved to Recycle Bin.` }
       });
     } catch (err) {
       return res.status(500).json({
-        error: { code: 'DELETE_ERROR', message: err.message || 'Failed to delete vendor.' }
+        error: { code: 'DELETE_ERROR', message: 'Failed to delete vendor.' }
       });
     }
   };
+
+  router.post('/bulk-delete', authenticate, requirePermission('vendors:manage'), async (req, res) => {
+    try {
+      const ids = req.body?.vendorIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'vendors',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete selected vendors.' } });
+    }
+  });
 
   router.delete('/:id', authenticate, requirePermission('vendors:manage'), handleDeleteVendor);
   router.delete('/:id/delete', authenticate, requirePermission('vendors:manage'), handleDeleteVendor);

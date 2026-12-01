@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 
 export function createCustomizationTransfersRouter(db, authenticate) {
@@ -667,10 +668,10 @@ export function createCustomizationTransfersRouter(db, authenticate) {
   // -------------------------------------------------------------
   router.use(authenticate);
 
-  // 1. GET / - List transfers for active company
-  router.get('/', async (req, res) => {
+  // 1. GET / - List transfers strictly for active company (prevent cross-tenant override)
+  router.get('/', requirePermission('company:manage'), async (req, res) => {
     try {
-      const companyId = req.query.companyId || req.company.id;
+      const companyId = req.company.id;
       const result = await db.query(
         `SELECT t.*, u.display_name as creator_name, c.display_name as target_company_name_resolved
          FROM customization_transfers t
@@ -689,7 +690,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
   });
 
   // 2. POST / - Create and send customization transfer invitation
-  router.post('/', async (req, res) => {
+  router.post('/', requirePermission('company:manage'), async (req, res) => {
     const { recipientEmail, targetOrgName, message: inviteMessage } = req.body || {};
     const sourceCompanyId = req.company.id;
 
@@ -725,7 +726,10 @@ export function createCustomizationTransfersRouter(db, authenticate) {
 
       // 4. Dispatch Email Notification into message_dispatches
       const host = req.get('host') || 'localhost:3000';
-      const protocol = req.protocol || 'http';
+      const protocol =
+        req.headers?.['x-forwarded-proto'] ||
+        (req.connection || req.socket ? req.protocol : 'http') ||
+        'http';
       const inviteUrl = `${protocol}://${host}/#/settings/copy_customizations?token=${transferToken}`;
 
       const subject = `Invitation to create organization with customizations from ${req.company.displayName || req.company.name || 'our company'}`;
@@ -774,7 +778,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
   });
 
   // 3. POST /:id/resend - Resend invitation email
-  router.post('/:id/resend', async (req, res) => {
+  router.post('/:id/resend', requirePermission('company:manage'), async (req, res) => {
     try {
       const sourceCompanyId = req.company.id;
       const transferRes = await db.query(
@@ -798,7 +802,10 @@ export function createCustomizationTransfersRouter(db, authenticate) {
       );
 
       const host = req.get('host') || 'localhost:3000';
-      const protocol = req.protocol || 'http';
+      const protocol =
+        req.headers?.['x-forwarded-proto'] ||
+        (req.connection || req.socket ? req.protocol : 'http') ||
+        'http';
       const inviteUrl = `${protocol}://${host}/#/settings/copy_customizations?token=${transfer.transfer_token}`;
 
       const subject = `Reminder: Invitation to create organization with customizations from ${req.company.displayName || 'our company'}`;
@@ -830,7 +837,7 @@ export function createCustomizationTransfersRouter(db, authenticate) {
   });
 
   // 4. DELETE /:id - Revoke invitation
-  router.delete('/:id', async (req, res) => {
+  router.delete('/:id', requirePermission('company:manage'), async (req, res) => {
     try {
       const sourceCompanyId = req.company.id;
       const transferRes = await db.query(

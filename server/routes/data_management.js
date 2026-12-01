@@ -1,15 +1,21 @@
 import express from 'express';
 import crypto from 'crypto';
 import * as XLSX from 'xlsx';
+import { requirePermission } from '../middleware/auth.js';
 import { allocateOrgRecordId, generatePublicId, serializeRecord } from '../services/idAllocator.js';
 import { recordAudit } from '../middleware/audit.js';
+import {
+  listRecycleBinItems,
+  restoreRecycleBinItems,
+  permanentDeleteRecycleBinItems,
+} from '../services/recycleBin.js';
 
 export function createDataManagementRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
 
   // 1. POST /api/v1/data/import/dry-run - Validate data with row-level error breakdown without saving
-  router.post('/import/dry-run', async (req, res) => {
+  router.post('/import/dry-run', requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const { targetEntity = 'CUSTOMERS', rows = [], fileName = 'import.json' } = req.body;
@@ -82,7 +88,7 @@ export function createDataManagementRouter(db, authenticate) {
   });
 
   // 2. POST /api/v1/data/import/execute - Commit validated data
-  router.post('/import/execute', async (req, res) => {
+  router.post('/import/execute', requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -357,7 +363,7 @@ export function createDataManagementRouter(db, authenticate) {
   });
 
   // 3. GET /api/v1/data/import/history - Recent import jobs
-  router.get('/import/history', async (req, res) => {
+  router.get('/import/history', requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const jobs = await db.query(
@@ -370,8 +376,8 @@ export function createDataManagementRouter(db, authenticate) {
     }
   });
 
-  // 4. POST /api/v1/data/export - Generate downloadable CSV/JSON compliance & financial exports
-  router.post('/export', async (req, res) => {
+  // 4. POST /api/v1/data/export - Generate downloadable CSV/XLSX/JSON compliance & financial exports
+  router.post('/export', requirePermission('reports:view'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -440,7 +446,7 @@ export function createDataManagementRouter(db, authenticate) {
       }
 
       const loadFilteredInvoices = async () => {
-        const conds = ['i.company_id = $1', "i.status != 'CANCELLED'"];
+        const conds = ['i.company_id = $1', "i.status != 'CANCELLED'", 'i.deleted_at IS NULL'];
         const params = [companyId];
         let p = 2;
         if (startDate) { conds.push(`i.issue_date >= $${p++}`); params.push(startDate); }
@@ -465,7 +471,7 @@ export function createDataManagementRouter(db, authenticate) {
       };
 
       const loadCreditNotes = async () => {
-        const conds = ['cn.company_id = $1', "cn.status = 'ISSUED'"];
+        const conds = ['cn.company_id = $1', "cn.status = 'ISSUED'", 'cn.deleted_at IS NULL'];
         const params = [companyId];
         let p = 2;
         if (startDate) { conds.push(`cn.created_at >= $${p++}`); params.push(startDate); }
@@ -872,7 +878,7 @@ export function createDataManagementRouter(db, authenticate) {
                   billing_address, billing_address_line1, billing_address_line2, billing_city, billing_state, billing_pincode, billing_country,
                   shipping_address, shipping_address_line1, shipping_address_line2, shipping_city, shipping_state, shipping_pincode, shipping_country,
                   status
-           FROM customers WHERE company_id = $1 AND status != 'ARCHIVED' ORDER BY display_name ASC;`,
+           FROM customers WHERE company_id = $1 AND status != 'ARCHIVED' AND deleted_at IS NULL ORDER BY display_name ASC;`,
           [companyId]
         );
         const rows = serializeRecord(custRes.rows);
@@ -917,7 +923,7 @@ export function createDataManagementRouter(db, authenticate) {
           `SELECT p.name, p.sku, p.hsn_sac, p.measurement_type, p.tax_rate, p.sale_status, p.description, pp.unit_rate AS selling_price
            FROM products p
            LEFT JOIN product_pricing_profiles pp ON pp.product_id = p.id
-           WHERE p.company_id = $1 AND p.sale_status != 'ARCHIVED' ORDER BY p.name ASC;`,
+           WHERE p.company_id = $1 AND p.sale_status != 'ARCHIVED' AND p.deleted_at IS NULL ORDER BY p.name ASC;`,
           [companyId]
         );
         const rows = serializeRecord(prodRes.rows);
@@ -935,7 +941,7 @@ export function createDataManagementRouter(db, authenticate) {
       } else if (exportType === 'EXPENSES_CSV' || exportType === 'EXPENSES') {
         const expRes = await db.query(
           `SELECT expense_number, category_name, vendor_name, amount, tax_amount, total_amount, payment_method, expense_date, reference_number, notes, status
-           FROM expenses WHERE company_id = $1 ORDER BY expense_date DESC, created_at DESC;`,
+           FROM expenses WHERE company_id = $1 AND deleted_at IS NULL ORDER BY expense_date DESC, created_at DESC;`,
           [companyId]
         );
         const rows = serializeRecord(expRes.rows);
@@ -953,7 +959,7 @@ export function createDataManagementRouter(db, authenticate) {
       } else if (exportType === 'ACCOUNTS_CSV' || exportType === 'ACCOUNTS') {
         const accRes = await db.query(
           `SELECT account_code, account_name, account_type, classification, balance, currency, status
-           FROM accounts WHERE company_id = $1 ORDER BY account_code ASC;`,
+           FROM accounts WHERE company_id = $1 AND deleted_at IS NULL ORDER BY account_code ASC;`,
           [companyId]
         );
         const rows = serializeRecord(accRes.rows);
@@ -978,7 +984,7 @@ export function createDataManagementRouter(db, authenticate) {
           const modId = modRes.rows[0].id;
           const [fieldsRes, recRes] = await Promise.all([
             db.query(`SELECT api_name, label FROM custom_fields WHERE module_id = $1 AND status != 'ARCHIVED' ORDER BY display_order ASC;`, [modId]),
-            db.query(`SELECT record_number, data, status, created_at FROM custom_records WHERE company_id = $1 AND module_id = $2 AND status != 'ARCHIVED' ORDER BY created_at DESC;`, [companyId, modId]),
+            db.query(`SELECT record_number, data, status, created_at FROM custom_records WHERE company_id = $1 AND module_id = $2 AND status != 'ARCHIVED' AND deleted_at IS NULL ORDER BY created_at DESC;`, [companyId, modId]),
           ]);
           const fields = fieldsRes.rows;
           const records = recRes.rows;
@@ -1062,7 +1068,7 @@ export function createDataManagementRouter(db, authenticate) {
   });
 
   // 5. GET /api/v1/data/export/history - Export jobs log
-  router.get('/export/history', async (req, res) => {
+  router.get('/export/history', requirePermission('reports:view'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const jobs = await db.query(
@@ -1080,7 +1086,7 @@ export function createDataManagementRouter(db, authenticate) {
   });
 
   // 6. POST /api/v1/operations/backup - Generate production integrity backup snapshot
-  router.post(['/backup', '/operations/backup'], async (req, res) => {
+  router.post(['/backup', '/operations/backup'], requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
@@ -1088,11 +1094,11 @@ export function createDataManagementRouter(db, authenticate) {
 
       // Aggregate row counts across platform tables for this company
       const [invCount, custCount, prodCount, payCount, taskCount] = await Promise.all([
-        db.query(`SELECT COUNT(*) FROM invoices WHERE company_id = $1;`, [companyId]),
-        db.query(`SELECT COUNT(*) FROM customers WHERE company_id = $1;`, [companyId]),
-        db.query(`SELECT COUNT(*) FROM products WHERE company_id = $1;`, [companyId]),
-        db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1;`, [companyId]),
-        db.query(`SELECT COUNT(*) FROM tasks WHERE company_id = $1;`, [companyId]),
+        db.query(`SELECT COUNT(*) FROM invoices WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]),
+        db.query(`SELECT COUNT(*) FROM customers WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]),
+        db.query(`SELECT COUNT(*) FROM products WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]),
+        db.query(`SELECT COUNT(*) FROM payments WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]),
+        db.query(`SELECT COUNT(*) FROM tasks WHERE company_id = $1 AND deleted_at IS NULL;`, [companyId]),
       ]);
 
       const tableStats = {
@@ -1129,10 +1135,11 @@ export function createDataManagementRouter(db, authenticate) {
     }
   });
 
-  // 7. GET /api/v1/operations/health/metrics - Production diagnostics
-  router.get(['/health/metrics', '/operations/health/metrics'], async (req, res) => {
+  // 7. GET /api/v1/operations/health/metrics - Production diagnostics (admin permission required)
+  router.get(['/health/metrics', '/operations/health/metrics'], requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
+      const isProd = process.env.NODE_ENV === 'production';
       const startTime = Date.now();
       await db.query(`SELECT 1;`);
       const latencyMs = Date.now() - startTime;
@@ -1145,10 +1152,10 @@ export function createDataManagementRouter(db, authenticate) {
       return res.status(200).json({
         data: {
           database: {
-            engine: 'PostgreSQL (PGlite)',
+            engine: isProd ? 'PostgreSQL' : 'PostgreSQL (PGlite)',
             status: 'HEALTHY',
             queryLatencyMs: latencyMs,
-            activeMigrations: 13,
+            activeMigrations: 42,
           },
           backups: {
             totalBackups: backupsRes.rows.length,
@@ -1159,14 +1166,113 @@ export function createDataManagementRouter(db, authenticate) {
             status: 'READY',
           },
           uptimeSeconds: Math.floor(process.uptime()),
-          nodeVersion: process.version,
-          memoryUsage: process.memoryUsage(),
+          ...(isProd
+            ? {}
+            : {
+                nodeVersion: process.version,
+                memoryUsage: process.memoryUsage(),
+              }),
         },
       });
     } catch (err) {
       return res.status(500).json({ error: { code: 'HEALTH_ERROR', message: err.message } });
     }
   });
+
+  // 8. GET /api/v1/data/recycle-bin - List soft-deleted records with module, date-range, and search filters
+  router.get('/recycle-bin', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { module = 'ALL', startDate = '', endDate = '', search = '', limit = 200, offset = 0 } = req.query;
+      const result = await listRecycleBinItems(db, companyId, {
+        module: String(module || 'ALL'),
+        startDate: String(startDate || ''),
+        endDate: String(endDate || ''),
+        search: String(search || ''),
+        limit: Number(limit) || 200,
+        offset: Number(offset) || 0,
+      });
+      return res.status(200).json({ data: result });
+    } catch (err) {
+      console.error('[DataRoute] Recycle bin list error:', err);
+      return res.status(500).json({ error: { code: 'RECYCLE_BIN_LIST_ERROR', message: 'Failed to load recycle bin items.' } });
+    }
+  });
+
+  // 9. POST /api/v1/data/recycle-bin/restore - Restore selected, filtered, or all recycle bin records
+  router.post('/recycle-bin/restore', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const actorUserId = req.user?.id || null;
+      const { items = [], scope = 'SELECTED', module = 'ALL', startDate = '', endDate = '', search = '' } = req.body || {};
+
+      if (scope === 'SELECTED' && (!Array.isArray(items) || items.length === 0)) {
+        return res.status(400).json({ error: { code: 'NO_ITEMS_SELECTED', message: 'Please select at least one record to restore.' } });
+      }
+
+      const result = await restoreRecycleBinItems(db, companyId, actorUserId, {
+        items,
+        scope,
+        module,
+        startDate,
+        endDate,
+        search,
+      });
+
+      return res.status(200).json({
+        data: {
+          ...result,
+          message: `Restored ${result.restoredCount} record(s) from Recycle Bin.`,
+        },
+      });
+    } catch (err) {
+      console.error('[DataRoute] Recycle bin restore error:', err);
+      return res.status(500).json({ error: { code: 'RECYCLE_BIN_RESTORE_ERROR', message: 'Failed to restore selected records.' } });
+    }
+  });
+
+  // 10. POST /api/v1/data/recycle-bin/permanent-delete & DELETE /api/v1/data/recycle-bin - Permanently purge records
+  const handlePermanentDelete = async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const actorUserId = req.user?.id || null;
+      const source = { ...(req.query || {}), ...(req.body || {}) };
+      const {
+        items = [],
+        scope = req.method === 'DELETE' && (!source.items || source.items.length === 0) ? 'FILTERED' : 'SELECTED',
+        module = 'ALL',
+        startDate = '',
+        endDate = '',
+        search = '',
+      } = source;
+
+      if (scope === 'SELECTED' && (!Array.isArray(items) || items.length === 0)) {
+        return res.status(400).json({ error: { code: 'NO_ITEMS_SELECTED', message: 'Please select at least one record to delete permanently.' } });
+      }
+
+      const result = await permanentDeleteRecycleBinItems(db, companyId, actorUserId, {
+        items,
+        scope,
+        module,
+        startDate,
+        endDate,
+        search,
+      });
+
+      return res.status(200).json({
+        data: {
+          ...result,
+          message: `Permanently deleted ${result.deletedCount} record(s).`,
+        },
+      });
+    } catch (err) {
+      console.error('[DataRoute] Recycle bin permanent delete error:', err);
+      return res.status(500).json({ error: { code: 'RECYCLE_BIN_DELETE_ERROR', message: 'Failed to permanently delete records.' } });
+    }
+  };
+
+  router.post('/recycle-bin/permanent-delete', requirePermission('company:manage'), handlePermanentDelete);
+  router.delete('/recycle-bin', requirePermission('company:manage'), handlePermanentDelete);
 
   return router;
 }

@@ -1,4 +1,6 @@
 import express from 'express';
+import { requirePermission } from '../middleware/auth.js';
+import { allocateOrgRecordId, generatePublicId } from '../services/idAllocator.js';
 
 export function createFormsRouter(db, authenticate) {
   const router = express.Router();
@@ -10,8 +12,8 @@ export function createFormsRouter(db, authenticate) {
       const result = await db.query(
         `SELECT form_key, title, description, target_module, fields_schema, is_active
          FROM public_forms
-         WHERE form_key = $1;`,
-        [formKey]
+         WHERE form_key = $1 AND is_active = true;`,
+        [String(formKey || '').trim().slice(0, 100)]
       );
       if (result.rows.length === 0) {
         return res.status(404).json({ error: { code: 'FORM_NOT_FOUND', message: 'Public form not found.' } });
@@ -19,7 +21,7 @@ export function createFormsRouter(db, authenticate) {
       return res.status(200).json({ data: result.rows[0] });
     } catch (err) {
       console.error('[FormsRoute] Public form fetch error:', err);
-      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: err.message } });
+      return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to load public form.' } });
     }
   });
 
@@ -31,7 +33,7 @@ export function createFormsRouter(db, authenticate) {
 
       const formRes = await db.query(
         `SELECT * FROM public_forms WHERE form_key = $1 AND is_active = true;`,
-        [formKey]
+        [String(formKey || '').trim().slice(0, 100)]
       );
       if (formRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'FORM_NOT_FOUND', message: 'Active form not found.' } });
@@ -39,24 +41,27 @@ export function createFormsRouter(db, authenticate) {
       const form = formRes.rows[0];
       const companyId = form.company_id;
 
-      // Extract lead/customer fields
-      const displayName = formData.displayName || formData.name || formData.businessName || 'Public Lead';
-      const phone = formData.phone ? String(formData.phone).replace(/[^0-9+]/g, '') : null;
-      const email = formData.email ? String(formData.email).trim().toLowerCase() : null;
-      const notes = formData.notes || `Submitted via public form: ${form.title}`;
+      // Sanitize and bound public lead/customer inputs
+      const rawName = String(formData.displayName || formData.name || formData.businessName || 'Public Lead').trim().slice(0, 150);
+      const displayName = rawName.length >= 2 ? rawName : 'Public Lead';
+      const phone = formData.phone ? String(formData.phone).replace(/[^0-9+]/g, '').slice(0, 20) : null;
+      const email = formData.email ? String(formData.email).trim().toLowerCase().slice(0, 254) : null;
+      const notes = String(formData.notes || `Submitted via public form: ${form.title}`).trim().slice(0, 2000);
 
-      // Generate sequence customer code
+      // Generate sequence customer code & 3-level IDs
       const countRes = await db.query(`SELECT COUNT(*) FROM customers WHERE company_id = $1;`, [companyId]);
       const nextNum = parseInt(countRes.rows[0].count) + 1;
       const custCode = `LEAD-${new Date().getFullYear()}-${String(nextNum).padStart(4, '0')}`;
+      const orgRecordId = await allocateOrgRecordId(companyId, 'customers', db);
+      const publicId = generatePublicId();
 
       // Insert customer lead
       const custRes = await db.query(
         `INSERT INTO customers (
-          company_id, customer_code, display_name, phone, email, notes, customer_type, status, created_at, updated_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'WHOLESALE', 'ACTIVE', now(), now())
+          company_id, customer_code, display_name, phone, email, notes, customer_type, status, public_id, org_record_id, created_at, updated_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, 'WHOLESALE', 'ACTIVE', $7, $8, now(), now())
         RETURNING *;`,
-        [companyId, custCode, displayName.trim(), phone, email, notes]
+        [companyId, custCode, displayName, phone, email, notes, publicId, orgRecordId]
       );
       const createdRecord = custRes.rows[0];
 
@@ -118,7 +123,7 @@ export function createFormsRouter(db, authenticate) {
   router.use(authenticate);
 
   // 3. GET /api/v1/forms - List forms
-  router.get('/', async (req, res) => {
+  router.get('/', requirePermission('workflows:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const result = await db.query(
@@ -128,12 +133,12 @@ export function createFormsRouter(db, authenticate) {
       return res.status(200).json({ data: result.rows });
     } catch (err) {
       console.error('[FormsRoute] List error:', err);
-      return res.status(500).json({ error: { code: 'FORMS_FETCH_ERROR', message: err.message } });
+      return res.status(500).json({ error: { code: 'FORMS_FETCH_ERROR', message: 'Failed to load forms.' } });
     }
   });
 
   // 4. POST /api/v1/forms - Create public form
-  router.post('/', async (req, res) => {
+  router.post('/', requirePermission('workflows:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
       const { formKey, title, description = '', targetModule = 'customers', fieldsSchema = [] } = req.body;

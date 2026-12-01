@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
@@ -514,6 +515,18 @@ export function createCompaniesRouter(db, authenticate) {
     try {
       await db.exec('BEGIN;');
 
+      // Verify requested role exists and belongs either to system presets or this company
+      const roleCheck = await db.query(
+        `SELECT id FROM roles WHERE id = $1 AND (company_id IS NULL OR company_id = $2) LIMIT 1;`,
+        [roleId, req.params.companyId]
+      );
+      if (roleCheck.rows.length === 0) {
+        await db.exec('ROLLBACK;');
+        return res.status(400).json({
+          error: { code: 'INVALID_ROLE', message: 'Specified role does not belong to this company.' }
+        });
+      }
+
       // 1. Find or create user
       let user = null;
       const existingUser = await db.query(`SELECT id, email_normalized, display_name, image_url FROM users WHERE email_normalized = $1;`, [emailNormalized]);
@@ -525,7 +538,8 @@ export function createCompaniesRouter(db, authenticate) {
           user.image_url = targetImage;
         }
       } else {
-        const tempHash = await bcrypt.hash('TempPassword123!', 10);
+        const randomTempPassword = crypto.randomBytes(24).toString('base64url');
+        const tempHash = await bcrypt.hash(randomTempPassword, 12);
         const newUser = await db.query(
           `INSERT INTO users (email_normalized, display_name, password_hash, image_url, status)
            VALUES ($1, $2, $3, $4, 'ACTIVE')
@@ -1113,8 +1127,8 @@ export function createCompaniesRouter(db, authenticate) {
     }
   };
 
-  router.put('/:companyId/settings', authenticate, ensureCompanyAccess, handleUpdateSettings);
-  router.patch('/:companyId/settings', authenticate, ensureCompanyAccess, handleUpdateSettings);
+  router.put('/:companyId/settings', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateSettings);
+  router.patch('/:companyId/settings', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateSettings);
 
   return router;
 }

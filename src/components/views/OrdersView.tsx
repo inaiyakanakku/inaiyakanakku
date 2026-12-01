@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -409,6 +410,34 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       loadOrders();
     } catch (err: any) {
       notifyError(err.message || 'Bulk status update failed');
+    } finally {
+      setBulkProcessing(false);
+    }
+  };
+
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+
+  const handleBulkDeleteOrders = async () => {
+    if (selectedOrderIds.size === 0) return;
+    const ids = Array.from(selectedOrderIds);
+    setBulkProcessing(true);
+    try {
+      const res = await fetch('/api/v1/orders/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} order(s) to Recycle Bin.`);
+      setSelectedOrderIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadOrders();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
     } finally {
       setBulkProcessing(false);
     }
@@ -1371,6 +1400,14 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           {bulkProcessing ? 'Updating...' : 'Delivered'}
         </BulkActionButton>
         <BulkActionButton
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+        </BulkActionButton>
+        <BulkActionButton
           variant="default"
           icon={<Download className="h-3.5 w-3.5" />}
           onClick={handleBulkExportCSV}
@@ -1379,6 +1416,17 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Orders?"
+        description={`Move ${selectedOrderIds.size} selected order(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDeleteOrders}
+      />
 
       {/* Edit Order Modal */}
       {editingOrder && (

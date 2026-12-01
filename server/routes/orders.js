@@ -7,6 +7,7 @@ import {
   resolveCustomerId,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createOrdersRouter(db, authenticate) {
   const router = express.Router();
@@ -24,7 +25,7 @@ export function createOrdersRouter(db, authenticate) {
                c.email as customer_email
         FROM orders o
         LEFT JOIN customers c ON c.id = o.customer_id
-        WHERE o.company_id = $1
+        WHERE o.company_id = $1 AND o.deleted_at IS NULL
       `;
       const params = [companyId];
       let pIdx = 2;
@@ -56,7 +57,7 @@ export function createOrdersRouter(db, authenticate) {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'o');
+      const lookup = buildRecordLookup(id, 'o', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
@@ -67,7 +68,7 @@ export function createOrdersRouter(db, authenticate) {
                 c.email as customer_email
          FROM orders o
          LEFT JOIN customers c ON c.id = o.customer_id
-         WHERE o.company_id = $1 AND ${lookup.clause};`,
+         WHERE o.company_id = $1 AND ${lookup.clause} AND o.deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -244,25 +245,46 @@ export function createOrdersRouter(db, authenticate) {
   router.patch('/:id/edit', handleUpdateOrder);
   router.put('/:id/edit', handleUpdateOrder);
 
-  // 4. DELETE /api/v1/orders/:id - Delete order
+  // 4. POST /api/v1/orders/bulk-delete & DELETE /api/v1/orders/:id - Soft delete to Recycle Bin
+  router.post('/bulk-delete', async (req, res) => {
+    try {
+      const ids = req.body?.orderIds || req.body?.ids || [];
+      if (!Array.isArray(ids) || ids.length === 0) {
+        return res.status(400).json({ error: { code: 'INVALID_REQUEST', message: 'ids array is required.' } });
+      }
+      const result = await softDeleteRecordsByIds(db, {
+        table: 'orders',
+        companyId: req.company.id,
+        userId: req.user?.id,
+        ids,
+      });
+      return res.status(200).json({ data: { deletedCount: result.deletedCount } });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'ORDER_BULK_DELETE_ERROR', message: 'Failed to delete selected orders.' } });
+    }
+  });
+
   const handleDeleteOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
 
-      const lookup = buildRecordLookup(id, 'orders');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
       const delRes = await db.query(
-        `DELETE FROM orders WHERE company_id = $1 AND ${lookup.clause} RETURNING id, public_id;`,
-        [companyId, lookup.param]
+        `UPDATE orders
+            SET deleted_at = now(), deleted_by_user_id = $3, updated_at = now()
+          WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
+          RETURNING id, public_id;`,
+        [companyId, lookup.param, req.user?.id || null]
       );
       if (delRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Order not found.' } });
       }
-      return res.status(200).json({ success: true, message: 'Order deleted successfully.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
+      return res.status(200).json({ success: true, message: 'Order moved to Recycle Bin.', data: { id: delRes.rows[0].public_id || delRes.rows[0].id } });
     } catch (err) {
       console.error('[OrdersRoute] Error deleting order:', err);
       return res.status(500).json({ error: { code: 'ORDER_DELETE_ERROR', message: 'Failed to delete order.' } });

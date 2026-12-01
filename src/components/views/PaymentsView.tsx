@@ -27,6 +27,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -352,6 +353,35 @@ export function PaymentsView({
       setSelectedPaymentIds(new Set());
     } else {
       setSelectedPaymentIds(new Set(displayedPayments.map((p) => p.id)));
+    }
+  };
+
+  const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
+
+  const handleBulkDeletePayments = async () => {
+    if (selectedPaymentIds.size === 0) return;
+    const ids = Array.from(selectedPaymentIds);
+    setBulkProcessing(true);
+    try {
+      const res = await fetch('/api/v1/payments/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} payment(s) to Recycle Bin.`);
+      setSelectedPaymentIds(new Set());
+      setShowBulkDeleteConfirm(false);
+      loadPayments();
+    } catch (err: any) {
+      notifyError(err.message || 'Bulk delete failed');
+    } finally {
+      setBulkProcessing(false);
     }
   };
 
@@ -1537,13 +1567,33 @@ export function PaymentsView({
         onClearSelection={() => setSelectedPaymentIds(new Set())}
       >
         <BulkActionButton
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
+          disabled={bulkProcessing}
+        >
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
+        </BulkActionButton>
+        <BulkActionButton
           variant="default"
           icon={<Download className="h-3.5 w-3.5" />}
           onClick={handleBulkExportCSV}
+          disabled={bulkProcessing}
         >
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Payments?"
+        description={`Move ${selectedPaymentIds.size} selected payment(s) to the Recycle Bin? Linked invoice balances will be reverted. You can restore payments later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDeletePayments}
+      />
 
       {/* Document Settings Slide-over Drawer */}
       <DocumentSettingsModal

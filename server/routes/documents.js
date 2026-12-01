@@ -247,7 +247,7 @@ export function createDocumentsRouter(db, authenticate) {
                       c.notes as customer_notes
                FROM invoices i
                LEFT JOIN customers c ON c.id = i.customer_id
-               WHERE i.company_id = $1 AND (${conditions.join(' OR ')})
+               WHERE i.company_id = $1 AND i.deleted_at IS NULL AND (${conditions.join(' OR ')})
                ORDER BY i.created_at DESC LIMIT 1`,
               params
             );

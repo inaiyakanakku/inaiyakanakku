@@ -33,6 +33,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
@@ -117,7 +118,7 @@ export function CustomersView({
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'ARCHIVED'>('ACTIVE');
+  const [statusFilter, setStatusFilter] = useState<'ACTIVE'>('ACTIVE');
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
@@ -361,7 +362,7 @@ export function CustomersView({
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.append('search', search.trim());
-      if (statusFilter !== 'ALL') params.append('status', statusFilter);
+      params.append('status', 'ACTIVE');
 
       const res = await fetch(`/api/v1/customers?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
@@ -383,14 +384,13 @@ export function CustomersView({
   const customerKanbanColumns: KanbanColumn[] = React.useMemo(() => {
     const retailTasks: KanbanTask[] = [];
     const wholesaleTasks: KanbanTask[] = [];
-    const archivedTasks: KanbanTask[] = [];
 
     displayedCustomers.forEach((cust) => {
       const task: KanbanTask = {
         id: cust.id,
         title: cust.display_name,
         note: `${cust.customer_code} • ${cust.phone}${cust.gstin ? ` • GST: ${cust.gstin}` : ''}`,
-        priority: cust.status === 'ARCHIVED' ? 'low' : cust.customer_type === 'WHOLESALE' ? 'high' : 'normal',
+        priority: cust.customer_type === 'WHOLESALE' ? 'high' : 'normal',
         category: cust.customer_type,
         icon: 'docs',
         due: cust.customer_code,
@@ -400,9 +400,7 @@ export function CustomersView({
         },
       };
 
-      if (cust.status === 'ARCHIVED') {
-        archivedTasks.push(task);
-      } else if (cust.customer_type === 'WHOLESALE') {
+      if (cust.customer_type === 'WHOLESALE') {
         wholesaleTasks.push(task);
       } else {
         retailTasks.push(task);
@@ -422,14 +420,8 @@ export function CustomersView({
         accent: 'violet',
         tasks: wholesaleTasks,
       },
-      {
-        id: 'ARCHIVED',
-        name: 'Archived Profiles',
-        accent: 'slate',
-        tasks: archivedTasks,
-      },
     ];
-  }, [customers]);
+  }, [displayedCustomers]);
 
   const handleCustomerKanbanChange = async (newCols: KanbanColumn[]) => {
     for (const col of newCols) {
@@ -437,21 +429,13 @@ export function CustomersView({
         const cust = customers.find((c) => c.id === t.id);
         if (!cust) continue;
 
-        const currentCol =
-          cust.status === 'ARCHIVED'
-            ? 'ARCHIVED'
-            : cust.customer_type === 'WHOLESALE'
-            ? 'WHOLESALE'
-            : 'RETAIL';
+        const currentCol = cust.customer_type === 'WHOLESALE' ? 'WHOLESALE' : 'RETAIL';
 
         if (currentCol !== col.id) {
-          const updates: any = {};
-          if (col.id === 'ARCHIVED') {
-            updates.status = 'ARCHIVED';
-          } else {
-            updates.status = 'ACTIVE';
-            updates.customer_type = col.id;
-          }
+          const updates: any = {
+            status: 'ACTIVE',
+            customer_type: col.id,
+          };
 
           setCustomers((prev) =>
             prev.map((c) => (c.id === t.id ? { ...c, ...updates } : c))
@@ -487,15 +471,16 @@ export function CustomersView({
   };
 
   const handleArchive = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to archive customer '${name}'?`)) return;
+    if (!confirm(`Delete customer '${name}' and move to Recycle Bin?`)) return;
     try {
       const res = await fetch(`/api/v1/customers/${id}`, {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error?.message || 'Failed to archive');
-      setSuccessMessage(`Customer '${name}' archived successfully.`);
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to delete');
+      setSuccessMessage(`Customer '${name}' moved to Recycle Bin.`);
+      notifySuccess(`Customer '${name}' moved to Recycle Bin.`);
       setTimeout(() => setSuccessMessage(null), 3000);
       loadCustomers();
     } catch (err: any) {
@@ -584,6 +569,7 @@ export function CustomersView({
   const [selectedCustomerIds, setSelectedCustomerIds] = useState<Set<string>>(new Set());
   const [drawerCustomer, setDrawerCustomer] = useState<Customer | null>(null);
   const [bulkProcessing, setBulkProcessing] = useState(false);
+  const [showBulkDeleteConfirm, setShowBulkDeleteConfirm] = useState(false);
 
   const toggleSelectCustomer = (id: string) => {
     setSelectedCustomerIds((prev) => {
@@ -602,47 +588,27 @@ export function CustomersView({
     }
   };
 
-  const handleBulkArchive = async () => {
+  const handleBulkDelete = async () => {
     if (selectedCustomerIds.size === 0) return;
     const ids = Array.from(selectedCustomerIds);
     setBulkProcessing(true);
     try {
-      await Promise.all(
-        ids.map((id) =>
-          fetch(`/api/v1/customers/${id}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          })
-        )
-      );
-      notifySuccess(`Archived ${ids.length} customers.`);
+      const res = await fetch('/api/v1/customers/bulk-delete', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ids }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Bulk delete failed');
+      notifySuccess(`Moved ${json?.data?.deletedCount ?? ids.length} customer(s) to Recycle Bin.`);
       setSelectedCustomerIds(new Set());
+      setShowBulkDeleteConfirm(false);
       loadCustomers();
     } catch (err: any) {
-      notifyError(err.message || 'Bulk archive failed');
-    } finally {
-      setBulkProcessing(false);
-    }
-  };
-
-  const handleBulkRestore = async () => {
-    if (selectedCustomerIds.size === 0) return;
-    const ids = Array.from(selectedCustomerIds);
-    setBulkProcessing(true);
-    try {
-      await Promise.all(
-        ids.map((id) =>
-          fetch(`/api/v1/customers/${id}/restore`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${token}` },
-          })
-        )
-      );
-      notifySuccess(`Restored ${ids.length} customers.`);
-      setSelectedCustomerIds(new Set());
-      loadCustomers();
-    } catch (err: any) {
-      notifyError(err.message || 'Bulk restore failed');
+      notifyError(err.message || 'Bulk delete failed');
     } finally {
       setBulkProcessing(false);
     }
@@ -1415,23 +1381,9 @@ export function CustomersView({
       {/* Filter Tabs & Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/80 pb-3">
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          {[
-            { id: 'ACTIVE', label: 'Active Customers' },
-            { id: 'ALL', label: 'All Records' },
-            { id: 'ARCHIVED', label: 'Archived' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setStatusFilter(tab.id as any)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                statusFilter === tab.id
-                  ? 'pill-active-theme shadow-xs'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          <span className="px-3 py-1.5 rounded-lg text-xs font-semibold pill-active-theme shadow-xs">
+            Active Customers ({displayedCustomers.length})
+          </span>
         </div>
 
         <form onSubmit={handleSearchSubmit} className="flex items-center gap-2">
@@ -1625,8 +1577,8 @@ export function CustomersView({
                           onEdit={() => handleEditCustomer(cust)}
                           editLabel="Edit Customer"
                           onDelete={() => handleArchive(cust.id, cust.display_name)}
-                          deleteLabel={cust.status === 'ACTIVE' ? 'Archive Customer' : 'Delete Customer'}
-                          deleteConfirmMessage={`Are you sure you want to ${cust.status === 'ACTIVE' ? 'archive' : 'delete'} customer '${cust.display_name}'?`}
+                          deleteLabel="Delete Customer"
+                          deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
                           extraItems={
                             cust.status !== 'ACTIVE'
                               ? [
@@ -1795,20 +1747,12 @@ export function CustomersView({
         onClearSelection={() => setSelectedCustomerIds(new Set())}
       >
         <BulkActionButton
-          variant="outline"
-          icon={<Archive className="h-3.5 w-3.5" />}
-          onClick={handleBulkArchive}
+          variant="destructive"
+          icon={<Trash2 className="h-3.5 w-3.5" />}
+          onClick={() => setShowBulkDeleteConfirm(true)}
           disabled={bulkProcessing}
         >
-          {bulkProcessing ? 'Archiving...' : 'Archive Selected'}
-        </BulkActionButton>
-        <BulkActionButton
-          variant="outline"
-          icon={<RotateCcw className="h-3.5 w-3.5" />}
-          onClick={handleBulkRestore}
-          disabled={bulkProcessing}
-        >
-          {bulkProcessing ? 'Restoring...' : 'Restore Selected'}
+          {bulkProcessing ? 'Deleting...' : 'Delete Selected'}
         </BulkActionButton>
         <BulkActionButton
           variant="default"
@@ -1819,6 +1763,17 @@ export function CustomersView({
           Export CSV
         </BulkActionButton>
       </BulkActionBar>
+
+      <ConfirmDialog
+        open={showBulkDeleteConfirm}
+        onOpenChange={setShowBulkDeleteConfirm}
+        title="Delete Selected Customers?"
+        description={`Move ${selectedCustomerIds.size} selected customer(s) to the Recycle Bin? You can restore them later from Data Administration → Recycle Bin.`}
+        actionLabel="Move to Recycle Bin"
+        cancelLabel="Cancel"
+        destructive
+        onConfirm={handleBulkDelete}
+      />
     </div>
   );
 }
