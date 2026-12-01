@@ -109,28 +109,62 @@ export function createDataManagementRouter(db, authenticate) {
             const rawCustType = String(row.customerType || 'RETAIL').trim().toUpperCase();
             const custType = ['RETAIL', 'WHOLESALE', 'CORPORATE'].includes(rawCustType) ? rawCustType : 'RETAIL';
             const cleanGstin = row.gstin && String(row.gstin).trim() ? String(row.gstin).trim().toUpperCase() : null;
+            const trimOrNull = (val) => (val !== undefined && val !== null && String(val).trim() ? String(val).trim() : null);
+
+            const bLine1 = trimOrNull(row.billingAddressLine1);
+            const bLine2 = trimOrNull(row.billingAddressLine2);
+            const bCity = trimOrNull(row.billingCity);
+            const bState = trimOrNull(row.billingState);
+            const bPin = trimOrNull(row.billingPincode);
+            const bCountry = trimOrNull(row.billingCountry) || 'India';
+            const composedBilling = [bLine1, bLine2, bCity, bState, bPin, trimOrNull(row.billingCountry)].filter(Boolean).join(', ');
+            const finalBillingAddress = trimOrNull(row.billingAddress) || composedBilling || null;
+
+            const sLine1 = trimOrNull(row.shippingAddressLine1);
+            const sLine2 = trimOrNull(row.shippingAddressLine2);
+            const sCity = trimOrNull(row.shippingCity);
+            const sState = trimOrNull(row.shippingState);
+            const sPin = trimOrNull(row.shippingPincode);
+            const sCountry = trimOrNull(row.shippingCountry) || bCountry;
+            const composedShipping = [sLine1, sLine2, sCity, sState, sPin, trimOrNull(row.shippingCountry)].filter(Boolean).join(', ');
+            const finalShippingAddress = trimOrNull(row.shippingAddress) || composedShipping || finalBillingAddress || null;
+
             const orgRecordId = await allocateOrgRecordId(companyId, 'customers', db);
             const publicId = generatePublicId();
             await db.query(
               `INSERT INTO customers (
                 company_id, customer_code, display_name, legal_name, customer_type,
-                gstin, gst_registration_status, phone, email, billing_address, shipping_address, notes,
-                created_by, public_id, org_record_id
-              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+                gstin, gst_registration_status, phone, email,
+                billing_address, billing_address_line1, billing_address_line2, billing_city, billing_state, billing_pincode, billing_country,
+                shipping_address, shipping_address_line1, shipping_address_line2, shipping_city, shipping_state, shipping_pincode, shipping_country,
+                notes, created_by, public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27)
               ON CONFLICT (company_id, customer_code) DO NOTHING;`,
               [
                 companyId,
                 code,
                 String(row.displayName).trim(),
-                row.legalName ? String(row.legalName).trim() : null,
+                trimOrNull(row.legalName),
                 custType,
                 cleanGstin,
                 cleanGstin ? 'REGISTERED' : 'UNREGISTERED',
-                row.phone ? String(row.phone).trim() : null,
+                trimOrNull(row.phone),
                 row.email ? String(row.email).trim().toLowerCase() : null,
-                row.billingAddress ? String(row.billingAddress).trim() : null,
-                row.shippingAddress ? String(row.shippingAddress).trim() : null,
-                row.notes ? String(row.notes).trim() : null,
+                finalBillingAddress,
+                bLine1,
+                bLine2,
+                bCity,
+                bState,
+                bPin,
+                bCountry,
+                finalShippingAddress,
+                sLine1,
+                sLine2,
+                sCity,
+                sState,
+                sPin,
+                sCountry,
+                trimOrNull(row.notes),
                 userId,
                 publicId,
                 orgRecordId,
@@ -834,7 +868,10 @@ export function createDataManagementRouter(db, authenticate) {
         exportData = JSON.stringify(pack, null, 2);
       } else if (exportType === 'CUSTOMERS_CSV' || exportType === 'CUSTOMERS') {
         const custRes = await db.query(
-          `SELECT customer_code, display_name, legal_name, customer_type, phone, email, gstin, billing_address, status
+          `SELECT customer_code, display_name, legal_name, customer_type, phone, email, gstin,
+                  billing_address, billing_address_line1, billing_address_line2, billing_city, billing_state, billing_pincode, billing_country,
+                  shipping_address, shipping_address_line1, shipping_address_line2, shipping_city, shipping_state, shipping_pincode, shipping_country,
+                  status
            FROM customers WHERE company_id = $1 AND status != 'ARCHIVED' ORDER BY display_name ASC;`,
           [companyId]
         );
@@ -842,9 +879,34 @@ export function createDataManagementRouter(db, authenticate) {
         rowCount = rows.length;
         if (format === 'CSV') {
           const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-          const lines = ['Customer Code,Customer Name,Legal Name,Type,Phone,Email,GSTIN,Billing Address,Status'];
+          const lines = [
+            'Customer Code,Customer Name,Legal Name,Type,Phone,Email,GSTIN,Billing Address,Billing Line 1,Billing Line 2,Billing City,Billing State,Billing Pin,Billing Country,Shipping Address,Shipping Line 1,Shipping Line 2,Shipping City,Shipping State,Shipping Pin,Shipping Country,Status',
+          ];
           rows.forEach((r) => {
-            lines.push([esc(r.customer_code), esc(r.display_name), esc(r.legal_name), esc(r.customer_type), esc(r.phone), esc(r.email), esc(r.gstin), esc(r.billing_address), esc(r.status)].join(','));
+            lines.push([
+              esc(r.customer_code),
+              esc(r.display_name),
+              esc(r.legal_name),
+              esc(r.customer_type),
+              esc(r.phone),
+              esc(r.email),
+              esc(r.gstin),
+              esc(r.billing_address),
+              esc(r.billing_address_line1),
+              esc(r.billing_address_line2),
+              esc(r.billing_city),
+              esc(r.billing_state),
+              esc(r.billing_pincode),
+              esc(r.billing_country),
+              esc(r.shipping_address),
+              esc(r.shipping_address_line1),
+              esc(r.shipping_address_line2),
+              esc(r.shipping_city),
+              esc(r.shipping_state),
+              esc(r.shipping_pincode),
+              esc(r.shipping_country),
+              esc(r.status),
+            ].join(','));
           });
           exportData = lines.join('\n');
         } else {

@@ -43,9 +43,9 @@ export function createCustomersRouter(db, authenticate) {
                billing_address, shipping_address, customer_type, gstin, gst_registration_status, status,
                image_url,
                billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
-               billing_pincode, billing_city, billing_state,
+               billing_pincode, billing_city, billing_state, billing_country,
                shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
-               shipping_pincode, shipping_city, shipping_state,
+               shipping_pincode, shipping_city, shipping_state, shipping_country,
                notes, created_at, updated_at
         FROM customers
         WHERE company_id = $1

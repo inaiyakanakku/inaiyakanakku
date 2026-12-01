@@ -74,10 +74,10 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     if (db) await db.close();
   });
 
-  it('parses CSV with quoted commas and auto-maps headers including synonyms and custom fields', () => {
-    const csv = `\uFEFF"Customer Name","Mobile","GST Number","Address"\n"Green Foods, Pvt Ltd","9876543210","33AABCG1234F1Z5","Chennai, TN"\n`;
+  it('parses CSV with quoted commas and auto-maps headers including billing/shipping address parts, synonyms and custom fields', () => {
+    const csv = `\uFEFF"Customer Name","Mobile","GST Number","Address","City","State","Pin Code","Country","Shipping City","Shipping State","Shipping Pin","Shipping Country"\n"Green Foods, Pvt Ltd","9876543210","33AABCG1234F1Z5","Chennai, TN","Chennai","Tamil Nadu","600002","India","Coimbatore","Tamil Nadu","641001","India"\n`;
     const parsed = parseCsvText(csv);
-    expect(parsed.headers).toEqual(['Customer Name', 'Mobile', 'GST Number', 'Address']);
+    expect(parsed.headers).toHaveLength(12);
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0]['Customer Name']).toBe('Green Foods, Pvt Ltd');
 
@@ -86,6 +86,14 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(custMapping.phone).toBe('Mobile');
     expect(custMapping.gstin).toBe('GST Number');
     expect(custMapping.billingAddress).toBe('Address');
+    expect(custMapping.billingCity).toBe('City');
+    expect(custMapping.billingState).toBe('State');
+    expect(custMapping.billingPincode).toBe('Pin Code');
+    expect(custMapping.billingCountry).toBe('Country');
+    expect(custMapping.shippingCity).toBe('Shipping City');
+    expect(custMapping.shippingState).toBe('Shipping State');
+    expect(custMapping.shippingPincode).toBe('Shipping Pin');
+    expect(custMapping.shippingCountry).toBe('Shipping Country');
     // Unmapped system auto-populated fields stay undefined so defaults apply
     expect(custMapping.customerCode).toBeUndefined();
 
@@ -153,14 +161,27 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(badDryRun.body.data.isValid).toBe(false);
     expect(badDryRun.body.data.errors[0].field).toBe('displayName');
 
-    // 2. Import CUSTOMERS & EXPENSES & ACCOUNTS
+    // 2. Import CUSTOMERS (with granular billing/shipping address fields) & EXPENSES & ACCOUNTS
     const custImport = await request(app, 'POST', '/api/v1/data/import/execute', {
       headers: authHeaders,
       body: {
         targetEntity: 'CUSTOMERS',
         fileName: 'customers.csv',
         rows: [
-          { displayName: 'CSV Imported Mart', phone: '9876500001', gstin: '33AABCC1234F1Z5' },
+          {
+            displayName: 'CSV Imported Mart',
+            phone: '9876500001',
+            gstin: '33AABCC1234F1Z5',
+            billingAddressLine1: '10 MG Road',
+            billingCity: 'Bengaluru',
+            billingState: 'Karnataka',
+            billingPincode: '560001',
+            billingCountry: 'India',
+            shippingCity: 'Mysuru',
+            shippingState: 'Karnataka',
+            shippingPincode: '570001',
+            shippingCountry: 'India',
+          },
         ],
       },
     });
@@ -207,7 +228,13 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     const parsedXlsxExport = parseSpreadsheetBuffer(
       new Uint8Array(Buffer.from(xlsxExpRes.body.data.payload, 'base64'))
     );
-    expect(parsedXlsxExport.rows.some((r) => r['Customer Name'] === 'CSV Imported Mart')).toBe(true);
+    const exportedCust = parsedXlsxExport.rows.find((r) => r['Customer Name'] === 'CSV Imported Mart');
+    expect(exportedCust).toBeDefined();
+    expect(exportedCust['Billing City']).toBe('Bengaluru');
+    expect(exportedCust['Billing Pin']).toBe('560001');
+    expect(exportedCust['Billing Country']).toBe('India');
+    expect(exportedCust['Shipping City']).toBe('Mysuru');
+    expect(exportedCust['Shipping Pin']).toBe('570001');
 
     // 4. Custom module batch import via mapped rows
     const modRes = await request(app, 'POST', '/api/v1/custom-modules', {

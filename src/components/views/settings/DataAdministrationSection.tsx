@@ -525,7 +525,7 @@ export function DataAdministrationSection({
       <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl p-2 shadow-2xs">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            { id: 'import' as const, label: 'Import Data (CSV / XLSX)', icon: Upload },
+            { id: 'import' as const, label: 'Import Data', icon: Upload },
             { id: 'export' as const, label: 'Export Data', icon: Download },
             { id: 'audit' as const, label: 'Audit Log', icon: ShieldCheck },
           ].map((tab) => {
