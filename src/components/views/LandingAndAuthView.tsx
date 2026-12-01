@@ -50,6 +50,13 @@ export interface LandingAndAuthViewProps {
   setRegCurrency: (v: string) => void;
   regError: string | null;
   regBusy: boolean;
+  oidcConfig?: {
+    enabled: boolean;
+    providerName: string;
+    issuerHost?: string | null;
+    requireMfa?: boolean;
+  } | null;
+  ssoError?: string | null;
 }
 
 export function LandingAndAuthView({
@@ -71,6 +78,8 @@ export function LandingAndAuthView({
   setRegCurrency,
   regError,
   regBusy,
+  oidcConfig,
+  ssoError,
 }: LandingAndAuthViewProps) {
   // Compact landing page login state
   const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
@@ -527,9 +536,9 @@ export function LandingAndAuthView({
                       </button>
                     </div>
 
-                    {loginError && (
+                    {(loginError || ssoError) && (
                       <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive">
-                        {loginError}
+                        {loginError || ssoError}
                       </div>
                     )}
 
@@ -541,6 +550,31 @@ export function LandingAndAuthView({
                     >
                       Sign in
                     </Button>
+
+                    {oidcConfig?.enabled && (
+                      <>
+                        <div className="relative flex py-1 items-center">
+                          <div className="grow border-t border-border/70" />
+                          <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                            or
+                          </span>
+                          <div className="grow border-t border-border/70" />
+                        </div>
+
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            window.location.href = '/api/v1/auth/oidc/login';
+                          }}
+                          className="w-full h-11 font-semibold text-xs sm:text-sm rounded-xl border-border hover:bg-accent gap-2 cursor-pointer"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                          <span>Continue with {oidcConfig.providerName || 'SSO'}</span>
+                        </Button>
+                      </>
+                    )}
                   </form>
 
                   {/* 1-Click Demo Logins */}

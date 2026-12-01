@@ -893,6 +893,13 @@ export default function App() {
   };
   const [initializing, setInitializing] = useState<boolean>(!!localStorage.getItem('auth_token'));
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [oidcConfig, setOidcConfig] = useState<{
+    enabled: boolean;
+    providerName: string;
+    issuerHost?: string | null;
+    requireMfa?: boolean;
+  } | null>(null);
+  const [ssoError, setSsoError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<NotificationPayload[]>([]);
@@ -1231,7 +1238,69 @@ export default function App() {
     };
   }, [token]);
 
-  // Initial load
+  // Initial load + OIDC / PKCE Hybrid SSO config & callback exchange
+  useEffect(() => {
+    fetch('/api/v1/auth/oidc/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data) setOidcConfig(json.data);
+      })
+      .catch(() => {});
+
+    if (typeof window !== 'undefined' && window.location.search) {
+      const searchParams = new URLSearchParams(window.location.search);
+      const ssoCode = searchParams.get('sso_code');
+      const ssoErr = searchParams.get('sso_error');
+
+      if (ssoCode || ssoErr) {
+        searchParams.delete('sso_code');
+        searchParams.delete('sso_error');
+        const nextQuery = searchParams.toString();
+        const cleanedUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash || ''}`;
+        window.history.replaceState({}, '', cleanedUrl || '/');
+
+        if (ssoErr) {
+          const errorMap: Record<string, string> = {
+            mfa_required: 'Multi-Factor Authentication (MFA) is required by SSO policy.',
+            email_not_verified: 'Your SSO email must be verified in your identity provider.',
+            invalid_or_expired_state: 'SSO sign-in session expired. Please try again.',
+            account_disabled: 'Your account is disabled. Contact your administrator.',
+            user_not_provisioned: 'No matching account found and auto-provisioning is disabled.',
+          };
+          setSsoError(errorMap[ssoErr] || `SSO login failed (${ssoErr}).`);
+        } else if (ssoCode) {
+          setInitializing(true);
+          safeFetchJson('/api/v1/auth/oidc/exchange', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: ssoCode }),
+          })
+            .then((result) => {
+              if (!result.ok || !result.data?.data?.token) {
+                throw new Error(result.error || 'Failed to complete SSO login.');
+              }
+              const payload = result.data.data;
+              localStorage.setItem('auth_token', payload.token);
+              setToken(payload.token);
+              setUser(payload.user);
+              setActiveCompany(payload.activeCompany);
+              setCompanies(payload.companies || []);
+              setSsoError(null);
+              loadThemeSettings(payload.token);
+              loadCompanyProfile(payload.token, payload.activeCompany);
+            })
+            .catch((err: any) => {
+              setSsoError(err?.message || 'SSO login failed.');
+            })
+            .finally(() => {
+              setInitializing(false);
+            });
+          return;
+        }
+      }
+    }
+  }, []);
+
   useEffect(() => {
     if (!token) {
       setUser(null);
@@ -2245,6 +2314,8 @@ export default function App() {
         setRegCurrency={setRegCurrency}
         regError={regError}
         regBusy={regBusy}
+        oidcConfig={oidcConfig}
+        ssoError={ssoError}
       />
     );
   }

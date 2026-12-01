@@ -1,10 +1,111 @@
 import express from 'express';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { generateToken, hashToken } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import {
+  getOidcConfig,
+  resolveRedirectUri,
+  generatePkceVerifier,
+  computePkceChallenge,
+  generateRandomState,
+  fetchDiscoveryDocument,
+  exchangeCodeForTokens,
+  verifyIdToken,
+} from '../services/oidcService.js';
 
-export function createAuthRouter(db, authenticate) {
+function sendRedirect(res, location) {
+  if (typeof res.redirect === 'function') {
+    return res.redirect(302, location);
+  }
+  res.setHeader('Location', location);
+  return res.status(302).end();
+}
+
+function sanitizeRelativeRedirect(raw) {
+  const s = String(raw || '/').trim();
+  if (/^\/(?!\/|\\)/.test(s) && !s.includes('://')) {
+    return s;
+  }
+  return '/';
+}
+
+function appendQueryParam(pathStr, key, value) {
+  const [beforeHash, hashPart] = String(pathStr || '/').split('#');
+  const sep = beforeHash.includes('?') ? '&' : '?';
+  const next = `${beforeHash}${sep}${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  return hashPart !== undefined ? `${next}#${hashPart}` : next;
+}
+
+async function issueUserSession(db, user, req) {
+  const companiesResult = await db.query(
+    `SELECT c.id, c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency, c.status,
+            r.role_name
+     FROM company_memberships cm
+     JOIN companies c ON cm.company_id = c.id
+     LEFT JOIN user_role_assignments ura ON ura.company_id = c.id AND ura.user_id = cm.user_id
+     LEFT JOIN roles r ON ura.role_id = r.id
+     WHERE cm.user_id = $1 AND cm.status = 'ACTIVE' AND c.status = 'ACTIVE'
+     ORDER BY c.created_at ASC;`,
+    [user.id]
+  );
+
+  const companies = companiesResult.rows;
+  const defaultCompany = companies.length > 0 ? companies[0] : null;
+
+  const rawToken = generateToken();
+  const tokenHash = hashToken(rawToken);
+
+  const sessionResult = await db.query(
+    `INSERT INTO sessions
+      (user_id, token_hash, active_company_id, expires_at, ip_address, user_agent, created_at)
+     VALUES
+      ($1, $2, $3, now() + interval '7 days', $4, $5, now())
+     RETURNING id, expires_at;`,
+    [
+      user.id,
+      tokenHash,
+      defaultCompany ? defaultCompany.id : null,
+      req.ip || '127.0.0.1',
+      req.headers['user-agent'] || 'unknown',
+    ]
+  );
+
+  return {
+    token: rawToken,
+    expiresAt: sessionResult.rows[0].expires_at,
+    sessionId: sessionResult.rows[0].id,
+    user: {
+      id: user.id,
+      email: user.email_normalized,
+      displayName: user.display_name,
+      imageUrl: user.image_url || null,
+      status: user.status,
+    },
+    activeCompany: defaultCompany
+      ? {
+          id: defaultCompany.id,
+          legalName: defaultCompany.legal_name,
+          displayName: defaultCompany.display_name,
+          countryCode: defaultCompany.country_code,
+          timezone: defaultCompany.timezone,
+          baseCurrency: defaultCompany.base_currency,
+          role: defaultCompany.role_name,
+        }
+      : null,
+    companies: companies.map((c) => ({
+      id: c.id,
+      displayName: c.display_name,
+      legalName: c.legal_name,
+      baseCurrency: c.base_currency,
+      role: c.role_name,
+    })),
+  };
+}
+
+export function createAuthRouter(db, authenticate, options = {}) {
   const router = express.Router();
+  const fetchImpl = options.fetchImpl || fetch;
 
   // POST /api/v1/auth/login
   router.post('/login', async (req, res) => {
@@ -72,82 +173,28 @@ export function createAuthRouter(db, authenticate) {
         });
       }
 
-      // Load all authorized companies for this user
-      const companiesResult = await db.query(
-        `SELECT c.id, c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency, c.status,
-                r.role_name
-         FROM company_memberships cm
-         JOIN companies c ON cm.company_id = c.id
-         LEFT JOIN user_role_assignments ura ON ura.company_id = c.id AND ura.user_id = cm.user_id
-         LEFT JOIN roles r ON ura.role_id = r.id
-         WHERE cm.user_id = $1 AND cm.status = 'ACTIVE' AND c.status = 'ACTIVE'
-         ORDER BY c.created_at ASC;`,
-        [user.id]
-      );
-
-      const companies = companiesResult.rows;
-      const defaultCompany = companies.length > 0 ? companies[0] : null;
-
-      // Generate session token and store sha256 hash in PostgreSQL
-      const rawToken = generateToken();
-      const tokenHash = hashToken(rawToken);
-
-      const sessionResult = await db.query(
-        `INSERT INTO sessions 
-          (user_id, token_hash, active_company_id, expires_at, ip_address, user_agent, created_at)
-         VALUES 
-          ($1, $2, $3, now() + interval '7 days', $4, $5, now())
-         RETURNING id, expires_at;`,
-        [
-          user.id,
-          tokenHash,
-          defaultCompany ? defaultCompany.id : null,
-          req.ip || '127.0.0.1',
-          req.headers['user-agent'] || 'unknown'
-        ]
-      );
-
-      const session = sessionResult.rows[0];
+      // Load authorized companies and issue server-tracked SHA-256 session
+      const sessionPayload = await issueUserSession(db, user, req);
 
       // Audit log the sign-in
       await recordAudit(db, {
-        companyId: defaultCompany ? defaultCompany.id : null,
+        companyId: sessionPayload.activeCompany ? sessionPayload.activeCompany.id : null,
         actorUserId: user.id,
         action: 'AUTH_LOGIN',
         targetType: 'user',
         targetId: user.id,
-        details: { email: user.email_normalized, companyId: defaultCompany?.id },
-        ipAddress: req.ip
+        details: { email: user.email_normalized, companyId: sessionPayload.activeCompany?.id },
+        ipAddress: req.ip,
       });
 
       return res.status(200).json({
         data: {
-          token: rawToken,
-          expiresAt: session.expires_at,
-          user: {
-            id: user.id,
-            email: user.email_normalized,
-            displayName: user.display_name,
-            imageUrl: user.image_url || null,
-            status: user.status
-          },
-          activeCompany: defaultCompany ? {
-            id: defaultCompany.id,
-            legalName: defaultCompany.legal_name,
-            displayName: defaultCompany.display_name,
-            countryCode: defaultCompany.country_code,
-            timezone: defaultCompany.timezone,
-            baseCurrency: defaultCompany.base_currency,
-            role: defaultCompany.role_name
-          } : null,
-          companies: companies.map(c => ({
-            id: c.id,
-            displayName: c.display_name,
-            legalName: c.legal_name,
-            baseCurrency: c.base_currency,
-            role: c.role_name
-          }))
-        }
+          token: sessionPayload.token,
+          expiresAt: sessionPayload.expiresAt,
+          user: sessionPayload.user,
+          activeCompany: sessionPayload.activeCompany,
+          companies: sessionPayload.companies,
+        },
       });
     } catch (err) {
       console.error('[AuthRoute] Login error:', err);
@@ -440,6 +487,320 @@ export function createAuthRouter(db, authenticate) {
       console.error('[AuthRoute] Update profile error:', err);
       return res.status(500).json({
         error: { code: 'UPDATE_FAILED', message: 'Failed to update user profile.' }
+      });
+    }
+  });
+
+  // =========================================================================
+  // GENERIC OIDC / OAUTH 2.1 + PKCE HYBRID SSO ENDPOINTS
+  // =========================================================================
+
+  // GET /api/v1/auth/oidc/config — Non-secret provider status for login button & admin UI
+  router.get('/oidc/config', (req, res) => {
+    const config = getOidcConfig();
+    return res.status(200).json({
+      data: {
+        enabled: config.enabled,
+        providerName: config.providerName,
+        issuerHost: config.enabled ? config.issuerHost : null,
+        requireMfa: config.requireMfa,
+        autoProvision: config.autoProvision,
+        redirectUri: resolveRedirectUri(req, config),
+      },
+    });
+  });
+
+  // GET /api/v1/auth/oidc/login — Initiates Authorization Code + PKCE (S256) flow
+  router.get('/oidc/login', async (req, res) => {
+    const config = getOidcConfig();
+    if (!config.enabled) {
+      return res.status(404).json({
+        error: {
+          code: 'OIDC_NOT_CONFIGURED',
+          message: 'External OIDC SSO is not configured. Set OIDC_ISSUER_URL and OIDC_CLIENT_ID.',
+        },
+      });
+    }
+
+    try {
+      const discovery = await fetchDiscoveryDocument(config.issuerUrl, fetchImpl);
+      const state = generateRandomState();
+      const nonce = generateRandomState();
+      const codeVerifier = generatePkceVerifier();
+      const codeChallenge = computePkceChallenge(codeVerifier);
+      const redirectUri = resolveRedirectUri(req, config);
+      const redirectAfter = sanitizeRelativeRedirect(req.query?.redirect_after);
+
+      await db.query(
+        `INSERT INTO oidc_auth_states (state, code_verifier, nonce, redirect_after, expires_at)
+         VALUES ($1, $2, $3, $4, now() + interval '10 minutes');`,
+        [state, codeVerifier, nonce, redirectAfter]
+      );
+
+      const authUrl = new URL(discovery.authorization_endpoint);
+      authUrl.searchParams.set('response_type', 'code');
+      authUrl.searchParams.set('client_id', config.clientId);
+      authUrl.searchParams.set('redirect_uri', redirectUri);
+      authUrl.searchParams.set('scope', config.scopes);
+      authUrl.searchParams.set('state', state);
+      authUrl.searchParams.set('nonce', nonce);
+      authUrl.searchParams.set('code_challenge', codeChallenge);
+      authUrl.searchParams.set('code_challenge_method', 'S256');
+
+      return sendRedirect(res, authUrl.toString());
+    } catch (err) {
+      console.error('[OIDC Login] Initiation failed:', err.message);
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'oidc_unavailable'));
+    }
+  });
+
+  // GET /api/v1/auth/oidc/callback — Validates state, exchanges code+PKCE, verifies JWKS ID token
+  router.get('/oidc/callback', async (req, res) => {
+    const config = getOidcConfig();
+    if (!config.enabled) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'oidc_not_configured'));
+    }
+
+    if (req.query?.error) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', String(req.query.error)));
+    }
+
+    const code = typeof req.query?.code === 'string' ? req.query.code : '';
+    const state = typeof req.query?.state === 'string' ? req.query.state : '';
+    if (!code || !state) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'missing_code_or_state'));
+    }
+
+    try {
+      // Atomically consume PKCE/CSRF state (prevents replay)
+      const stateRes = await db.query(
+        `UPDATE oidc_auth_states
+         SET used_at = now()
+         WHERE state = $1 AND used_at IS NULL AND expires_at > now()
+         RETURNING code_verifier, nonce, redirect_after;`,
+        [state]
+      );
+
+      if (stateRes.rows.length === 0) {
+        return sendRedirect(res, appendQueryParam('/', 'sso_error', 'invalid_or_expired_state'));
+      }
+
+      const { code_verifier: codeVerifier, nonce, redirect_after: redirectAfter } = stateRes.rows[0];
+      const discovery = await fetchDiscoveryDocument(config.issuerUrl, fetchImpl);
+      const redirectUri = resolveRedirectUri(req, config);
+
+      const tokens = await exchangeCodeForTokens({
+        tokenEndpoint: discovery.token_endpoint,
+        code,
+        codeVerifier,
+        redirectUri,
+        clientId: config.clientId,
+        clientSecret: config.clientSecret,
+        fetchImpl,
+      });
+
+      const claims = await verifyIdToken(tokens.id_token, {
+        expectedIssuer: discovery.issuer || config.issuerUrl,
+        expectedClientId: config.clientId,
+        expectedNonce: nonce,
+        jwksUri: discovery.jwks_uri,
+        requireMfa: config.requireMfa,
+        fetchImpl,
+      });
+
+      const providerIssuer = String(claims.iss).trim().replace(/\/+$/, '');
+      const externalSubject = String(claims.sub).trim();
+      const rawEmail = typeof claims.email === 'string' ? claims.email.trim().toLowerCase() : '';
+      const emailVerified = claims.email_verified === true || claims.email_verified === 'true';
+      const displayNameClaim = String(
+        claims.name ||
+        claims.preferred_username ||
+        (rawEmail ? rawEmail.split('@')[0] : 'SSO User')
+      ).trim();
+      const amrClaims = Array.isArray(claims.amr) ? claims.amr : [];
+
+      let user = null;
+
+      // 1. Lookup explicit identity binding first
+      const identityRes = await db.query(
+        `SELECT u.*
+         FROM user_identities ui
+         JOIN users u ON ui.user_id = u.id
+         WHERE ui.provider_issuer = $1 AND ui.external_subject = $2;`,
+        [providerIssuer, externalSubject]
+      );
+
+      if (identityRes.rows.length > 0) {
+        user = identityRes.rows[0];
+      } else {
+        // 2. Match existing local user ONLY when email is verified (or requirement disabled explicitly)
+        if (!rawEmail) {
+          return sendRedirect(res, appendQueryParam('/', 'sso_error', 'email_claim_required'));
+        }
+        if (config.requireEmailVerified && !emailVerified) {
+          return sendRedirect(res, appendQueryParam('/', 'sso_error', 'email_not_verified'));
+        }
+
+        const existingUserRes = await db.query(
+          `SELECT * FROM users WHERE email_normalized = $1;`,
+          [rawEmail]
+        );
+
+        if (existingUserRes.rows.length > 0) {
+          user = existingUserRes.rows[0];
+          if (user.status !== 'ACTIVE') {
+            return sendRedirect(res, appendQueryParam('/', 'sso_error', 'account_disabled'));
+          }
+          await db.query(
+            `INSERT INTO user_identities (user_id, provider_issuer, external_subject, email_normalized, amr_claims)
+             VALUES ($1, $2, $3, $4, $5::jsonb)
+             ON CONFLICT (provider_issuer, external_subject) DO NOTHING;`,
+            [user.id, providerIssuer, externalSubject, rawEmail, JSON.stringify(amrClaims)]
+          );
+        } else {
+          // 3. Auto-provision new user + dedicated isolated workspace if enabled
+          if (!config.autoProvision) {
+            return sendRedirect(res, appendQueryParam('/', 'sso_error', 'user_not_provisioned'));
+          }
+
+          const safeDisplayName = displayNameClaim.length >= 2 ? displayNameClaim : `${displayNameClaim || 'SSO'} User`;
+          const orgNameClaim = String(claims.org_name || claims.organization || `${safeDisplayName}'s Workspace`).trim();
+          const nonLoginSentinel = `!oidc_only_${crypto.randomBytes(32).toString('hex')}`;
+
+          await db.exec('BEGIN;');
+          try {
+            const newUserRes = await db.query(
+              `INSERT INTO users (email_normalized, display_name, password_hash, status)
+               VALUES ($1, $2, $3, 'ACTIVE')
+               RETURNING *;`,
+              [rawEmail, safeDisplayName, nonLoginSentinel]
+            );
+            user = newUserRes.rows[0];
+
+            const newCompRes = await db.query(
+              `INSERT INTO companies (legal_name, display_name, country_code, timezone, base_currency, status)
+               VALUES ($1, $2, 'IN', 'Asia/Kolkata', 'INR', 'ACTIVE')
+               RETURNING id;`,
+              [orgNameClaim, orgNameClaim]
+            );
+            const newCompanyId = newCompRes.rows[0].id;
+
+            await db.query(
+              `INSERT INTO company_memberships (company_id, user_id, status)
+               VALUES ($1, $2, 'ACTIVE');`,
+              [newCompanyId, user.id]
+            );
+            await db.query(
+              `INSERT INTO user_role_assignments (company_id, user_id, role_id)
+               VALUES ($1, $2, '00000000-0000-0000-0000-000000000001');`,
+              [newCompanyId, user.id]
+            );
+            await db.query(
+              `INSERT INTO user_identities (user_id, provider_issuer, external_subject, email_normalized, amr_claims)
+               VALUES ($1, $2, $3, $4, $5::jsonb);`,
+              [user.id, providerIssuer, externalSubject, rawEmail, JSON.stringify(amrClaims)]
+            );
+            await db.exec('COMMIT;');
+          } catch (txErr) {
+            await db.exec('ROLLBACK;');
+            throw txErr;
+          }
+        }
+      }
+
+      if (!user || user.status !== 'ACTIVE') {
+        return sendRedirect(res, appendQueryParam('/', 'sso_error', 'account_disabled'));
+      }
+
+      await db.query(
+        `UPDATE user_identities
+         SET last_login_at = now(), amr_claims = $1::jsonb, email_normalized = COALESCE($2, email_normalized)
+         WHERE provider_issuer = $3 AND external_subject = $4;`,
+        [JSON.stringify(amrClaims), rawEmail || null, providerIssuer, externalSubject]
+      );
+
+      // Issue 60-second single-use exchange code (never pass Bearer session tokens in URL)
+      const oneTimeCode = generateToken();
+      const oneTimeCodeHash = hashToken(oneTimeCode);
+      await db.query(
+        `INSERT INTO oidc_exchange_codes (code_hash, user_id, provider_issuer, amr_claims, expires_at)
+         VALUES ($1, $2, $3, $4::jsonb, now() + interval '60 seconds');`,
+        [oneTimeCodeHash, user.id, providerIssuer, JSON.stringify(amrClaims)]
+      );
+
+      return sendRedirect(res, appendQueryParam(redirectAfter || '/', 'sso_code', oneTimeCode));
+    } catch (err) {
+      console.error('[OIDC Callback] Verification failed:', err.message);
+      const safeReason = err.message.includes('MFA') ? 'mfa_required' : 'oidc_verification_failed';
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', safeReason));
+    }
+  });
+
+  // POST /api/v1/auth/oidc/exchange — Exchanges one-time sso_code for Bearer session token
+  router.post('/oidc/exchange', async (req, res) => {
+    const rawCode = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+    if (!rawCode) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Missing SSO exchange code.' },
+      });
+    }
+
+    try {
+      const codeHash = hashToken(rawCode);
+      const consumedRes = await db.query(
+        `UPDATE oidc_exchange_codes
+         SET used_at = now()
+         WHERE code_hash = $1 AND used_at IS NULL AND expires_at > now()
+         RETURNING user_id, provider_issuer, amr_claims;`,
+        [codeHash]
+      );
+
+      if (consumedRes.rows.length === 0) {
+        return res.status(401).json({
+          error: { code: 'INVALID_SSO_CODE', message: 'SSO exchange code is invalid or expired. Please sign in again.' },
+        });
+      }
+
+      const { user_id: userId, provider_issuer: providerIssuer, amr_claims: amrClaims } = consumedRes.rows[0];
+      const userRes = await db.query(`SELECT * FROM users WHERE id = $1;`, [userId]);
+      if (userRes.rows.length === 0 || userRes.rows[0].status !== 'ACTIVE') {
+        return res.status(403).json({
+          error: { code: 'ACCOUNT_DISABLED', message: 'Your user account is disabled. Contact administrator.' },
+        });
+      }
+
+      const user = userRes.rows[0];
+      const sessionPayload = await issueUserSession(db, user, req);
+
+      await recordAudit(db, {
+        companyId: sessionPayload.activeCompany ? sessionPayload.activeCompany.id : null,
+        actorUserId: user.id,
+        action: 'AUTH_OIDC_LOGIN',
+        targetType: 'user',
+        targetId: user.id,
+        details: {
+          email: user.email_normalized,
+          providerIssuer,
+          amr: amrClaims,
+          companyId: sessionPayload.activeCompany?.id || null,
+        },
+        ipAddress: req.ip,
+      });
+
+      return res.status(200).json({
+        data: {
+          token: sessionPayload.token,
+          expiresAt: sessionPayload.expiresAt,
+          user: sessionPayload.user,
+          activeCompany: sessionPayload.activeCompany,
+          companies: sessionPayload.companies,
+          authMethod: 'oidc',
+        },
+      });
+    } catch (err) {
+      console.error('[OIDC Exchange] Error issuing session:', err);
+      return res.status(500).json({
+        error: { code: 'OIDC_EXCHANGE_FAILED', message: 'Failed to complete SSO login.' },
       });
     }
   });

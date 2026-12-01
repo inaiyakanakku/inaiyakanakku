@@ -40,7 +40,7 @@ import { createSalesPersonsRouter } from './routes/sales_persons.js';
 import { createSavedViewsRouter } from './routes/saved_views.js';
 import { createCustomizationTransfersRouter } from './routes/customizationTransfers.js';
 
-export function createApp(db) {
+export function createApp(db, options = {}) {
   const app = express();
   const isProd = process.env.NODE_ENV === 'production';
 
@@ -193,7 +193,7 @@ export function createApp(db) {
   });
 
   // API Routers
-  app.use('/api/v1/auth', createAuthRouter(db, authenticate));
+  app.use('/api/v1/auth', createAuthRouter(db, authenticate, { fetchImpl: options.authFetchImpl }));
   app.use('/api/v1/me', createMeRouter(db, authenticate));
   app.use('/api/v1/companies', createCompaniesRouter(db, authenticate));
   app.use('/api/v1/modules', createModulesRouter(db, authenticate));

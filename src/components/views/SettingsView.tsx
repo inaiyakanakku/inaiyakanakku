@@ -411,6 +411,23 @@ export function SettingsView({
   const [localPosEnabled, setLocalPosEnabled] = useState<boolean>(posBillingEnabled);
   const [localGstCompliance, setLocalGstCompliance] = useState<GstComplianceConfig>(gstComplianceConfig);
   const [savingCompliance, setSavingCompliance] = useState(false);
+  const [oidcInfo, setOidcInfo] = useState<{
+    enabled: boolean;
+    providerName: string;
+    issuerHost?: string | null;
+    requireMfa?: boolean;
+    autoProvision?: boolean;
+    redirectUri?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    fetch('/api/v1/auth/oidc/config')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data) setOidcInfo(json.data);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setLocalPosEnabled(posBillingEnabled);
@@ -4374,6 +4391,56 @@ export function SettingsView({
                 {/* TAB 7: ALL USERS & ROLES */}
                 {currentSection === 'users' && activeCompany && token && (
                   <div className="space-y-6 animate-in fade-in duration-200">
+                    {/* External Self-Hosted OIDC / SSO Status Card */}
+                    <div className="bg-card border border-border rounded-xl p-4 shadow-2xs space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <ShieldCheck className="h-4 w-4 text-sky-600 dark:text-sky-400" />
+                          <div>
+                            <h3 className="text-xs font-bold text-foreground">
+                              Self-Hosted SSO (OIDC / OAuth 2.1 + PKCE)
+                            </h3>
+                            <p className="text-[11px] text-muted-foreground">
+                              Compatible with Keycloak, Authentik, Zitadel, or Logto in hybrid mode alongside password auth.
+                            </p>
+                          </div>
+                        </div>
+                        <Badge
+                          tone={oidcInfo?.enabled ? 'success' : 'neutral'}
+                          size="sm"
+                          dot
+                        >
+                          {oidcInfo?.enabled ? `Enabled (${oidcInfo.providerName})` : 'Not Configured'}
+                        </Badge>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/60 text-[11px]">
+                        <div className="space-y-1">
+                          <span className="text-muted-foreground font-medium block">Redirect / Callback URI</span>
+                          <code className="block px-2.5 py-1.5 rounded-lg bg-muted/50 border border-border font-mono text-[11px] text-foreground break-all select-all">
+                            {oidcInfo?.redirectUri || `${typeof window !== 'undefined' ? window.location.origin : ''}/api/v1/auth/oidc/callback`}
+                          </code>
+                        </div>
+                        <div className="space-y-1">
+                          <span className="text-muted-foreground font-medium block">Policy &amp; Environment</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded bg-muted text-foreground font-mono">PKCE S256</span>
+                            <span className="px-2 py-0.5 rounded bg-muted text-foreground font-mono">
+                              MFA: {oidcInfo?.requireMfa ? 'Required' : 'Optional'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-muted text-foreground font-mono">
+                              Auto-Provision: {oidcInfo?.autoProvision === false ? 'Off' : 'On'}
+                            </span>
+                            {oidcInfo?.issuerHost && (
+                              <span className="px-2 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 font-mono">
+                                {oidcInfo.issuerHost}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
                     {/* Members Table */}
                     <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
                       <table className="w-full text-left text-xs border-collapse">
