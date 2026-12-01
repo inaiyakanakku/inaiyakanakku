@@ -523,40 +523,6 @@ export function DataAdministrationSection({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Sub-Section Switcher Pills */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl p-2 shadow-2xs">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'import' as const, label: 'Import Data', icon: Upload },
-            { id: 'export' as const, label: 'Export Data', icon: Download },
-            { id: 'audit' as const, label: 'Audit Log', icon: ShieldCheck },
-            { id: 'recycle_bin' as const, label: 'Recycle Bin', icon: Trash2 },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onChangeTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  active
-                    ? 'bg-primary text-primary-foreground shadow-xs'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <span className="text-[11px] text-muted-foreground px-2 hidden sm:inline">
-          Data Administration &bull; {activeCompany?.displayName}
-        </span>
-      </div>
-
       {/* ============================================================ */}
       {/* TAB 1: CSV IMPORT & FIELD MAPPING                            */}
       {/* ============================================================ */}
@@ -670,37 +636,6 @@ export function DataAdministrationSection({
                     <Download className="h-3.5 w-3.5 text-emerald-600" />
                     <span>Sample XLSX</span>
                   </Button>
-                </div>
-              </div>
-
-              {/* Mandatory & Auto-populated Field Preview Chips */}
-              <div className="rounded-lg bg-muted/30 border border-border/70 p-3 space-y-1.5">
-                <div className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-primary" />
-                  <span>
-                    Module Schema ({targetFields.length} fields
-                    {loadingFields ? ' loading...' : ''}):
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {targetFields.map((f) => (
-                    <span
-                      key={f.key}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] border ${
-                        f.required
-                          ? 'bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-800 font-semibold'
-                          : f.autoPopulated
-                          ? 'bg-indigo-50 dark:bg-indigo-950/30 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-800/60'
-                          : 'bg-background text-muted-foreground border-border'
-                      }`}
-                    >
-                      <span>{f.label}</span>
-                      {f.required && <span className="text-rose-500">*</span>}
-                      {!f.required && f.autoPopulated && (
-                        <span className="text-[9px] opacity-80">(Auto)</span>
-                      )}
-                    </span>
-                  ))}
                 </div>
               </div>
 

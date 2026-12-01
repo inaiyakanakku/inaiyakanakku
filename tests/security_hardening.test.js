@@ -213,4 +213,35 @@ describe('Platform Security Hardening Verification', () => {
       expect(clean).toContain('Safe Invoice Text');
     }
   });
+
+  it('allows same-origin and Vercel deployment origins while blocking untrusted cross-site origins', async () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const prodApp = createApp(db);
+
+      const sameOriginRes = await request(prodApp, 'POST', '/api/v1/auth/login', {
+        headers: {
+          host: 'kanakkupro.vercel.app',
+          origin: 'https://kanakkupro.vercel.app',
+        },
+        body: { email: 'admin@akmillets.com', password: 'WrongPassword!' },
+      });
+      // Reaches auth handler (401 invalid credentials) rather than 403 CORS block
+      expect(sameOriginRes.status).toBe(401);
+      expect(sameOriginRes.headers['access-control-allow-origin']).toBe('https://kanakkupro.vercel.app');
+
+      const evilOriginRes = await request(prodApp, 'POST', '/api/v1/auth/login', {
+        headers: {
+          host: 'kanakkupro.vercel.app',
+          origin: 'https://evil-attacker.example',
+        },
+        body: { email: 'admin@akmillets.com', password: 'WrongPassword!' },
+      });
+      expect(evilOriginRes.status).toBe(403);
+      expect(evilOriginRes.body.error.code).toBe('CORS_NOT_ALLOWED');
+    } finally {
+      process.env.NODE_ENV = prevNodeEnv;
+    }
+  });
 });

@@ -55,17 +55,28 @@ export function securityHeaders(req, res, next) {
   return next();
 }
 
+function normalizeOrigin(raw) {
+  return String(raw || '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
 export function buildCorsOptions() {
   const envOrigins = String(process.env.CORS_ALLOWED_ORIGINS || '')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => normalizeOrigin(o))
     .filter(Boolean);
 
-  if (process.env.VERCEL_URL) {
-    envOrigins.push(`https://${process.env.VERCEL_URL.replace(/^https?:\/\//i, '')}`);
+  for (const hostVar of [
+    process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL,
+    process.env.VERCEL_PROJECT_PRODUCTION_URL,
+  ]) {
+    if (hostVar) {
+      const cleanHost = String(hostVar).trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      if (cleanHost) envOrigins.push(normalizeOrigin(`https://${cleanHost}`));
+    }
   }
   if (process.env.APP_URL) {
-    envOrigins.push(process.env.APP_URL.trim());
+    envOrigins.push(normalizeOrigin(process.env.APP_URL));
   }
 
   const devAllowedPrefixes = [
@@ -78,13 +89,49 @@ export function buildCorsOptions() {
   const isProd = process.env.NODE_ENV === 'production';
 
   return {
-    envOrigins,
+    envOrigins: Array.from(new Set(envOrigins)),
     devAllowedPrefixes,
     isProd,
-    isOriginAllowed(origin) {
+    isOriginAllowed(origin, req = null) {
       if (!origin) return true;
-      if (envOrigins.includes(origin)) return true;
-      if (!isProd && devAllowedPrefixes.some((p) => origin.startsWith(p))) return true;
+
+      const normalizedOrigin = normalizeOrigin(origin);
+      if (envOrigins.includes(normalizedOrigin)) return true;
+
+      let originUrl;
+      try {
+        originUrl = new URL(origin);
+      } catch {
+        return false;
+      }
+      if (originUrl.protocol !== 'http:' && originUrl.protocol !== 'https:') {
+        return false;
+      }
+
+      const originHost = originUrl.host.toLowerCase();
+      const originHostname = originUrl.hostname.toLowerCase();
+
+      // Always allow true same-origin browser requests (e.g. POST/PATCH/DELETE on own domain or Vercel host)
+      const candidateHosts = [
+        req?.headers?.['x-forwarded-host'],
+        req?.headers?.host,
+      ]
+        .filter((h) => typeof h === 'string' && h.trim())
+        .map((h) => h.split(',')[0].trim().toLowerCase());
+
+      if (candidateHosts.includes(originHost)) {
+        return true;
+      }
+
+      // Allow localhost / 127.0.0.1 in non-prod OR when targeting a local backend (e.g. Vite preview proxy)
+      const isLoopbackOrigin = originHostname === 'localhost' || originHostname === '127.0.0.1';
+      const isLoopbackTarget = candidateHosts.some(
+        (h) => h.startsWith('localhost:') || h === 'localhost' || h.startsWith('127.0.0.1:') || h === '127.0.0.1'
+      );
+      if (isLoopbackOrigin && (!isProd || isLoopbackTarget)) {
+        return true;
+      }
+
       return false;
     },
   };
@@ -99,7 +146,7 @@ export function createCorsMiddleware() {
       return next();
     }
 
-    if (!isOriginAllowed(origin)) {
+    if (!isOriginAllowed(origin, req)) {
       return res.status(403).json({
         error: {
           code: 'CORS_NOT_ALLOWED',
