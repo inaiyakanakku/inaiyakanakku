@@ -11,7 +11,7 @@ import {
   normalizeTableColumnWidths,
   getTableRowLogicalCells,
 } from '../src/components/views/RichDocumentEditor';
-import { prepareHtmlForPdf } from '../server/services/documentEngine.js';
+import { prepareHtmlForPdf, compileTemplateHtml } from '../server/services/documentEngine.js';
 import { prepareHtmlForClientPdfCapture } from '../src/lib/clientPdfDownload';
 
 // Mock DOM elements for server/headless test environment
@@ -1153,6 +1153,117 @@ describe('Nested Tables, Line Items in Cells, and Flexible Column Placeholders',
       expect(td.contains(columnsContainer)).toBe(true);
       expect(td.querySelector('[data-block="columns"]')).toBe(columnsContainer);
       expect(columnsContainer.children).toHaveLength(2);
+    });
+
+    it('separateEmbeddedTables preserves compact/normal line-item cell padding and heals corrupted data-cell-padding="0" cells', () => {
+      const root = new MockNode('div');
+      const outerTable = new MockNode('table');
+      const outerTr = new MockNode('tr');
+      const outerTd = new MockNode('td');
+      outerTd.style.padding = '8px 10px';
+      outerTr.appendChild(outerTd);
+      outerTable.appendChild(outerTr);
+      root.appendChild(outerTable);
+
+      const lineBlock = new MockNode('div');
+      lineBlock.setAttribute('data-block', 'line-items');
+      const liTable = new MockNode('table');
+      liTable.setAttribute('data-block', 'table');
+      liTable.setAttribute('data-line-items', 'true');
+      liTable.setAttribute('data-density', 'compact');
+
+      const thead = new MockNode('thead');
+      const headTr = new MockNode('tr');
+      const th = new MockNode('th');
+      th.style.padding = '7px 8px';
+      th.innerHTML = 'Item';
+      headTr.appendChild(th);
+      thead.appendChild(headTr);
+
+      const tbody = new MockNode('tbody');
+      const bodyTr = new MockNode('tr');
+      bodyTr.setAttribute('data-line-row', 'true');
+
+      const healthyTd = new MockNode('td');
+      healthyTd.setAttribute('data-col-id', 'product_name');
+      healthyTd.style.padding = '6px 8px';
+      healthyTd.innerHTML = '${lines.product_name}';
+
+      const corruptedTd = new MockNode('td');
+      corruptedTd.setAttribute('data-col-id', 'quantity');
+      corruptedTd.setAttribute('data-cell-padding', '0');
+      corruptedTd.style.padding = '0px';
+      corruptedTd.innerHTML = '${lines.quantity}';
+
+      bodyTr.appendChild(healthyTd);
+      bodyTr.appendChild(corruptedTd);
+      tbody.appendChild(bodyTr);
+      liTable.appendChild(thead);
+      liTable.appendChild(tbody);
+      lineBlock.appendChild(liTable);
+      outerTd.appendChild(lineBlock);
+
+      separateEmbeddedTables(root as unknown as HTMLElement);
+
+      // Outer layout cell wrapping line-items gets flushed to 0px
+      expect(outerTd.style.padding).toBe('0px');
+      expect(outerTd.getAttribute('data-cell-padding')).toBe('0');
+
+      // Healthy inner line-item cell with ${lines.*} keeps its configured compact padding
+      expect(healthyTd.style.padding).toBe('6px 8px');
+      expect(healthyTd.hasAttribute('data-cell-padding')).toBe(false);
+
+      // Previously corrupted line-item cell recovers density padding and drops data-cell-padding="0"
+      expect(corruptedTd.style.padding).toBe('6px 8px');
+      expect(corruptedTd.hasAttribute('data-cell-padding')).toBe(false);
+    });
+
+    it('compileTemplateHtml drops satisfied minRows filler rows even with legacy data-filler-row="true" and avoids duplicate style attributes', () => {
+      const templateHtml = `
+        <table data-block="table" data-line-items="true" data-density="compact" data-min-rows="6" data-empty-rows-style="continuous" data-filler-row="true" data-filler-height="140">
+          <thead>
+            <tr><th>#</th><th>Item</th></tr>
+          </thead>
+          <tbody>
+            {{#lines}}
+            <tr data-line-row="true">
+              <td style="padding: 6px 8px;">\${lines.item_number}</td>
+              <td style="padding: 6px 8px;">\${lines.product_name}</td>
+            </tr>
+            {{/lines}}
+            <tr data-filler-row="true" style="background-color: #ffffff; height: 140px;">
+              <td style="padding: 0 8px; border-right: 1px solid #cbd5e1; height: 140px;">&nbsp;</td>
+              <td style="padding: 0 8px; height: 140px;">&nbsp;</td>
+            </tr>
+          </tbody>
+        </table>
+      `;
+
+      // 14 items >= min-rows 6: should remove filler row even if legacy data-filler-row="true" was saved
+      const manyLines = Array.from({ length: 14 }).map((_, idx) => ({
+        item_number: idx + 1,
+        product_name: `Product ${idx + 1}`,
+      }));
+      const compiledMany = compileTemplateHtml(templateHtml, '', { lines: manyLines });
+      expect(compiledMany).toContain('Product 14');
+      expect(compiledMany).not.toMatch(/<tr\b[^>]*data-filler-row=["']true["']/i);
+
+      // 2 items < min-rows 6 (compact 28px * 4 missing rows = 112px): updates cell height cleanly with a single style attr
+      const compiledFew = compileTemplateHtml(templateHtml, '', { lines: manyLines.slice(0, 2) });
+      const fillerRowMatch = compiledFew.match(/<tr\b[^>]*data-filler-row=["']true["'][^>]*>([\s\S]*?)<\/tr>/i);
+      expect(fillerRowMatch).toBeTruthy();
+      expect(fillerRowMatch![0]).toContain('height: 112px');
+
+      const tdTags = fillerRowMatch![1].match(/<td\b[^>]*>/gi) || [];
+      expect(tdTags).toHaveLength(2);
+      for (const tdTag of tdTags) {
+        const styleAttrCount = (tdTag.match(/\bstyle\s*=/gi) || []).length;
+        expect(styleAttrCount).toBe(1);
+        expect(tdTag).toContain('height: 112px');
+        expect(tdTag).toContain('padding: 0 8px');
+        expect(tdTag).not.toContain('height: 140px');
+      }
+      expect(tdTags[0]).toContain('border-right: 1px solid #cbd5e1');
     });
   });
 });

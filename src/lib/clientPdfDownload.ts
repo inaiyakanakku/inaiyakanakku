@@ -1,3 +1,6 @@
+import html2canvas from 'html2canvas-pro';
+import { jsPDF } from 'jspdf';
+
 export interface ClientPdfRenderOptions {
   pageSize?: string;
   orientation?: string;
@@ -405,9 +408,14 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
       ? `<base href="${window.location.origin}/">`
       : '';
 
+  // Strip external blocking Google Fonts stylesheets and @import rules so capture never stalls;
+  // all 30 bundled template TTF fonts are loaded from same-origin /fonts/template-fonts.css.
+  const sanitizedRaw = raw
+    .replace(/<link\b[^>]*fonts\.googleapis\.com[^>]*>/gi, '')
+    .replace(/@import\s+(?:url\(\s*)?["']?https?:\/\/fonts\.googleapis\.com[^;)\n"']*["']?\s*\)?\s*;?/gi, '');
+
   const parityCss = `
     <link rel="stylesheet" href="/fonts/template-fonts.css" />
-    <link href="https://fonts.googleapis.com/css2?family=Caladea:wght@400;700&family=Carlito:wght@400;700&family=EB+Garamond:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Inter:wght@300;400;500;600;700&family=Lato:wght@400;700&family=Libre+Baskerville:wght@400;700&family=Lora:wght@400;500;600;700&family=Manrope:wght@400;500;600;700&family=Merriweather:wght@400;700&family=Montserrat:wght@400;500;600;700&family=Noto+Sans:wght@400;500;600;700&family=Open+Sans:wght@400;600;700&family=Playfair+Display:wght@400;600;700&family=Poppins:wght@400;500;600;700&family=Raleway:wght@400;500;600;700&family=Roboto+Mono:wght@400;500;700&family=Roboto:wght@400;500;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <style id="antigravity-client-pdf-parity">
       *, *::before, *::after { box-sizing: border-box !important; }
       html {
@@ -920,10 +928,10 @@ export function prepareHtmlForClientPdfCapture(rawHtml: string, opts: ClientPdfR
     </style>
   `;
 
-  if (/<head[^>]*>/i.test(raw) && /<\/head>/i.test(raw)) {
-    return raw.replace(/<head[^>]*>/i, (m) => `${m}${originBase}`).replace(/<\/head>/i, `${parityCss}</head>`);
+  if (/<head[^>]*>/i.test(sanitizedRaw) && /<\/head>/i.test(sanitizedRaw)) {
+    return sanitizedRaw.replace(/<head[^>]*>/i, (m) => `${m}${originBase}`).replace(/<\/head>/i, `${parityCss}</head>`);
   }
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">${originBase}${parityCss}</head><body>${raw}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">${originBase}${parityCss}</head><body>${sanitizedRaw}</body></html>`;
 }
 
 /**
@@ -1075,11 +1083,13 @@ async function sanitizeImagesForCanvasCapture(root: HTMLElement | Document): Pro
         });
       }
 
-      if (img.naturalWidth === 0) {
-        // Attempt same-origin fetch -> FileReader data URI for relative paths or try CORS reload
+      if (img.naturalWidth === 0 || /^https?:\/\//i.test(src)) {
+        // Attempt same-origin or CORS-safe fetch -> FileReader data URI so html2canvas never taints canvas
         try {
-          if (src.startsWith('/') && !src.startsWith('//')) {
-            const resp = await fetch(src);
+          const isSameOriginRel = src.startsWith('/') && !src.startsWith('//');
+          const isHttp = /^https?:\/\//i.test(src);
+          if (isSameOriginRel || isHttp) {
+            const resp = await fetch(src, isHttp ? { mode: 'cors' } : undefined);
             if (resp.ok) {
               const blob = await resp.blob();
               const dataUri = await new Promise<string>((resolve, reject) => {
@@ -1270,10 +1280,8 @@ async function canvasToPdfBlob(
   widthMm: number,
   heightMm: number
 ): Promise<Blob> {
-  const jspdfMod = await import('jspdf');
-  const JsPdfClass = (jspdfMod as any).jsPDF || (jspdfMod as any).default?.jsPDF || (jspdfMod as any).default || jspdfMod;
   const imgData = canvas.toDataURL('image/png', 0.98);
-  const pdf = new JsPdfClass({
+  const pdf = new jsPDF({
     orientation: widthMm > heightMm ? 'landscape' : 'portrait',
     unit: 'mm',
     format: [widthMm, heightMm],
@@ -1281,6 +1289,17 @@ async function canvasToPdfBlob(
   });
 
   const renderedHeightMm = (canvas.height * widthMm) / canvas.width;
+
+  // When a single-page sheet overflows slightly (1-25mm, e.g. Preview wrapper margin/line-height),
+  // scale cleanly to fit one page instead of clipping bottom signature/footer lines or spawning a blank Page 2.
+  if (renderedHeightMm > heightMm && renderedHeightMm - heightMm <= 25) {
+    const fitScale = heightMm / renderedHeightMm;
+    const drawW = widthMm * fitScale;
+    const offsetX = Math.max(0, (widthMm - drawW) / 2);
+    pdf.addImage(imgData, 'PNG', offsetX, 0, drawW, heightMm, undefined, 'FAST');
+    return pdf.output('blob');
+  }
+
   let remainingMm = renderedHeightMm;
   let positionMm = 0;
 
@@ -1308,18 +1327,18 @@ export async function renderElementToPdfBlob(
   opts: ClientPdfRenderOptions = {}
 ): Promise<Blob> {
   const { widthMm, heightMm, cssWidthPx } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
-  const h2cMod = await import('html2canvas-pro');
-  const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
   const prevTransform = element.style.transform;
   const prevWidth = element.style.width;
   const prevMinWidth = element.style.minWidth;
   const prevMaxWidth = element.style.maxWidth;
+  const prevOverflow = element.style.overflow;
 
   element.style.transform = 'none';
   element.style.width = `${cssWidthPx}px`;
   element.style.minWidth = `${cssWidthPx}px`;
   element.style.maxWidth = `${cssWidthPx}px`;
+  element.style.overflow = 'visible';
 
   let restoreWatermarks: (() => void) | null = null;
   try {
@@ -1344,6 +1363,7 @@ export async function renderElementToPdfBlob(
     element.style.width = prevWidth;
     element.style.minWidth = prevMinWidth;
     element.style.maxWidth = prevMaxWidth;
+    element.style.overflow = prevOverflow;
   }
 }
 
@@ -1356,8 +1376,6 @@ export async function renderHtmlSnapshotToPdfBlob(
 ): Promise<Blob> {
   const { widthMm, heightMm, cssWidthPx } = resolvePdfPageGeometry(opts.pageSize, opts.orientation);
   const fullHtml = prepareHtmlForClientPdfCapture(compiledHtml, opts);
-  const h2cMod = await import('html2canvas-pro');
-  const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
   if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
     const iframe = document.createElement('iframe');
@@ -1384,11 +1402,10 @@ export async function renderHtmlSnapshotToPdfBlob(
           }
         };
         iframe.onload = finish;
-        setTimeout(finish, 350);
+        setTimeout(finish, 1200);
       });
 
       const iDoc = iframe.contentDocument;
-      const iWin = iframe.contentWindow;
       const iBody = iDoc?.body;
       if (iDoc && iBody && iBody.innerHTML.trim().length > 0) {
         iDoc.documentElement.style.background = '#ffffff';
@@ -1486,7 +1503,12 @@ export async function downloadGeneratedDocumentPdf({
   const targetFilenameWithExt = filename.toLowerCase().endsWith('.pdf') ? filename : `${filename}.pdf`;
 
   // 0. Instant live DOM capture path (e.g. from Invoice Preview modal where rendered invoice is active)
-  if (sourceElement) {
+  const isSourceElementReady =
+    Boolean(sourceElement) &&
+    sourceElement!.getAttribute('data-preview-loading') !== 'true' &&
+    !String(sourceElement!.textContent || '').includes('Rendering selected template layout');
+
+  if (sourceElement && isSourceElementReady) {
     try {
       const clientBlob = await renderElementToPdfBlob(sourceElement, {
         pageSize,

@@ -7371,3 +7371,36 @@ Added direct **Last Bill Number** configuration inside the **Document Settings**
   - Saving sequence changes persists directly to `PUT /api/v1/companies/:companyId/sequences` and broadcasts `document-sequence-updated` so `App.tsx` and open `CreateInvoiceView` forms immediately reflect the updated sequence.
   - Added a synchronized **Last Bill Number / Last Document #** input alongside **Next Sequence #** in **Settings -> Document Sequences** (`SettingsView.tsx`).
 - **Tests ([`document_sequences.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/document_sequences.test.ts))**: Added regression assertions verifying `lastNumber` validation (`>= 0`), trailing-space prefix preservation, partial `lastNumber`-only updates, `GET /sequences` `last_number` output, and subsequent invoice creation allocating `last + 1`.
+
+## 96. Client HTML-to-PDF Reliability, Modal Spinner/Clip Guards & PDFKit Header/Card/Unicode Parity
+
+### Summary
+Eliminated silent client PDF fallback regressions, Preview Modal loading/bottom-clipping bugs, and remaining visual differences in the PDFKit server fallback:
+1. **Static PDF Capture Dependencies & Blocking Font Removal ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts))**:
+   - Converted `html2canvas-pro` and `jspdf` from runtime lazy `import()` calls into static imports so stale browser tabs never fail dynamically imported chunks and fall back to server PDFKit bytes.
+   - Stripped external `fonts.googleapis.com` `<link>` and `@import` rules inside `prepareHtmlForClientPdfCapture()` (relying on same-origin `/fonts/template-fonts.css`), extended the `iframe` load wait to `1200ms`, and added `https://` CORS image fetching in `sanitizeImagesForCanvasCapture()`.
+   - Added single-page proportional height fitting in `canvasToPdfBlob()` when content overflows Page 1 by `<= 25mm` and temporarily set `element.style.overflow = 'visible'` inside `renderElementToPdfBlob()`.
+2. **Preview Modal Download Readiness & Copy-Matching Guards ([`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts))**:
+   - Disabled Download buttons while `loadingTemplate` is active, tagged `documentSheetRef` with `data-preview-loading="true"` while loading, and guarded `downloadGeneratedDocumentPdf()` against capturing a loading placeholder or capturing a mismatched active copy.
+3. **PDFKit Header Line-Break, Card, Color & Rupee Unicode Parity ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Fixed `<br\s*\/?>` to `<br\b[^>]*>` in `decodeHtmlEntitiesClean()` and `pushTextLines()` so `<br style="...">` line breaks inside 3-column header cells preserve line-by-line formatting with bold lead headings and label prefixes.
+   - Mapped default sans-serif/Arial/Helvetica fonts in `resolvePdfKitFontsForHtml()` to bundled Unicode TrueType fonts (`Arimo` / `Inter`) with runtime `hasGlyphForCodePoint(0x20B9)` detection so `₹` renders natively (`Rs.` fallback only when TTF files lack U+20B9).
+   - Styled negative `Discount:` totals in emerald green (`#16a34a`), enclosed `GST Breakup (Post-Discount)` rows in a `#f8fafc` / `#e2e8f0` rounded card, accurately tracked totals height before `ensureSpace()`, and softened overlaid watermark opacity (`<= 0.13`) to keep line-item text sharp.
+4. **Tests ([`pdf_render_parity.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**: Added PDF `/ToUnicode` CMap stream decoding (`extractReadablePdfText`), regression assertions for `<br style="...">` preservation, `₹` rendering, `#16a34a` discount + `#f8fafc` GST breakup card, Google Fonts CSS stripping, and loading-placeholder capture protection.
+
+## 97. Line-Item Cell Padding Preservation on Template Edit/Save & Filler Row Style Compilation
+
+### Root Cause
+1. **`separateEmbeddedTables` (`RichDocumentEditor.tsx`) Overwriting Line-Item Cells**:
+   - On template load and canvas normalization, `separateEmbeddedTables(root)` searched for outer wrapper cells containing nested components (`cell.innerHTML.includes('lines.') && !cell.hasAttribute('data-cell-padding')`) and forced `padding: 0px` + `data-cell-padding="0"`. Because `<td data-col-id="...">` elements inside `<table data-line-items="true">` hold `${lines.product_name}` and omit `data-cell-padding`, `separateEmbeddedTables()` wiped every line-item body cell's density padding (`6px 8px` / `8px 10px` / `12px 14px`) to `0px` on template load unless the user reopened Line Item Settings and clicked **Update Line Items Component**.
+2. **Outer Table Modal Sanitization & Deep Querying (`handleSaveTableSettings`)**:
+   - Editing Table Settings on an outer layout `<table>` ran `table.querySelectorAll('td table, th table').forEach((inner) => inner.remove())` and queried nested `thead`/`tbody`/`tr`, risking removal or restyling of embedded `[data-line-items="true"]` tables.
+3. **`data-filler-row` Over-Flagging & Duplicate `style=` Attributes (`RichDocumentEditor.tsx`, `server/services/documentEngine.js`)**:
+   - `getLineItemsSnippet()` emitted `data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}"`, causing `compileTemplateHtml()` to keep a trailing `140px` filler band even when `actualLineRows >= minRows`, while also emitting duplicate `style=` attributes on filler `<td>` elements.
+
+### Resolution
+- **[`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)**:
+  - Excluded descendants of `[data-line-items="true"]`, `[data-line-row="true"]`, and `[data-filler-row="true"]` from `separateEmbeddedTables()`'s outer-cell zero-padding pass, switched loop detection to `{{#lines}}`, and added self-healing restoration so previously corrupted line-item cells with `data-cell-padding="0"` recover their `data-density` padding (`6px 8px` / `8px 10px` / `12px 14px`) on load.
+  - Guarded `applyVerticalSpacingToBlock()` against line-item table descendants, scoped `handleSaveTableSettings()` to direct `thead`/`tbody`/`tr` rows while preserving nested component tables and `[data-block="line-items"]` cells, and set `data-filler-row="${includeFillerRow}"` independently of `minRows`/`minHeight`.
+- **[`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)**: Merged `height` and `padding: 0 8px` into existing `style="..."` attributes on filler `<td>` elements without duplicate `style=` attributes, and dropped placeholder filler rows whenever `minRows`/`minHeight` are satisfied.
+- **[`table_nested_line_items_and_placeholders.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts)**: Added regression tests for `separateEmbeddedTables()` line-item cell padding preservation/healing and `compileTemplateHtml()` filler-row cleanup & single-`style=` compilation.

@@ -1569,8 +1569,13 @@ export function InvoicePreviewModal({
           },
         },
         orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
-        fallbackHtml: rawTemplateHtml || undefined,
-        sourceElement: documentSheetRef.current || undefined,
+        fallbackHtml: !loadingTemplate && (!targetCopyParam || targetCopyParam === primaryCopy)
+          ? rawTemplateHtml || undefined
+          : undefined,
+        sourceElement:
+          !loadingTemplate && (!targetCopyParam || targetCopyParam === primaryCopy)
+            ? documentSheetRef.current || undefined
+            : undefined,
       });
 
       if (result.ok) {
@@ -1920,7 +1925,7 @@ export function InvoicePreviewModal({
               <Button
                 size="sm"
                 onClick={() => handleDownloadPdf()}
-                disabled={Boolean(downloading)}
+                disabled={Boolean(downloading) || loadingTemplate}
                 className="btn-save h-8 px-3 text-xs gap-1.5 font-semibold rounded-r-none border-r border-black/15 dark:border-white/20 shadow-2xs cursor-pointer"
                 title={`Download ${copyHeaderTitle} (${finalFilenameWithExt})`}
               >
@@ -1932,7 +1937,7 @@ export function InvoicePreviewModal({
                 <DropdownMenuTrigger asChild>
                   <Button
                     size="sm"
-                    disabled={Boolean(downloading)}
+                    disabled={Boolean(downloading) || loadingTemplate}
                     className="btn-save h-8 px-2 text-xs font-semibold rounded-l-none shadow-2xs cursor-pointer"
                     title="Download options and export formats"
                     aria-label="Download options"
@@ -2071,7 +2076,8 @@ export function InvoicePreviewModal({
                 <button
                   type="button"
                   onClick={() => handleDownloadPdf()}
-                  className="p-1 hover:text-white rounded hover:bg-white/10"
+                  disabled={Boolean(downloading) || loadingTemplate}
+                  className="p-1 hover:text-white rounded hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed"
                   title={`Download ${finalFilenameWithExt}`}
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -2104,6 +2110,7 @@ export function InvoicePreviewModal({
                 {/* The A4 Invoice Sheet (794px × 1123px standard A4 geometry) */}
                 <div
                   ref={documentSheetRef}
+                  data-preview-loading={loadingTemplate ? 'true' : undefined}
                   style={{
                     transform: `scale(${zoomLevel / 100})`,
                     transformOrigin: 'top left',

@@ -3152,13 +3152,44 @@ export function separateEmbeddedTables(root: HTMLElement): boolean {
     }
   }
 
-  // Ensure any table cell containing line-items or nested tables defaults to zero cell padding ONLY when not explicitly configured with custom padding
+  // Restore any line-item cells whose padding was previously wiped to data-cell-padding="0"
+  // by earlier template-normalization passes, matching the table's configured density.
+  const lineItemTables = Array.from(root.querySelectorAll('[data-line-items="true"]')) as HTMLElement[];
+  lineItemTables.forEach((liTable) => {
+    if (liTable.tagName !== 'TABLE') return;
+    const densityAttr = (liTable.getAttribute('data-density') || 'normal').toLowerCase();
+    const bodyPad = densityAttr === 'compact' ? '6px 8px' : densityAttr === 'relaxed' ? '12px 14px' : '8px 10px';
+    const headerPad = densityAttr === 'compact' ? '7px 8px' : densityAttr === 'relaxed' ? '12px 14px' : '10px 10px';
+    Array.from(liTable.querySelectorAll('tr')).forEach((tr) => {
+      if (tr.getAttribute('data-filler-row') === 'true' || tr.classList?.contains('spacer-fill-row')) return;
+      const isHeaderRow = tr.closest('thead') !== null || (tr.cells && tr.cells.length > 0 && Array.from(tr.cells).every((c) => c.tagName === 'TH'));
+      const expectedPad = isHeaderRow ? headerPad : bodyPad;
+      const rowCells = Array.from(tr.children).filter((c) => c.tagName === 'TD' || c.tagName === 'TH') as HTMLElement[];
+      rowCells.forEach((c) => {
+        const rawPad = (c.style.padding || '').trim().replace(/!important/gi, '').trim();
+        if (c.getAttribute('data-cell-padding') === '0' && (rawPad === '' || rawPad === '0' || rawPad === '0px')) {
+          c.removeAttribute('data-cell-padding');
+          if (typeof c.style?.removeProperty === 'function') {
+            c.style.removeProperty('padding');
+          }
+          c.style.padding = expectedPad;
+          modified = true;
+        }
+      });
+    });
+  });
+
+  // Ensure any outer layout cell containing line-items or nested tables defaults to zero cell padding
+  // ONLY when not explicitly configured with custom padding (never touch cells inside line-items tables).
   const nestedCells = Array.from(root.querySelectorAll('td, th')).filter((cell) => {
+    if (cell.closest('[data-line-items="true"], [data-line-row="true"], [data-filler-row="true"]')) {
+      return false;
+    }
     return (
       (cell.querySelector('table') !== null ||
        cell.querySelector('[data-block="line-items"]') !== null ||
        cell.querySelector('[data-line-items="true"]') !== null ||
-       (cell.innerHTML || '').includes('lines.')) &&
+       (cell.innerHTML || '').includes('{{#lines}}')) &&
       !cell.hasAttribute('data-cell-padding')
     );
   }) as HTMLElement[];
@@ -3720,7 +3751,7 @@ export function applyVerticalSpacingToBlock(
     }
 
     const cellParent = blockEl.closest('td, th') as HTMLElement | null;
-    if (cellParent && (topPx === 0 || botPx === 0)) {
+    if (cellParent && !cellParent.closest('[data-line-items="true"]') && (topPx === 0 || botPx === 0)) {
       cellParent.querySelectorAll('p').forEach((p) => {
         if (isEmptySpacerParagraph(p) || p.innerHTML === '<br>' || p.innerHTML === '<br/>') {
           p.style.margin = '0px';
@@ -5238,9 +5269,21 @@ export function RichDocumentEditor({
       if (attrAltBg) setLineItemsAltRowBgColor(attrAltBg);
 
       // Restore filler row & minimum rows/height settings
+      const attrMinRows = metaSource.getAttribute('data-min-rows') ?? el.getAttribute('data-min-rows');
+      const parsedMinRows = attrMinRows !== null ? parseInt(attrMinRows, 10) : 0;
+      const effectiveMinRows = !isNaN(parsedMinRows) && parsedMinRows >= 0 ? parsedMinRows : 0;
+      setLineItemsMinRows(effectiveMinRows);
+
+      const attrMinHeight = metaSource.getAttribute('data-min-height') ?? el.getAttribute('data-min-height');
+      const parsedMinHeight = attrMinHeight !== null ? parseInt(attrMinHeight, 10) : 0;
+      const effectiveMinHeight = !isNaN(parsedMinHeight) && parsedMinHeight >= 0 ? parsedMinHeight : 0;
+      setLineItemsMinHeight(effectiveMinHeight);
+
       const attrFiller = metaSource.getAttribute('data-filler-row');
       const attrFillerHeight = metaSource.getAttribute('data-filler-height');
-      if (attrFiller !== null) {
+      if (effectiveMinRows > 0 || effectiveMinHeight > 0) {
+        setLineItemsIncludeFillerRow(false);
+      } else if (attrFiller !== null) {
         setLineItemsIncludeFillerRow(attrFiller === 'true');
       } else if (tableEl) {
         setLineItemsIncludeFillerRow(!!tableEl.querySelector('tr[data-filler-row="true"], tr.spacer-fill-row'));
@@ -5248,22 +5291,6 @@ export function RichDocumentEditor({
       if (attrFillerHeight) {
         const parsedH = parseInt(attrFillerHeight, 10);
         if (!isNaN(parsedH) && parsedH >= 0) setLineItemsFillerHeight(parsedH);
-      }
-
-      const attrMinRows = metaSource.getAttribute('data-min-rows') ?? el.getAttribute('data-min-rows');
-      if (attrMinRows !== null) {
-        const parsedMinRows = parseInt(attrMinRows, 10);
-        setLineItemsMinRows(!isNaN(parsedMinRows) && parsedMinRows >= 0 ? parsedMinRows : 0);
-      } else {
-        setLineItemsMinRows(0);
-      }
-
-      const attrMinHeight = metaSource.getAttribute('data-min-height') ?? el.getAttribute('data-min-height');
-      if (attrMinHeight !== null) {
-        const parsedMinHeight = parseInt(attrMinHeight, 10);
-        setLineItemsMinHeight(!isNaN(parsedMinHeight) && parsedMinHeight >= 0 ? parsedMinHeight : 0);
-      } else {
-        setLineItemsMinHeight(0);
       }
 
       const attrEmptyStyle = metaSource.getAttribute('data-empty-rows-style') ?? el.getAttribute('data-empty-rows-style');
@@ -8286,7 +8313,7 @@ export function RichDocumentEditor({
       const isTableZeroMargin = spaceBefore === 0 && spaceAfter === 0;
 
       itemsContentHtml = `
-  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${hasAnyOuter}" data-outer-top="${outerTop}" data-outer-right="${outerRight}" data-outer-bottom="${outerBottom}" data-outer-left="${outerLeft}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow || minRows > 0 || minHeight > 0}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isTableZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} ${tableOuterBorderStyleStr} ${isTableZeroMargin ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;' : 'margin-top: 0; margin-bottom: 0px;'} font-size: ${fontSize}; background-color: ${rowBgColor};">
+  <table data-block="table" data-line-items="true" data-header-theme="${theme}" data-header-bg="${curTheme.bg}" data-header-color="${curTheme.color}" data-density="${density}" data-border-style="${borderStyle}" data-outer-border="${hasAnyOuter}" data-outer-top="${outerTop}" data-outer-right="${outerRight}" data-outer-bottom="${outerBottom}" data-outer-left="${outerLeft}" data-border-width="${borderWidth}" data-border-radius="${borderRadius}" data-h-lines="${showHorizontalLines}" data-v-lines="${showVerticalLines}" data-header-line="${showHeaderBottomBorder}" data-border-color="${lineColor}" data-zebra="${zebra}" data-row-bg="${rowBgColor}" data-alt-bg="${altRowBgColor}" data-min-rows="${minRows}" data-min-height="${minHeight}" data-empty-rows-style="${emptyRowsStyle}" data-filler-row="${includeFillerRow}" data-filler-height="${fillerHeight}" data-space-before="${spaceBefore}" data-space-after="${spaceAfter}" data-margin="${isTableZeroMargin ? '0' : `${spaceBefore}px ${spaceAfter}px`}" style="width: 100%; max-width: 100%; table-layout: fixed; box-sizing: border-box; ${collapseCss} ${radiusCss} ${tableOuterBorderStyleStr} ${isTableZeroMargin ? 'margin: 0px !important; margin-top: 0px !important; margin-bottom: 0px !important;' : 'margin-top: 0; margin-bottom: 0px;'} font-size: ${fontSize}; background-color: ${rowBgColor};">
     <thead>
       <tr style="background-color: ${curTheme.bg}; color: ${curTheme.color};">
         ${thCells}
@@ -14771,8 +14798,17 @@ export function RichDocumentEditor({
 
     if (tableModalMode === 'edit' && targetTable) {
       const table = targetTable;
-      // Sanitize: remove any accidental nested tables inside cells to heal table structure
-      table.querySelectorAll('td table, th table').forEach((inner) => inner.remove());
+      // Sanitize only unstructured pasted nested tables; preserve embedded components (e.g. line items or component tables)
+      table.querySelectorAll('td table, th table').forEach((inner) => {
+        if (
+          !inner.hasAttribute('data-block') &&
+          !inner.hasAttribute('data-line-items') &&
+          !inner.closest('[data-block]') &&
+          !inner.querySelector('[data-line-items="true"]')
+        ) {
+          inner.remove();
+        }
+      });
       table.style.width = widthStr;
       const flexVal = tableAlign === 'Left' ? 'flex-start' : tableAlign === 'Right' ? 'flex-end' : 'center';
       table.style.alignSelf = flexVal;
@@ -14831,8 +14867,8 @@ export function RichDocumentEditor({
         table.style.marginRight = 'auto';
       }
 
-      let thead = table.querySelector('thead');
-      let tbody = table.querySelector('tbody');
+      let thead = (Array.from(table.children).find((el) => el.tagName === 'THEAD') as HTMLElement | undefined) || null;
+      let tbody = (Array.from(table.children).find((el) => el.tagName === 'TBODY') as HTMLElement | undefined) || null;
       if (!tbody) {
         tbody = document.createElement('tbody');
         table.appendChild(tbody);
@@ -14844,7 +14880,7 @@ export function RichDocumentEditor({
           thead = document.createElement('thead');
           table.insertBefore(thead, tbody);
         }
-        let headRow = thead.querySelector('tr');
+        let headRow = (Array.from(thead.children).find((el) => el.tagName === 'TR') as HTMLTableRowElement | undefined) || null;
         if (!headRow) {
           headRow = document.createElement('tr');
           thead.appendChild(headRow);
@@ -14897,7 +14933,7 @@ export function RichDocumentEditor({
           }
         }
       } else if (thead) {
-        const trs = Array.from(thead.querySelectorAll('tr'));
+        const trs = Array.from(thead.children).filter((el) => el.tagName === 'TR') as HTMLElement[];
         trs.forEach((tr) => {
           const rowCells = Array.from(tr.children) as HTMLElement[];
           rowCells.forEach((c) => {
@@ -14912,7 +14948,7 @@ export function RichDocumentEditor({
         thead.remove();
       }
 
-      const existingBodyRows = Array.from(tbody.querySelectorAll('tr'));
+      const existingBodyRows = Array.from(tbody.children).filter((el) => el.tagName === 'TR') as HTMLTableRowElement[];
       if (existingBodyRows.length > 0) {
         existingBodyRows.forEach((tr, r) => {
           const isAlt = tableApplyAltRows && r % 2 === 1;
@@ -14947,7 +14983,10 @@ export function RichDocumentEditor({
             }
 
             const cellBg = isLeftHeader ? tableHeaderBgColor : rowBg;
-            const shouldUpdateBodyColPad = modalPaddingTargetCol === 'all' || (modalPaddingTargetCol >= startCol && modalPaddingTargetCol <= endCol);
+            const hasEmbeddedComponent = activeCell.querySelector('[data-block="line-items"], [data-line-items="true"], table') !== null;
+            const shouldUpdateBodyColPad =
+              (modalPaddingTargetCol === 'all' && !(hasEmbeddedComponent && activeCell.getAttribute('data-cell-padding') === '0')) ||
+              (typeof modalPaddingTargetCol === 'number' && modalPaddingTargetCol >= startCol && modalPaddingTargetCol <= endCol);
             const existingBodyPad = activeCell.style.padding || (activeCell.getAttribute('data-cell-padding') === '0' ? '0px' : '8px 10px');
             const padValue = shouldUpdateBodyColPad ? (tableCellPadding || '8px 10px') : existingBodyPad;
             const isPadZero = padValue === '0px' || padValue === '0';
