@@ -6,6 +6,7 @@ import {
   isSafeHttpUrl,
   resolveAppBaseUrl,
   resolveEmailConfig,
+  getRawCompanyEmailSettings,
   sanitizeEmailConfigForClient,
   verifyEmailConnection,
   normalizeEmailWebhookPayload,
@@ -441,55 +442,74 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
-  // 3d. PUT /api/v1/communications/email-settings - Save per-company SMTP / Brevo / Resend configuration
+  // 3d. PUT /api/v1/communications/email-settings - Save platform-default preferences or custom SMTP/API override
   router.put('/email-settings', requirePermission('company:manage'), async (req, res) => {
     try {
       const companyId = req.company.id;
-      const existing = await resolveEmailConfig(db, companyId);
+      const rawExisting = await getRawCompanyEmailSettings(db, companyId);
       const body = req.body || {};
 
-      const provider = String(body.provider || existing.provider || 'GMAIL_SMTP').trim().toUpperCase();
-      const nextSettings = {
-        provider,
-        fromName: String(body.fromName ?? existing.fromName ?? 'Kanakku Pro').trim(),
-        fromEmail: String(body.fromEmail ?? existing.fromEmail ?? 'kanakkupro@gmail.com').trim(),
-        replyTo: String(body.replyTo ?? body.fromEmail ?? existing.replyTo ?? 'kanakkupro@gmail.com').trim(),
-        smtpHost: String(
-          body.smtpHost !== undefined
-            ? body.smtpHost
-            : provider === 'GMAIL_SMTP'
-            ? 'smtp.gmail.com'
-            : provider === 'BREVO'
-            ? 'smtp-relay.brevo.com'
-            : existing.smtpHost
-        ).trim(),
-        smtpPort: Number(body.smtpPort ?? (provider === 'GMAIL_SMTP' ? 465 : existing.smtpPort || 587)) || 587,
-        smtpSecure:
-          body.smtpSecure !== undefined
-            ? Boolean(body.smtpSecure)
-            : provider === 'GMAIL_SMTP'
-            ? true
-            : Boolean(existing.smtpSecure),
-        smtpUser: String(body.smtpUser ?? body.fromEmail ?? existing.smtpUser ?? 'kanakkupro@gmail.com').trim(),
-        smtpPass:
-          body.smtpPass !== undefined && String(body.smtpPass).trim() !== ''
-            ? String(body.smtpPass).trim()
-            : body.clearSmtpPass
-            ? ''
-            : existing.smtpPass,
-        apiKey:
-          body.apiKey !== undefined && String(body.apiKey).trim() !== ''
-            ? String(body.apiKey).trim()
-            : body.clearApiKey
-            ? ''
-            : existing.apiKey,
-        trackOpens: body.trackOpens !== undefined ? Boolean(body.trackOpens) : existing.trackOpens,
-        trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : existing.trackClicks,
-        webhookSecret:
-          body.webhookSecret !== undefined
-            ? String(body.webhookSecret).trim()
-            : existing.webhookSecret,
-      };
+      const mode =
+        String(body.mode || (body.smtpPass || body.apiKey ? 'CUSTOM' : rawExisting.mode || 'PLATFORM_DEFAULT'))
+          .trim()
+          .toUpperCase() === 'CUSTOM'
+          ? 'CUSTOM'
+          : 'PLATFORM_DEFAULT';
+
+      const nextSettings =
+        mode === 'PLATFORM_DEFAULT'
+          ? {
+              mode: 'PLATFORM_DEFAULT',
+              replyTo: body.replyTo !== undefined ? String(body.replyTo).trim() : String(rawExisting.replyTo || '').trim(),
+              trackOpens: body.trackOpens !== undefined ? Boolean(body.trackOpens) : rawExisting.trackOpens !== false,
+              trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : rawExisting.trackClicks !== false,
+            }
+          : (() => {
+              const provider = String(body.provider || rawExisting.provider || 'GMAIL_SMTP').trim().toUpperCase();
+              return {
+                mode: 'CUSTOM',
+                provider,
+                fromName: String(body.fromName ?? rawExisting.fromName ?? '').trim(),
+                fromEmail: String(body.fromEmail ?? rawExisting.fromEmail ?? '').trim(),
+                replyTo: String(body.replyTo ?? body.fromEmail ?? rawExisting.replyTo ?? '').trim(),
+                smtpHost: String(
+                  body.smtpHost !== undefined
+                    ? body.smtpHost
+                    : provider === 'GMAIL_SMTP'
+                    ? 'smtp.gmail.com'
+                    : provider === 'BREVO'
+                    ? 'smtp-relay.brevo.com'
+                    : rawExisting.smtpHost || ''
+                ).trim(),
+                smtpPort: Number(body.smtpPort ?? (provider === 'GMAIL_SMTP' ? 465 : rawExisting.smtpPort || 587)) || 587,
+                smtpSecure:
+                  body.smtpSecure !== undefined
+                    ? Boolean(body.smtpSecure)
+                    : provider === 'GMAIL_SMTP'
+                    ? true
+                    : Boolean(rawExisting.smtpSecure),
+                smtpUser: String(body.smtpUser ?? body.fromEmail ?? rawExisting.smtpUser ?? '').trim(),
+                // Preserve ONLY this tenant's stored credential — never copy platform env secrets
+                smtpPass:
+                  body.smtpPass !== undefined && String(body.smtpPass).trim() !== ''
+                    ? String(body.smtpPass).trim()
+                    : body.clearSmtpPass
+                    ? ''
+                    : String(rawExisting.smtpPass || ''),
+                apiKey:
+                  body.apiKey !== undefined && String(body.apiKey).trim() !== ''
+                    ? String(body.apiKey).trim()
+                    : body.clearApiKey
+                    ? ''
+                    : String(rawExisting.apiKey || ''),
+                trackOpens: body.trackOpens !== undefined ? Boolean(body.trackOpens) : rawExisting.trackOpens !== false,
+                trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : rawExisting.trackClicks !== false,
+                webhookSecret:
+                  body.webhookSecret !== undefined
+                    ? String(body.webhookSecret).trim()
+                    : String(rawExisting.webhookSecret || ''),
+              };
+            })();
 
       await db.query(
         `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
@@ -504,11 +524,33 @@ export function createCommunicationsRouter(db, authenticate) {
       const resolved = await resolveEmailConfig(db, companyId);
       return res.status(200).json({
         data: sanitizeEmailConfigForClient(resolved),
-        message: 'Email delivery settings saved successfully.',
+        message:
+          mode === 'PLATFORM_DEFAULT'
+            ? 'Using Kanakku Pro platform default email delivery.'
+            : 'Custom organization email settings saved successfully.',
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Email settings update error:', err);
       return res.status(500).json({ error: { code: 'SETTINGS_SAVE_ERROR', message: err.message || 'Failed to save email settings.' } });
+    }
+  });
+
+  // 3d-2. DELETE /api/v1/communications/email-settings - Revert company to platform default mailer
+  router.delete('/email-settings', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      await db.query(
+        `DELETE FROM company_settings WHERE company_id = $1 AND setting_key = 'email_settings';`,
+        [companyId]
+      );
+      const resolved = await resolveEmailConfig(db, companyId);
+      return res.status(200).json({
+        data: sanitizeEmailConfigForClient(resolved),
+        message: 'Reverted to Kanakku Pro platform default email delivery.',
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Email settings reset error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_RESET_ERROR', message: 'Failed to reset email settings.' } });
     }
   });
 

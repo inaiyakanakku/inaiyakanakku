@@ -194,88 +194,175 @@ export function classifyEmailError(err) {
 }
 
 /**
- * Resolves effective email configuration for a company (DB settings override env vars).
+ * Resolves platform-wide default email credentials from environment variables.
+ * Configured once by the platform owner so all tenants can send out of the box.
  */
-export async function resolveEmailConfig(db, companyId) {
-  let dbSettings = {};
-  if (db && companyId) {
-    try {
-      const res = await db.query(
-        `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'email_settings';`,
-        [companyId]
-      );
-      if (res.rows.length > 0 && res.rows[0].setting_value) {
-        const raw = res.rows[0].setting_value;
-        dbSettings = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      }
-    } catch {
-      // company_settings fallback to env only
-    }
-  }
-
+export function resolvePlatformEmailConfig() {
   const env = process.env;
-  const rawProvider = String(
-    dbSettings.provider ||
+  let provider = String(
     env.EMAIL_PROVIDER ||
-    (env.BREVO_API_KEY ? 'BREVO' : env.RESEND_API_KEY ? 'RESEND' : env.SMTP_PASS ? 'GMAIL_SMTP' : '')
-  ).trim().toUpperCase();
+      (env.BREVO_API_KEY ? 'BREVO' : env.RESEND_API_KEY ? 'RESEND' : env.SMTP_PASS ? 'GMAIL_SMTP' : 'GMAIL_SMTP')
+  )
+    .trim()
+    .toUpperCase();
 
-  let provider = rawProvider;
-  if (!provider && (dbSettings.smtpPass || env.SMTP_PASS)) {
-    provider = 'GMAIL_SMTP';
-  }
-  if (!provider && (dbSettings.apiKey || env.BREVO_API_KEY)) {
-    provider = 'BREVO';
-  }
-  if (!provider) {
-    provider = 'GMAIL_SMTP';
-  }
-
-  const smtpUser = String(dbSettings.smtpUser ?? env.SMTP_USER ?? dbSettings.fromEmail ?? env.MAIL_FROM ?? DEFAULT_SENDER_EMAIL).trim();
-  const smtpPass = String(dbSettings.smtpPass ?? env.SMTP_PASS ?? '').trim();
+  const smtpUser = String(env.SMTP_USER ?? env.MAIL_FROM ?? DEFAULT_SENDER_EMAIL).trim();
+  const smtpPass = String(env.SMTP_PASS ?? '').trim();
   const apiKey = String(
-    dbSettings.apiKey ??
-    (provider === 'BREVO' ? env.BREVO_API_KEY : provider === 'RESEND' ? env.RESEND_API_KEY : env.BREVO_API_KEY || env.RESEND_API_KEY) ??
-    ''
+    (provider === 'BREVO'
+      ? env.BREVO_API_KEY
+      : provider === 'RESEND'
+      ? env.RESEND_API_KEY
+      : env.BREVO_API_KEY || env.RESEND_API_KEY) ?? ''
   ).trim();
 
-  let smtpHost = String(dbSettings.smtpHost ?? env.SMTP_HOST ?? '').trim();
+  let smtpHost = String(env.SMTP_HOST ?? '').trim();
   if (!smtpHost) {
     if (provider === 'GMAIL_SMTP') smtpHost = 'smtp.gmail.com';
     else if (provider === 'BREVO') smtpHost = 'smtp-relay.brevo.com';
   }
 
-  const smtpPort = Number(dbSettings.smtpPort ?? env.SMTP_PORT ?? (provider === 'GMAIL_SMTP' ? 465 : 587)) || 587;
+  const smtpPort = Number(env.SMTP_PORT ?? (provider === 'GMAIL_SMTP' ? 465 : 587)) || 587;
   const smtpSecure =
-    dbSettings.smtpSecure !== undefined
-      ? Boolean(dbSettings.smtpSecure)
-      : env.SMTP_SECURE !== undefined
-      ? String(env.SMTP_SECURE).toLowerCase() === 'true'
-      : smtpPort === 465;
+    env.SMTP_SECURE !== undefined ? String(env.SMTP_SECURE).toLowerCase() === 'true' : smtpPort === 465;
 
-  const fromEmail = String(
-    dbSettings.fromEmail ||
-    env.MAIL_FROM ||
-    (smtpUser && smtpUser.includes('@') ? smtpUser : DEFAULT_SENDER_EMAIL)
-  ).trim();
-  const fromName = String(dbSettings.fromName || env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME).trim();
-  const replyTo = String(dbSettings.replyTo || fromEmail).trim();
-
-  const trackOpens = dbSettings.trackOpens !== undefined ? Boolean(dbSettings.trackOpens) : true;
-  const trackClicks = dbSettings.trackClicks !== undefined ? Boolean(dbSettings.trackClicks) : true;
+  const fromEmail = String(env.MAIL_FROM || (smtpUser.includes('@') ? smtpUser : DEFAULT_SENDER_EMAIL)).trim();
+  const fromName = String(env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME).trim();
 
   let isConfigured = false;
-  if (provider === 'BREVO' || provider === 'RESEND') {
-    isConfigured = Boolean(apiKey);
-  } else if (provider === 'GMAIL_SMTP') {
-    isConfigured = Boolean(smtpUser && smtpPass);
-  } else if (provider === 'CUSTOM_SMTP') {
-    isConfigured = Boolean(smtpHost && smtpPort);
-  }
+  if (provider === 'BREVO' || provider === 'RESEND') isConfigured = Boolean(apiKey);
+  else if (provider === 'GMAIL_SMTP') isConfigured = Boolean(smtpUser && smtpPass);
+  else if (provider === 'CUSTOM_SMTP') isConfigured = Boolean(smtpHost && smtpPort);
 
   return {
     provider,
     isConfigured,
+    fromEmail,
+    fromName,
+    replyTo: fromEmail,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpPass,
+    apiKey,
+    webhookSecret: String(env.EMAIL_WEBHOOK_SECRET ?? '').trim(),
+  };
+}
+
+/**
+ * Reads raw organization-specific email override JSON from company_settings.
+ */
+export async function getRawCompanyEmailSettings(db, companyId) {
+  if (!db || !companyId) return {};
+  try {
+    const res = await db.query(
+      `SELECT setting_value FROM company_settings WHERE company_id = $1 AND setting_key = 'email_settings';`,
+      [companyId]
+    );
+    if (res.rows.length > 0 && res.rows[0].setting_value) {
+      const raw = res.rows[0].setting_value;
+      return typeof raw === 'string' ? JSON.parse(raw) : raw;
+    }
+  } catch {
+    // Fallback cleanly
+  }
+  return {};
+}
+
+/**
+ * Resolves effective email configuration for a company.
+ * Defaults to Platform Default (env-configured kanakkupro@gmail.com) so tenants need zero setup,
+ * while optionally allowing a per-company CUSTOM override.
+ */
+export async function resolveEmailConfig(db, companyId) {
+  const platform = resolvePlatformEmailConfig();
+  const dbSettings = await getRawCompanyEmailSettings(db, companyId);
+
+  let orgDisplayName = '';
+  let orgContactEmail = '';
+  if (db && companyId) {
+    try {
+      const orgRes = await db.query(
+        `SELECT c.display_name, cp.contact_email
+         FROM companies c
+         LEFT JOIN company_profiles cp ON cp.company_id = c.id
+         WHERE c.id = $1
+         LIMIT 1;`,
+        [companyId]
+      );
+      if (orgRes.rows.length > 0) {
+        orgDisplayName = String(orgRes.rows[0].display_name || '').trim();
+        orgContactEmail = String(orgRes.rows[0].contact_email || '').trim();
+      }
+    } catch {
+      // Optional enrichment only
+    }
+  }
+
+  const mode =
+    dbSettings.mode === 'CUSTOM' || (!dbSettings.mode && (dbSettings.smtpPass || dbSettings.apiKey))
+      ? 'CUSTOM'
+      : 'PLATFORM_DEFAULT';
+
+  const trackOpens = dbSettings.trackOpens !== undefined ? Boolean(dbSettings.trackOpens) : true;
+  const trackClicks = dbSettings.trackClicks !== undefined ? Boolean(dbSettings.trackClicks) : true;
+
+  if (mode === 'PLATFORM_DEFAULT') {
+    return {
+      mode: 'PLATFORM_DEFAULT',
+      provider: platform.provider,
+      isConfigured: platform.isConfigured,
+      platformConfigured: platform.isConfigured,
+      platformProvider: platform.provider,
+      platformSenderEmail: platform.fromEmail,
+      fromEmail: platform.fromEmail,
+      fromName: orgDisplayName ? `${orgDisplayName} via ${platform.fromName}` : platform.fromName,
+      replyTo: String(dbSettings.replyTo || orgContactEmail || platform.fromEmail).trim(),
+      smtpHost: platform.smtpHost,
+      smtpPort: platform.smtpPort,
+      smtpSecure: platform.smtpSecure,
+      smtpUser: platform.smtpUser,
+      smtpPass: platform.smtpPass,
+      apiKey: platform.apiKey,
+      trackOpens,
+      trackClicks,
+      webhookSecret: String(dbSettings.webhookSecret || platform.webhookSecret || '').trim(),
+      source: 'PLATFORM_DEFAULT',
+    };
+  }
+
+  const provider = String(dbSettings.provider || 'GMAIL_SMTP').trim().toUpperCase();
+  const smtpUser = String(dbSettings.smtpUser ?? dbSettings.fromEmail ?? '').trim();
+  const smtpPass = String(dbSettings.smtpPass ?? '').trim();
+  const apiKey = String(dbSettings.apiKey ?? '').trim();
+
+  let smtpHost = String(dbSettings.smtpHost ?? '').trim();
+  if (!smtpHost) {
+    if (provider === 'GMAIL_SMTP') smtpHost = 'smtp.gmail.com';
+    else if (provider === 'BREVO') smtpHost = 'smtp-relay.brevo.com';
+  }
+
+  const smtpPort = Number(dbSettings.smtpPort ?? (provider === 'GMAIL_SMTP' ? 465 : 587)) || 587;
+  const smtpSecure =
+    dbSettings.smtpSecure !== undefined ? Boolean(dbSettings.smtpSecure) : smtpPort === 465;
+
+  const fromEmail = String(dbSettings.fromEmail || smtpUser || platform.fromEmail).trim();
+  const fromName = String(dbSettings.fromName || orgDisplayName || DEFAULT_SENDER_NAME).trim();
+  const replyTo = String(dbSettings.replyTo || fromEmail).trim();
+
+  let isConfigured = false;
+  if (provider === 'BREVO' || provider === 'RESEND') isConfigured = Boolean(apiKey);
+  else if (provider === 'GMAIL_SMTP') isConfigured = Boolean(smtpUser && smtpPass);
+  else if (provider === 'CUSTOM_SMTP') isConfigured = Boolean(smtpHost && smtpPort);
+
+  return {
+    mode: 'CUSTOM',
+    provider,
+    isConfigured,
+    platformConfigured: platform.isConfigured,
+    platformProvider: platform.provider,
+    platformSenderEmail: platform.fromEmail,
     fromEmail,
     fromName,
     replyTo,
@@ -287,8 +374,8 @@ export async function resolveEmailConfig(db, companyId) {
     apiKey,
     trackOpens,
     trackClicks,
-    webhookSecret: String(dbSettings.webhookSecret ?? env.EMAIL_WEBHOOK_SECRET ?? '').trim(),
-    source: Object.keys(dbSettings).length > 0 ? 'COMPANY_SETTINGS' : 'ENV',
+    webhookSecret: String(dbSettings.webhookSecret || platform.webhookSecret || '').trim(),
+    source: 'COMPANY_OVERRIDE',
   };
 }
 
@@ -297,8 +384,12 @@ export async function resolveEmailConfig(db, companyId) {
  */
 export function sanitizeEmailConfigForClient(cfg) {
   return {
+    mode: cfg.mode || 'PLATFORM_DEFAULT',
     provider: cfg.provider,
     isConfigured: cfg.isConfigured,
+    platformConfigured: Boolean(cfg.platformConfigured),
+    platformProvider: cfg.platformProvider || cfg.provider,
+    platformSenderEmail: cfg.platformSenderEmail || DEFAULT_SENDER_EMAIL,
     fromEmail: cfg.fromEmail,
     fromName: cfg.fromName,
     replyTo: cfg.replyTo,
@@ -306,8 +397,8 @@ export function sanitizeEmailConfigForClient(cfg) {
     smtpPort: cfg.smtpPort,
     smtpSecure: cfg.smtpSecure,
     smtpUser: cfg.smtpUser,
-    hasSmtpPass: Boolean(cfg.smtpPass),
-    hasApiKey: Boolean(cfg.apiKey),
+    hasSmtpPass: cfg.mode === 'CUSTOM' ? Boolean(cfg.smtpPass) : false,
+    hasApiKey: cfg.mode === 'CUSTOM' ? Boolean(cfg.apiKey) : false,
     trackOpens: cfg.trackOpens,
     trackClicks: cfg.trackClicks,
     hasWebhookSecret: Boolean(cfg.webhookSecret),

@@ -97,31 +97,84 @@ describe('Email Delivery, Open/Click Tracking, and Hard/Soft Bounce Analytics', 
     ownerToken = login.body.data.token;
   });
 
-  it('saves company email settings cleanly without exposing secrets', async () => {
-    const putRes = await request(app, 'PUT', '/api/v1/communications/email-settings', {
-      headers: { authorization: `Bearer ${ownerToken}` },
-      body: {
-        provider: 'GMAIL_SMTP',
-        fromName: 'Kanakku Pro',
-        fromEmail: 'kanakkupro@gmail.com',
-        smtpUser: 'kanakkupro@gmail.com',
-        smtpPass: 'abcd-efgh-ijkl-mnop',
-        trackOpens: true,
-        trackClicks: true,
-      },
-    });
+  it('defaults every company to Platform Default mailer without copying platform secrets, and supports custom overrides + reset', async () => {
+    const prevSmtpPass = process.env.SMTP_PASS;
+    const prevMailFrom = process.env.MAIL_FROM;
+    process.env.MAIL_FROM = 'kanakkupro@gmail.com';
+    process.env.SMTP_PASS = 'platform-app-password';
 
-    expect(putRes.status).toBe(200);
-    expect(putRes.body.data.fromEmail).toBe('kanakkupro@gmail.com');
-    expect(putRes.body.data.hasSmtpPass).toBe(true);
-    expect(putRes.body.data.smtpPass).toBeUndefined();
+    try {
+      // 1. Fresh company with zero email_settings row automatically inherits PLATFORM_DEFAULT
+      const defaultRes = await request(app, 'GET', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+      });
+      expect(defaultRes.status).toBe(200);
+      expect(defaultRes.body.data.mode).toBe('PLATFORM_DEFAULT');
+      expect(defaultRes.body.data.platformConfigured).toBe(true);
+      expect(defaultRes.body.data.isConfigured).toBe(true);
+      expect(defaultRes.body.data.fromEmail).toBe('kanakkupro@gmail.com');
+      expect(defaultRes.body.data.fromName).toContain('Kanakku Pro');
+      expect(defaultRes.body.data.hasSmtpPass).toBe(false);
 
-    const getRes = await request(app, 'GET', '/api/v1/communications/email-settings', {
-      headers: { authorization: `Bearer ${ownerToken}` },
-    });
-    expect(getRes.status).toBe(200);
-    expect(getRes.body.data.isConfigured).toBe(true);
-    expect(getRes.body.data.webhookUrl).toContain('/api/v1/communications/callback');
+      // 2. Saving PLATFORM_DEFAULT tracking prefs must NOT copy platform SMTP_PASS into company_settings
+      const saveDefaultPrefs = await request(app, 'PUT', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+        body: {
+          mode: 'PLATFORM_DEFAULT',
+          replyTo: 'support@akmillets.com',
+          trackOpens: true,
+          trackClicks: true,
+        },
+      });
+      expect(saveDefaultPrefs.status).toBe(200);
+      expect(saveDefaultPrefs.body.data.mode).toBe('PLATFORM_DEFAULT');
+      expect(saveDefaultPrefs.body.data.replyTo).toBe('support@akmillets.com');
+
+      const storedRow = await db.query(
+        `SELECT setting_value FROM company_settings WHERE setting_key = 'email_settings';`
+      );
+      expect(JSON.stringify(storedRow.rows[0].setting_value)).not.toContain('platform-app-password');
+
+      // 3. Optional CUSTOM org override saves without leaking secrets
+      const putRes = await request(app, 'PUT', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+        body: {
+          mode: 'CUSTOM',
+          provider: 'GMAIL_SMTP',
+          fromName: 'Kanakku Pro',
+          fromEmail: 'kanakkupro@gmail.com',
+          smtpUser: 'kanakkupro@gmail.com',
+          smtpPass: 'abcd-efgh-ijkl-mnop',
+          trackOpens: true,
+          trackClicks: true,
+        },
+      });
+
+      expect(putRes.status).toBe(200);
+      expect(putRes.body.data.mode).toBe('CUSTOM');
+      expect(putRes.body.data.fromEmail).toBe('kanakkupro@gmail.com');
+      expect(putRes.body.data.hasSmtpPass).toBe(true);
+      expect(putRes.body.data.smtpPass).toBeUndefined();
+
+      const getRes = await request(app, 'GET', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+      });
+      expect(getRes.status).toBe(200);
+      expect(getRes.body.data.isConfigured).toBe(true);
+      expect(getRes.body.data.webhookUrl).toContain('/api/v1/communications/callback');
+
+      // 4. DELETE resets back to PLATFORM_DEFAULT cleanly
+      const delRes = await request(app, 'DELETE', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+      });
+      expect(delRes.status).toBe(200);
+      expect(delRes.body.data.mode).toBe('PLATFORM_DEFAULT');
+    } finally {
+      if (prevSmtpPass === undefined) delete process.env.SMTP_PASS;
+      else process.env.SMTP_PASS = prevSmtpPass;
+      if (prevMailFrom === undefined) delete process.env.MAIL_FROM;
+      else process.env.MAIL_FROM = prevMailFrom;
+    }
   });
 
   it('sends customization invite with open pixel & click tracking, then records OPENED and CLICKED stats', async () => {

@@ -11,8 +11,9 @@ import {
   Shield,
   Eye,
   MousePointerClick,
-  ExternalLink,
-  KeyRound,
+  RotateCcw,
+  Sparkles,
+  Settings2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +26,7 @@ interface EmailSettingsSectionProps {
   showToast: (msg: string, isError?: boolean) => void;
 }
 
+type EmailMode = 'PLATFORM_DEFAULT' | 'CUSTOM';
 type EmailProvider = 'GMAIL_SMTP' | 'BREVO' | 'RESEND' | 'CUSTOM_SMTP';
 
 export function EmailSettingsSection({ token, activeCompany, showToast }: EmailSettingsSectionProps) {
@@ -33,14 +35,17 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
   const [testing, setTesting] = useState(false);
   const [copiedWebhook, setCopiedWebhook] = useState(false);
 
+  const [mode, setMode] = useState<EmailMode>('PLATFORM_DEFAULT');
   const [provider, setProvider] = useState<EmailProvider>('GMAIL_SMTP');
+  const [platformConfigured, setPlatformConfigured] = useState(false);
+  const [platformSenderEmail, setPlatformSenderEmail] = useState('kanakkupro@gmail.com');
   const [fromName, setFromName] = useState('Kanakku Pro');
   const [fromEmail, setFromEmail] = useState('kanakkupro@gmail.com');
-  const [replyTo, setReplyTo] = useState('kanakkupro@gmail.com');
+  const [replyTo, setReplyTo] = useState('');
   const [smtpHost, setSmtpHost] = useState('smtp.gmail.com');
   const [smtpPort, setSmtpPort] = useState('465');
   const [smtpSecure, setSmtpSecure] = useState(true);
-  const [smtpUser, setSmtpUser] = useState('kanakkupro@gmail.com');
+  const [smtpUser, setSmtpUser] = useState('');
   const [smtpPass, setSmtpPass] = useState('');
   const [apiKey, setApiKey] = useState('');
   const [hasSmtpPass, setHasSmtpPass] = useState(false);
@@ -52,6 +57,26 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
   const [testRecipient, setTestRecipient] = useState('kanakkupro@gmail.com');
   const [testStatusMsg, setTestStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const applyServerState = (d: any) => {
+    setMode((d.mode as EmailMode) || 'PLATFORM_DEFAULT');
+    setProvider((d.provider as EmailProvider) || 'GMAIL_SMTP');
+    setPlatformConfigured(Boolean(d.platformConfigured));
+    setPlatformSenderEmail(d.platformSenderEmail || 'kanakkupro@gmail.com');
+    setFromName(d.fromName || 'Kanakku Pro');
+    setFromEmail(d.fromEmail || d.platformSenderEmail || 'kanakkupro@gmail.com');
+    setReplyTo(d.replyTo || '');
+    setSmtpHost(d.smtpHost || 'smtp.gmail.com');
+    setSmtpPort(String(d.smtpPort || 465));
+    setSmtpSecure(Boolean(d.smtpSecure));
+    setSmtpUser(d.smtpUser || '');
+    setHasSmtpPass(Boolean(d.hasSmtpPass));
+    setHasApiKey(Boolean(d.hasApiKey));
+    setIsConfigured(Boolean(d.isConfigured));
+    setTrackOpens(d.trackOpens !== false);
+    setTrackClicks(d.trackClicks !== false);
+    if (d.webhookUrl) setWebhookUrl(d.webhookUrl);
+  };
+
   const loadSettings = useCallback(async () => {
     if (!token || !activeCompany?.id) return;
     setLoading(true);
@@ -61,21 +86,10 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
       });
       const json = await res.json();
       if (res.ok && json.data) {
-        const d = json.data;
-        setProvider((d.provider as EmailProvider) || 'GMAIL_SMTP');
-        setFromName(d.fromName || 'Kanakku Pro');
-        setFromEmail(d.fromEmail || 'kanakkupro@gmail.com');
-        setReplyTo(d.replyTo || d.fromEmail || 'kanakkupro@gmail.com');
-        setSmtpHost(d.smtpHost || 'smtp.gmail.com');
-        setSmtpPort(String(d.smtpPort || 465));
-        setSmtpSecure(Boolean(d.smtpSecure));
-        setSmtpUser(d.smtpUser || d.fromEmail || 'kanakkupro@gmail.com');
-        setHasSmtpPass(Boolean(d.hasSmtpPass));
-        setHasApiKey(Boolean(d.hasApiKey));
-        setIsConfigured(Boolean(d.isConfigured));
-        setTrackOpens(d.trackOpens !== false);
-        setTrackClicks(d.trackClicks !== false);
-        setWebhookUrl(d.webhookUrl || `${window.location.origin}/api/v1/communications/callback`);
+        applyServerState(json.data);
+        if (!json.data.webhookUrl) {
+          setWebhookUrl(`${window.location.origin}/api/v1/communications/callback`);
+        }
       }
     } catch (err) {
       console.error('Failed to load email settings:', err);
@@ -94,7 +108,6 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
       setSmtpHost('smtp.gmail.com');
       setSmtpPort('465');
       setSmtpSecure(true);
-      if (!smtpUser) setSmtpUser(fromEmail || 'kanakkupro@gmail.com');
     } else if (next === 'BREVO') {
       setSmtpHost('smtp-relay.brevo.com');
       setSmtpPort('587');
@@ -107,38 +120,68 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
     setSaving(true);
     setTestStatusMsg(null);
     try {
+      const payload =
+        mode === 'PLATFORM_DEFAULT'
+          ? {
+              mode: 'PLATFORM_DEFAULT',
+              replyTo: replyTo.trim(),
+              trackOpens,
+              trackClicks,
+            }
+          : {
+              mode: 'CUSTOM',
+              provider,
+              fromName: fromName.trim(),
+              fromEmail: fromEmail.trim(),
+              replyTo: replyTo.trim() || fromEmail.trim(),
+              smtpHost: smtpHost.trim(),
+              smtpPort: Number(smtpPort) || 465,
+              smtpSecure,
+              smtpUser: smtpUser.trim(),
+              ...(smtpPass.trim() ? { smtpPass: smtpPass.trim() } : {}),
+              ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+              trackOpens,
+              trackClicks,
+            };
+
       const res = await fetch('/api/v1/communications/email-settings', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({
-          provider,
-          fromName: fromName.trim(),
-          fromEmail: fromEmail.trim(),
-          replyTo: replyTo.trim() || fromEmail.trim(),
-          smtpHost: smtpHost.trim(),
-          smtpPort: Number(smtpPort) || 465,
-          smtpSecure,
-          smtpUser: smtpUser.trim(),
-          ...(smtpPass.trim() ? { smtpPass: smtpPass.trim() } : {}),
-          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
-          trackOpens,
-          trackClicks,
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to save email settings.');
 
       setSmtpPass('');
       setApiKey('');
-      setIsConfigured(Boolean(data.data?.isConfigured));
-      setHasSmtpPass(Boolean(data.data?.hasSmtpPass));
-      setHasApiKey(Boolean(data.data?.hasApiKey));
-      showToast('Email delivery settings saved!');
+      applyServerState(data.data);
+      showToast(data.message || 'Email delivery settings saved!');
     } catch (err: any) {
       showToast(err.message || 'Failed to save email settings.', true);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleResetToPlatformDefault = async () => {
+    setSaving(true);
+    setTestStatusMsg(null);
+    try {
+      const res = await fetch('/api/v1/communications/email-settings', {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to reset email settings.');
+      setSmtpPass('');
+      setApiKey('');
+      applyServerState(data.data);
+      showToast('Switched back to Kanakku Pro default email delivery.');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to reset email settings.', true);
     } finally {
       setSaving(false);
     }
@@ -216,147 +259,229 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
           <div className="space-y-0.5 text-xs">
             <div className="font-bold">
               {isConfigured
-                ? `Outbound Email Active (${provider.replace('_', ' ')})`
-                : 'Email Credentials Required to Send Real Emails'}
+                ? mode === 'PLATFORM_DEFAULT'
+                  ? `Platform Default Email Active (${platformSenderEmail})`
+                  : `Custom Organization Email Active (${fromEmail})`
+                : mode === 'PLATFORM_DEFAULT'
+                ? `Platform Default Mailer (${platformSenderEmail}) Awaiting Server Credential`
+                : 'Custom Organization Email Missing Credentials'}
             </div>
             <p className="opacity-90">
               {isConfigured
-                ? `Emails are sent from ${fromName} <${fromEmail}> with Open & Click tracking ${trackOpens || trackClicks ? 'enabled' : 'disabled'}.`
-                : 'Choose Gmail SMTP (free App Password) or Brevo Free (API key + full bounce webhooks) below and paste your credential for kanakkupro@gmail.com.'}
+                ? `All emails send automatically from "${fromName}" <${fromEmail}> with Reply-To ${replyTo || fromEmail}. Zero user setup required.`
+                : mode === 'PLATFORM_DEFAULT'
+                ? 'End users never need to configure SMTP. The server operator only sets SMTP_PASS (or BREVO_API_KEY) once in .env / Vercel Environment Variables for kanakkupro@gmail.com.'
+                : 'Enter your organization SMTP or API credentials below, or switch back to Platform Default.'}
             </p>
           </div>
         </div>
         <Badge tone="outline" className="shrink-0 font-mono text-2xs">
-          {isConfigured ? 'READY' : 'NOT CONFIGURED'}
+          {isConfigured ? (mode === 'PLATFORM_DEFAULT' ? 'DEFAULT ACTIVE' : 'CUSTOM ACTIVE') : 'NEEDS SERVER KEY'}
         </Badge>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Configuration Form */}
+        {/* Left: Mode Selection & Settings Form */}
         <form onSubmit={handleSave} className="lg:col-span-7 bg-card border border-border rounded-2xl p-5 sm:p-6 space-y-5 shadow-xs">
           <div>
             <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-2">
-              Free Email Transport Provider
+              Email Delivery Mode
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {(
-                [
-                  { id: 'GMAIL_SMTP', label: 'Gmail SMTP', sub: 'Free App Pass' },
-                  { id: 'BREVO', label: 'Brevo Free', sub: 'API + Bounces' },
-                  { id: 'RESEND', label: 'Resend Free', sub: 'API + Bounces' },
-                  { id: 'CUSTOM_SMTP', label: 'Custom SMTP', sub: 'Any Host' },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleProviderChange(item.id)}
-                  className={cn(
-                    'p-2.5 rounded-xl border text-left transition-all cursor-pointer',
-                    provider === item.id
-                      ? 'bg-primary/10 border-primary text-primary shadow-2xs'
-                      : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
-                  )}
-                >
-                  <div className="text-xs font-bold">{item.label}</div>
-                  <div className="text-[10px] opacity-80">{item.sub}</div>
-                </button>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setMode('PLATFORM_DEFAULT')}
+                className={cn(
+                  'p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-1',
+                  mode === 'PLATFORM_DEFAULT'
+                    ? 'bg-primary/10 border-primary text-primary shadow-2xs'
+                    : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Platform Default (Built-In)
+                  </span>
+                  <Badge tone="outline" className="text-[10px]">
+                    Default
+                  </Badge>
+                </div>
+                <div className="text-[11px] opacity-85">
+                  Send automatically via <code>{platformSenderEmail}</code>. Zero setup required for users.
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setMode('CUSTOM')}
+                className={cn(
+                  'p-3.5 rounded-xl border text-left transition-all cursor-pointer space-y-1',
+                  mode === 'CUSTOM'
+                    ? 'bg-primary/10 border-primary text-primary shadow-2xs'
+                    : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                )}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold flex items-center gap-1.5">
+                    <Settings2 className="h-3.5 w-3.5" />
+                    Custom Organization Mailer
+                  </span>
+                  <Badge tone="outline" className="text-[10px]">
+                    Optional
+                  </Badge>
+                </div>
+                <div className="text-[11px] opacity-85">
+                  Override with your own SMTP, Gmail, Brevo, or Resend sender domain.
+                </div>
+              </button>
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">Sender Display Name</label>
-              <Input
-                value={fromName}
-                onChange={(e) => setFromName(e.target.value)}
-                placeholder="Kanakku Pro"
-                className="text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">Sender Email (From)</label>
-              <Input
-                type="email"
-                value={fromEmail}
-                onChange={(e) => setFromEmail(e.target.value)}
-                placeholder="kanakkupro@gmail.com"
-                className="text-xs font-mono"
-                required
-              />
-            </div>
+          {/* Reply-To works in both Platform Default and Custom mode */}
+          <div>
+            <label className="text-xs font-semibold text-foreground block mb-1">
+              Reply-To Email Address (Customer Replies Route Here)
+            </label>
+            <Input
+              type="email"
+              value={replyTo}
+              onChange={(e) => setReplyTo(e.target.value)}
+              placeholder={activeCompany?.contact_email || platformSenderEmail}
+              className="text-xs font-mono"
+            />
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Emails appear as <strong>{fromName}</strong> and replies go straight to this address.
+            </p>
           </div>
 
-          {(provider === 'GMAIL_SMTP' || provider === 'CUSTOM_SMTP') && (
-            <div className="space-y-4 p-4 rounded-xl bg-muted/30 border border-border">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="text-xs font-semibold text-foreground block mb-1">SMTP Host</label>
+          {mode === 'CUSTOM' && (
+            <div className="space-y-4 pt-2 border-t border-border">
+              <div>
+                <label className="text-xs font-semibold uppercase tracking-wider text-muted-foreground block mb-2">
+                  Custom Transport Provider
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {(
+                    [
+                      { id: 'GMAIL_SMTP', label: 'Gmail SMTP', sub: 'App Password' },
+                      { id: 'BREVO', label: 'Brevo', sub: 'API + Bounces' },
+                      { id: 'RESEND', label: 'Resend', sub: 'API + Bounces' },
+                      { id: 'CUSTOM_SMTP', label: 'Custom SMTP', sub: 'Any Host' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleProviderChange(item.id)}
+                      className={cn(
+                        'p-2.5 rounded-xl border text-left transition-all cursor-pointer',
+                        provider === item.id
+                          ? 'bg-primary/10 border-primary text-primary shadow-2xs'
+                          : 'bg-background border-border text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                      )}
+                    >
+                      <div className="text-xs font-bold">{item.label}</div>
+                      <div className="text-[10px] opacity-80">{item.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Sender Display Name</label>
                   <Input
-                    value={smtpHost}
-                    onChange={(e) => setSmtpHost(e.target.value)}
-                    placeholder="smtp.gmail.com"
-                    className="text-xs font-mono"
+                    value={fromName}
+                    onChange={(e) => setFromName(e.target.value)}
+                    placeholder={activeCompany?.display_name || 'Your Company'}
+                    className="text-xs"
                   />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">Port</label>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Sender Email (From)</label>
                   <Input
-                    value={smtpPort}
-                    onChange={(e) => setSmtpPort(e.target.value)}
-                    placeholder="465"
+                    type="email"
+                    value={fromEmail}
+                    onChange={(e) => setFromEmail(e.target.value)}
+                    placeholder="billing@yourdomain.com"
                     className="text-xs font-mono"
+                    required
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-semibold text-foreground block mb-1">SMTP Username / Email</label>
-                  <Input
-                    value={smtpUser}
-                    onChange={(e) => setSmtpUser(e.target.value)}
-                    placeholder="kanakkupro@gmail.com"
-                    className="text-xs font-mono"
-                  />
+              {(provider === 'GMAIL_SMTP' || provider === 'CUSTOM_SMTP') && (
+                <div className="space-y-4 p-4 rounded-xl bg-muted/30 border border-border">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="text-xs font-semibold text-foreground block mb-1">SMTP Host</label>
+                      <Input
+                        value={smtpHost}
+                        onChange={(e) => setSmtpHost(e.target.value)}
+                        placeholder="smtp.gmail.com"
+                        className="text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-foreground block mb-1">Port</label>
+                      <Input
+                        value={smtpPort}
+                        onChange={(e) => setSmtpPort(e.target.value)}
+                        placeholder="465"
+                        className="text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-semibold text-foreground block mb-1">SMTP Username / Email</label>
+                      <Input
+                        value={smtpUser}
+                        onChange={(e) => setSmtpUser(e.target.value)}
+                        placeholder="billing@yourdomain.com"
+                        className="text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-semibold text-foreground flex items-center justify-between mb-1">
+                        <span>{provider === 'GMAIL_SMTP' ? 'Google App Password' : 'SMTP Password'}</span>
+                        {hasSmtpPass && <span className="text-[10px] text-emerald-600 font-semibold">Saved</span>}
+                      </label>
+                      <Input
+                        type="password"
+                        value={smtpPass}
+                        onChange={(e) => setSmtpPass(e.target.value)}
+                        placeholder={hasSmtpPass ? '•••••••••••••••• (leave blank to keep)' : 'xxxx xxxx xxxx xxxx'}
+                        className="text-xs font-mono"
+                      />
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="text-xs font-semibold text-foreground flex items-center justify-between mb-1">
-                    <span>{provider === 'GMAIL_SMTP' ? 'Google App Password (16 chars)' : 'SMTP Password'}</span>
-                    {hasSmtpPass && <span className="text-[10px] text-emerald-600 font-semibold">Saved</span>}
+              )}
+
+              {(provider === 'BREVO' || provider === 'RESEND') && (
+                <div className="space-y-3 p-4 rounded-xl bg-muted/30 border border-border">
+                  <label className="text-xs font-semibold text-foreground flex items-center justify-between">
+                    <span>{provider === 'BREVO' ? 'Brevo API v3 Key' : 'Resend API Key'}</span>
+                    {hasApiKey && <span className="text-[10px] text-emerald-600 font-semibold">Saved</span>}
                   </label>
                   <Input
                     type="password"
-                    value={smtpPass}
-                    onChange={(e) => setSmtpPass(e.target.value)}
-                    placeholder={hasSmtpPass ? '•••••••••••••••• (leave blank to keep)' : 'xxxx xxxx xxxx xxxx'}
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={
+                      hasApiKey
+                        ? '•••••••••••••••• (leave blank to keep)'
+                        : provider === 'BREVO'
+                        ? 'xkeysib-...'
+                        : 're_...'
+                    }
                     className="text-xs font-mono"
                   />
                 </div>
-              </div>
-            </div>
-          )}
-
-          {(provider === 'BREVO' || provider === 'RESEND') && (
-            <div className="space-y-3 p-4 rounded-xl bg-muted/30 border border-border">
-              <label className="text-xs font-semibold text-foreground flex items-center justify-between">
-                <span>{provider === 'BREVO' ? 'Brevo API v3 Key' : 'Resend API Key'}</span>
-                {hasApiKey && <span className="text-[10px] text-emerald-600 font-semibold">Saved</span>}
-              </label>
-              <Input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  hasApiKey
-                    ? '•••••••••••••••• (leave blank to keep)'
-                    : provider === 'BREVO'
-                    ? 'xkeysib-...'
-                    : 're_...'
-                }
-                className="text-xs font-mono"
-              />
+              )}
             </div>
           )}
 
@@ -372,7 +497,7 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
               <Eye className="h-4 w-4 text-primary shrink-0" />
               <div>
                 <div className="text-xs font-semibold text-foreground">Track Email Opens</div>
-                <div className="text-[10px] text-muted-foreground">Self-hosted 1×1 open pixel</div>
+                <div className="text-[10px] text-muted-foreground">Built-in 1×1 open pixel</div>
               </div>
             </label>
             <label className="flex items-center gap-2.5 p-3 rounded-xl border border-border bg-muted/20 cursor-pointer">
@@ -385,31 +510,46 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
               <MousePointerClick className="h-4 w-4 text-primary shrink-0" />
               <div>
                 <div className="text-xs font-semibold text-foreground">Track Link Clicks</div>
-                <div className="text-[10px] text-muted-foreground">Redirect click counter &amp; URL log</div>
+                <div className="text-[10px] text-muted-foreground">Built-in click counter &amp; URL log</div>
               </div>
             </label>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={testing}
-              onClick={() => handleVerifyOrSendTest(false)}
-              className="text-xs gap-1.5"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Verify Credentials
-            </Button>
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={testing}
+                onClick={() => handleVerifyOrSendTest(false)}
+                className="text-xs gap-1.5"
+              >
+                <Shield className="h-3.5 w-3.5" />
+                Verify Connection
+              </Button>
+              {mode === 'CUSTOM' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={saving}
+                  onClick={handleResetToPlatformDefault}
+                  className="text-xs gap-1.5 text-muted-foreground hover:text-foreground"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Use Default
+                </Button>
+              )}
+            </div>
             <Button type="submit" size="sm" disabled={saving} className="btn-save text-xs gap-1.5">
               <Save className="h-3.5 w-3.5" />
-              {saving ? 'Saving...' : 'Save Email Settings'}
+              {saving ? 'Saving...' : 'Save Preferences'}
             </Button>
           </div>
         </form>
 
-        {/* Right: Free Setup Guide + Live Test + Webhook URL */}
+        {/* Right: Live Test + Webhook URL + Platform Operator Env Setup */}
         <div className="lg:col-span-5 space-y-4">
           <div className="bg-card border border-border rounded-2xl p-5 space-y-3 shadow-xs">
             <div className="flex items-center gap-2 text-xs font-bold text-foreground">
@@ -421,7 +561,7 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
                 type="email"
                 value={testRecipient}
                 onChange={(e) => setTestRecipient(e.target.value)}
-                placeholder="kanakkupro@gmail.com"
+                placeholder="recipient@example.com"
                 className="text-xs font-mono"
               />
               <Button
@@ -450,13 +590,12 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
             )}
           </div>
 
-          {/* Webhook Callback Card for Soft/Hard Bounce & Delivery Stats */}
           <div className="bg-card border border-border rounded-2xl p-5 space-y-2.5 shadow-xs">
             <div className="text-xs font-bold text-foreground">
               Delivery &amp; Hard/Soft Bounce Webhook URL
             </div>
             <p className="text-[11px] text-muted-foreground">
-              Paste this into Brevo (Transactional → Settings → Webhooks) or Resend to track <strong>Delivered, Opened, Clicked, Soft Bounce, Hard Bounce</strong> events automatically:
+              Configured once at the platform relay (Brevo / Resend) to automatically update <strong>Delivered, Opened, Clicked, Soft Bounce, and Hard Bounce</strong> stats across all organizations:
             </p>
             <div className="flex items-center gap-2">
               <Input readOnly value={webhookUrl} className="text-[11px] font-mono bg-muted/40" />
@@ -467,54 +606,21 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
             </div>
           </div>
 
-          {/* Free Account Setup Steps for kanakkupro@gmail.com */}
-          <div className="bg-card border border-border rounded-2xl p-5 space-y-3 shadow-xs text-xs">
-            <div className="flex items-center gap-2 font-bold text-foreground">
-              <KeyRound className="h-4 w-4 text-primary" />
-              Free Setup for kanakkupro@gmail.com
-            </div>
-            <div className="space-y-2 text-[11px] text-muted-foreground leading-relaxed">
-              <div>
-                <span className="font-semibold text-foreground">Option A — Free Gmail SMTP (~500/day, instant):</span>
-                <ol className="list-decimal list-inside mt-1 space-y-0.5">
-                  <li>
-                    Sign in to <code>kanakkupro@gmail.com</code> → Google Account → <strong>Security</strong> → enable <strong>2-Step Verification</strong>.
-                  </li>
-                  <li>
-                    Open{' '}
-                    <a
-                      href="https://myaccount.google.com/apppasswords"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary underline inline-flex items-center gap-0.5"
-                    >
-                      App Passwords <ExternalLink className="h-2.5 w-2.5" />
-                    </a>{' '}
-                    and create one named <em>KanakkuPro</em>.
-                  </li>
-                  <li>Paste the 16-character password above and click <strong>Save &amp; Send Test</strong>.</li>
-                </ol>
+          {!platformConfigured && (
+            <div className="bg-card border border-amber-500/30 rounded-2xl p-5 space-y-2 shadow-xs text-[11px] text-muted-foreground">
+              <div className="font-bold text-xs text-foreground">
+                One-Time Server Activation ({platformSenderEmail})
               </div>
-              <div className="pt-1 border-t border-border">
-                <span className="font-semibold text-foreground">Option B — Brevo Free (300/day + Hard/Soft Bounces):</span>
-                <ol className="list-decimal list-inside mt-1 space-y-0.5">
-                  <li>
-                    Create a free account at{' '}
-                    <a
-                      href="https://app.brevo.com"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-primary underline inline-flex items-center gap-0.5"
-                    >
-                      app.brevo.com <ExternalLink className="h-2.5 w-2.5" />
-                    </a>{' '}
-                    with <code>kanakkupro@gmail.com</code> and verify the sender.
-                  </li>
-                  <li>Copy your <strong>API Key</strong> (<code>xkeysib-...</code>), select <strong>Brevo Free</strong> above, save, and add the Webhook URL for bounce/open tracking.</li>
-                </ol>
-              </div>
+              <p>
+                Set these variables once in your backend <code>.env</code> and Vercel Project Settings so every user can send emails by default with zero setup:
+              </p>
+              <pre className="p-2.5 rounded-lg bg-muted/50 border border-border font-mono text-[10px] overflow-x-auto text-foreground">
+{`MAIL_FROM="${platformSenderEmail}"
+EMAIL_PROVIDER="BREVO"   # or GMAIL_SMTP
+BREVO_API_KEY="xkeysib-..."  # or SMTP_PASS="..."`}
+              </pre>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>
