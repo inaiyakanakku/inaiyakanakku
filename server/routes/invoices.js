@@ -718,7 +718,33 @@ export function createInvoicesRouter(db, authenticate) {
           return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
         }
         const existing = existingRes.rows[0];
-        const invoiceNumber = existing.invoice_number;
+        let invoiceNumber = existing.invoice_number;
+
+        // Allow updating invoice_number on edit (never advancing document_sequences on edit)
+        const rawRequestedNumber = req.body?.invoiceNumber ?? req.body?.invoice_number;
+        if (rawRequestedNumber !== undefined && rawRequestedNumber !== null) {
+          const trimmedNum = String(rawRequestedNumber).trim();
+          if (!trimmedNum) {
+            return res.status(400).json({
+              error: { code: 'VALIDATION_ERROR', message: 'Invoice number cannot be empty.' },
+            });
+          }
+          if (trimmedNum !== existing.invoice_number) {
+            const dupRes = await db.query(
+              `SELECT 1 FROM invoices WHERE company_id = $1 AND invoice_number = $2 AND id <> $3 LIMIT 1;`,
+              [companyId, trimmedNum, existing.id]
+            );
+            if (dupRes.rows.length > 0) {
+              return res.status(409).json({
+                error: {
+                  code: 'DUPLICATE_DOCUMENT_NUMBER',
+                  message: `Invoice number "${trimmedNum}" already exists.`,
+                },
+              });
+            }
+            invoiceNumber = trimmedNum;
+          }
+        }
 
         // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
         customerId = await resolveCustomerId(companyId, customerId, customerName, db);
@@ -840,6 +866,7 @@ export function createInvoicesRouter(db, authenticate) {
 
         const updateResult = await db.query(
           `UPDATE invoices SET
+            invoice_number = $34,
             customer_id = $3,
             customer_name = $4,
             place_of_supply = $5,
@@ -908,8 +935,16 @@ export function createInvoicesRouter(db, authenticate) {
             !!tdsApplicable,
             !!tcsApplicable,
             JSON.stringify(issueSnapshot),
+            invoiceNumber,
           ]
         );
+
+        if (updateResult.rows.length > 0 && invoiceNumber !== existing.invoice_number) {
+          await db.query(
+            `UPDATE payments SET invoice_number = $1, updated_at = now() WHERE company_id = $2 AND invoice_id = $3;`,
+            [invoiceNumber, companyId, existing.id]
+          ).catch(() => {});
+        }
 
         if (updateResult.rows.length === 0) {
           return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });

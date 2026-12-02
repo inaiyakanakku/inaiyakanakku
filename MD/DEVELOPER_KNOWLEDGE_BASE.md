@@ -7327,3 +7327,17 @@ Updated [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravit
 - Added [`addDaysToIsoDate()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx#L91-L99) and local date helper [`getTodayLocalIsoDate()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx#L101-L107) so date arithmetic handles month, year, and leap-year boundaries cleanly without UTC drift.
 - Updated `dueDate` initialization to `addDaysToIsoDate(baseInvoiceDate, 1)` when `!initialInvoice?.due_date`.
 - Added automatic sync when `Invoice Date` changes in create mode (while `!dueDateEdited`), added `+1 Day` as the first Due Date preset, and added unit tests in [`invoice_due_date_default.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_due_date_default.test.ts).
+
+---
+
+## 93. Editable Invoice Number on Edit & Sequence Advancement Only on Create
+
+### Summary
+Enabled editing the invoice number during invoice edit while ensuring auto-numbering advances strictly on creation (`last number + 1`), never on edit:
+1. **Frontend Editable Number in Edit Mode ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Added `editableInvoiceNumber` state, rendered an editable `<input>` in the Edit Invoice header alongside non-empty validation, and sent `invoiceNumber` in `PUT /api/v1/invoices/:id` payloads.
+2. **Backend Edit Support Without Sequence Mutation ([`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+   - Updated `PUT /api/v1/invoices/:id` to validate and update `invoices.invoice_number`, `issue_snapshot.invoiceNumber`, and linked `payments.invoice_number` (returning `400 VALIDATION_ERROR` on empty strings and `409 DUPLICATE_DOCUMENT_NUMBER` on collisions) without altering `document_sequences.next_number`.
+3. **Create-Time Sequence Advancement on Manual Numbers ([`documentSequence.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentSequence.js))**:
+   - Updated `allocateDocumentNumber()` so manual number overrides supplied on **Create** advance the active `document_sequences.next_number` to `GREATEST(next_number, numericSuffix + 1)` (and legacy fallback mode advances past `findHighestNumericSuffix`), ensuring subsequent creations receive `last number + 1`.
+4. **Tests ([`document_sequences.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/document_sequences.test.ts))**: Added end-to-end tests verifying manual create advancement (`00060` → `00061`), edit updates (`00099` + `409` duplicate guard), and preservation of the create sequence (`00062`) after editing.

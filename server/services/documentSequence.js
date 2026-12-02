@@ -104,6 +104,41 @@ export async function allocateDocumentNumber(
       err.code = 'DUPLICATE_DOCUMENT_NUMBER';
       throw err;
     }
+
+    // When creating a new document with a manual number, advance the active sequence counter
+    // so subsequent creations allocate (last number + 1). Edits use PUT and do not call this.
+    const normalizedManualType = documentType ? String(documentType).trim().toUpperCase() : null;
+    if (normalizedManualType && SUPPORTED_SEQUENCE_TYPES.has(normalizedManualType)) {
+      const seqRes = await db.query(
+        `SELECT id, prefix, next_number
+         FROM document_sequences
+         WHERE company_id = $1 AND document_type = $2 AND active = true
+         ORDER BY CASE WHEN period_key = 'ALL_TIME' THEN 0 ELSE 1 END, updated_at DESC
+         LIMIT 1;`,
+        [companyId, normalizedManualType]
+      );
+      if (seqRes.rows.length > 0) {
+        const seq = seqRes.rows[0];
+        const prefix = String(seq.prefix ?? '');
+        let numericSuffix = null;
+        if (!prefix || trimmed.toLowerCase().startsWith(prefix.toLowerCase())) {
+          const tail = prefix ? trimmed.slice(prefix.length).trim() : trimmed;
+          if (/^\d+$/.test(tail)) {
+            numericSuffix = parseInt(tail, 10);
+          }
+        }
+        if (numericSuffix !== null && Number.isFinite(numericSuffix) && numericSuffix >= 0) {
+          await db.query(
+            `UPDATE document_sequences
+             SET next_number = GREATEST(next_number, $2),
+                 updated_at = now()
+             WHERE id = $1;`,
+            [seq.id, numericSuffix + 1]
+          );
+        }
+      }
+    }
+
     return {
       number: trimmed,
       source: 'MANUAL',
@@ -197,7 +232,13 @@ export async function allocateDocumentNumber(
   countSql += `;`;
 
   const countRes = await db.query(countSql, countParams);
-  let nextNum = (parseInt(countRes.rows[0]?.c, 10) || 0) + 1;
+  const highestSuffix = await findHighestNumericSuffix(db, {
+    companyId,
+    tableName,
+    numberColumn,
+    prefix: fallbackPrefix,
+  });
+  let nextNum = Math.max((parseInt(countRes.rows[0]?.c, 10) || 0) + 1, highestSuffix + 1);
 
   for (let attempt = 0; attempt < 100; attempt++) {
     const candidate = formatSequenceNumber(fallbackPrefix, nextNum, fallbackPaddingWidth);

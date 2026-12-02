@@ -252,6 +252,9 @@ export function CreateInvoiceView({
     return '0001';
   });
   const [invoiceNumberEdited, setInvoiceNumberEdited] = useState(false);
+  const [editableInvoiceNumber, setEditableInvoiceNumber] = useState(() => {
+    return initialInvoice?.invoice_number || '';
+  });
   const [invoiceDate, setInvoiceDate] = useState(() => {
     if (initialInvoice?.issue_date) return String(initialInvoice.issue_date).split('T')[0];
     if (initialInvoice?.invoice_date) return String(initialInvoice.invoice_date).split('T')[0];
@@ -535,6 +538,9 @@ export function CreateInvoiceView({
         .then((r) => r.json())
         .then((json) => {
           if (json.data) {
+            if (json.data.invoice_number && !invoiceNumberEdited) {
+              setEditableInvoiceNumber(json.data.invoice_number);
+            }
             if (json.data.items) {
               const parsed = parseInvoiceItems(json.data.items);
               if (parsed.length > 0) setItems(parsed);
@@ -1578,6 +1584,9 @@ export function CreateInvoiceView({
   // Save the entire Invoice
   const handleSaveInvoice = async () => {
     const errs: Record<string, string> = {};
+    if (isEditMode && !editableInvoiceNumber.trim()) {
+      errs.invoiceNumber = 'Invoice number cannot be empty.';
+    }
     if (!selectedCustomer) {
       errs.customer = 'Please select or create a customer before saving.';
     }
@@ -1596,7 +1605,9 @@ export function CreateInvoiceView({
       let targetEl: HTMLElement | null = null;
       let firstMsg = '';
 
-      if (errs.customer) {
+      if (errs.invoiceNumber) {
+        firstMsg = errs.invoiceNumber;
+      } else if (errs.customer) {
         firstMsg = errs.customer;
         targetEl = customerSearchInputRef.current || customerCardRef.current;
         setCustomerDropdownOpen(true);
@@ -1636,9 +1647,11 @@ export function CreateInvoiceView({
       placeOfSupply,
       dueDate,
       salesPerson,
-      ...(!isEditMode && invoiceNumberEdited && invoiceNumberSequence.trim()
-        ? { invoiceNumber: `${invoiceSequencePrefix}${invoiceNumberSequence.trim()}` }
-        : {}),
+      ...(isEditMode
+        ? (editableInvoiceNumber.trim() ? { invoiceNumber: editableInvoiceNumber.trim() } : {})
+        : invoiceNumberEdited && invoiceNumberSequence.trim()
+          ? { invoiceNumber: `${invoiceSequencePrefix}${invoiceNumberSequence.trim()}` }
+          : {}),
       subtotal: taxableAmount,
       taxTotal,
       grandTotal: roundedTotal,
@@ -1751,9 +1764,22 @@ export function CreateInvoiceView({
                 {isEditMode ? 'Edit Invoice' : 'Create Invoice'}
               </h1>
               {isEditMode ? (
-                <span className="flex items-center bg-muted/80 border border-border/60 px-2.5 py-0.5 rounded-md text-xs font-mono font-bold text-foreground">
-                  {initialInvoice?.invoice_number || 'INV-EDIT'}
-                </span>
+                <div className="flex items-center bg-muted/80 border border-border/80 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/40 px-2 py-0.5 rounded-md text-xs font-mono font-bold text-foreground transition-colors">
+                  <input
+                    type="text"
+                    value={editableInvoiceNumber}
+                    onChange={(e) => {
+                      setEditableInvoiceNumber(e.target.value);
+                      setInvoiceNumberEdited(true);
+                      clearFieldError('invoiceNumber');
+                    }}
+                    placeholder="INV-0001"
+                    aria-label="Invoice Number"
+                    title="Edit invoice number (does not alter auto-sequence for future invoices)"
+                    className="min-w-[6rem] bg-transparent text-left focus:outline-none px-0.5"
+                    style={{ width: `${Math.max(8, String(editableInvoiceNumber || '').length + 1)}ch` }}
+                  />
+                </div>
               ) : (
                 <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
                   <span>{invoiceSequencePrefix}</span>

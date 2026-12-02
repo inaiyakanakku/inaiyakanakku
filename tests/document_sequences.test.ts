@@ -286,4 +286,78 @@ describe('Document Sequences Application in Record Creation', () => {
     const customRecSrc = fs.readFileSync(path.resolve('src/components/views/CustomRecordsView.tsx'), 'utf8');
     expect(customRecSrc).toContain("field.field_type === 'AUTO_NUMBER'");
   });
+
+  it('advances INVOICE sequence on manual number creation (last + 1) and allows editing invoice number without advancing sequence', async () => {
+    await request(app, 'PUT', `/api/v1/companies/${companyId}/sequences`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        documentType: 'INVOICE',
+        prefix: 'TAX-26-',
+        paddingWidth: 5,
+        nextNumber: 50,
+      },
+    });
+
+    // 1. Create with manual higher invoice number -> sequence should advance to 60 + 1 = 61
+    const manualCreate = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Manual Seq Buyer',
+        invoiceNumber: 'TAX-26-00060',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(manualCreate.status).toBe(201);
+    expect(manualCreate.body.data.invoice_number).toBe('TAX-26-00060');
+
+    // Verify next auto-created invoice gets 61 (last number + 1)
+    const nextAuto1 = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Auto Next Buyer 1',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(nextAuto1.status).toBe(201);
+    expect(nextAuto1.body.data.invoice_number).toBe('TAX-26-00061');
+
+    // 2. Edit first invoice's number -> should succeed cleanly and NOT advance sequence
+    const editRes = await request(app, 'PUT', `/api/v1/invoices/${manualCreate.body.data.id}`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Manual Seq Buyer Edited',
+        invoiceNumber: 'TAX-26-00099',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(editRes.status).toBe(200);
+    expect(editRes.body.data.invoice_number).toBe('TAX-26-00099');
+
+    // Editing to an already existing invoice number should return 409 conflict
+    const dupEditRes = await request(app, 'PUT', `/api/v1/invoices/${manualCreate.body.data.id}`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Manual Seq Buyer Edited',
+        invoiceNumber: 'TAX-26-00061',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(dupEditRes.status).toBe(409);
+
+    // 3. Create again -> must allocate 62 (NOT 100 from the edit!)
+    const nextAuto2 = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Auto Next Buyer 2',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(nextAuto2.status).toBe(201);
+    expect(nextAuto2.body.data.invoice_number).toBe('TAX-26-00062');
+  });
 });
