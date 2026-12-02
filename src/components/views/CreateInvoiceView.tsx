@@ -86,6 +86,28 @@ export function findDuplicateInvoiceItem(
   return null;
 }
 
+/**
+ * Adds a signed integer number of calendar days to a YYYY-MM-DD date string safely (UTC calendar math).
+ */
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  const parts = String(isoDate || '').split('T')[0].split('-').map(Number);
+  if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + days));
+    return dt.toISOString().split('T')[0];
+  }
+  const now = new Date();
+  const dt = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate() + days));
+  return dt.toISOString().split('T')[0];
+}
+
+function getTodayLocalIsoDate(): string {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export interface PaymentMethodOption {
   id: string;
   name: string;
@@ -234,13 +256,19 @@ export function CreateInvoiceView({
     if (initialInvoice?.issue_date) return String(initialInvoice.issue_date).split('T')[0];
     if (initialInvoice?.invoice_date) return String(initialInvoice.invoice_date).split('T')[0];
     if (initialInvoice?.created_at) return String(initialInvoice.created_at).split('T')[0];
-    return new Date().toISOString().split('T')[0];
+    return getTodayLocalIsoDate();
   });
+  const [dueDateEdited, setDueDateEdited] = useState(() => Boolean(initialInvoice?.due_date));
   const [dueDate, setDueDate] = useState(() => {
     if (initialInvoice?.due_date) return String(initialInvoice.due_date).split('T')[0];
-    const d = new Date();
-    d.setDate(d.getDate() + 15);
-    return d.toISOString().split('T')[0];
+    const baseInvoiceDate = initialInvoice?.issue_date
+      ? String(initialInvoice.issue_date).split('T')[0]
+      : initialInvoice?.invoice_date
+      ? String(initialInvoice.invoice_date).split('T')[0]
+      : initialInvoice?.created_at
+      ? String(initialInvoice.created_at).split('T')[0]
+      : getTodayLocalIsoDate();
+    return addDaysToIsoDate(baseInvoiceDate, 1);
   });
   const [salesPerson, setSalesPerson] = useState(() => {
     return initialInvoice?.custom_headers?.['Sales Person'] || initialInvoice?.sales_person || '';
@@ -2014,6 +2042,10 @@ export function CreateInvoiceView({
                   onChange={(val) => {
                     setInvoiceDate(val);
                     clearFieldError('invoiceDate');
+                    if (!initialInvoice && !dueDateEdited && val) {
+                      setDueDate(addDaysToIsoDate(val, 1));
+                      clearFieldError('dueDate');
+                    }
                   }}
                   displayFormat="dd/MM/yyyy"
                   presets={[
@@ -2033,10 +2065,12 @@ export function CreateInvoiceView({
                   value={dueDate}
                   onChange={(val) => {
                     setDueDate(val);
+                    setDueDateEdited(true);
                     clearFieldError('dueDate');
                   }}
                   displayFormat="dd/MM/yyyy"
                   presets={[
+                    { label: "+1 Day", daysOffset: 1 },
                     { label: "+7 Days", daysOffset: 7 },
                     { label: "+15 Days", daysOffset: 15 },
                     { label: "+30 Days", daysOffset: 30 },
