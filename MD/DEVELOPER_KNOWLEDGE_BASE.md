@@ -7356,3 +7356,18 @@ Fixed layout collapse when downloading invoices built with an outer bordered lay
 3. **Client Iframe Measurement ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts))**:
    - Reset `iframe.style.height = '1px'` before reading `scrollHeight` and omitted cross-window override ambiguity on `html2canvas`.
 4. **Tests ([`pdf_render_parity.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**: Added regression test verifying nested table unwrapping, single header rendering, 3-column header x-coordinates, and footer signer preservation.
+
+## 95. Invoice Last Bill Number Configuration Under Document Settings
+
+### Overview
+Added direct **Last Bill Number** configuration inside the **Document Settings** modal (`DocumentSettingsModal`) alongside existing **Settings -> Document Sequences** synchronization, allowing billing admins to set the last issued invoice number (`last_number`) so the next invoice begins seamlessly at `last_number + 1`.
+
+### Architecture & Implementation
+- **Sequence API Enhancements ([`server/routes/companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
+  - Updated `GET /api/v1/companies/:companyId/sequences` to include derived `last_number: Math.max(0, Number(row.next_number || 1) - 1)` on each sequence rule.
+  - Updated `PUT /api/v1/companies/:companyId/sequences` to accept `lastNumber` / `lastBillNumber` (>= `0`, computing `next_number = lastNumber + 1`), validate negative/non-integer values with `400 VALIDATION_ERROR`, support partial updates omitting `prefix`/`paddingWidth` by falling back to existing `document_sequences` configuration, and trim only leading whitespace so intentional separator trailing spaces (such as `"AKMS - "`) remain intact.
+- **Document Settings Modal & Cross-View Synchronization ([`DocumentSettingsModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/DocumentSettingsModal.tsx), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+  - Replaced the read-only prefix/next-number card under **Document Settings -> File Name & Display -> Document Sequence & Auto-Numbering** with editable **Last Bill Number** (and module **Prefix** / **Padding Width**) inputs plus a live `Last Bill -> Next Invoice #` preview badge.
+  - Saving sequence changes persists directly to `PUT /api/v1/companies/:companyId/sequences` and broadcasts `document-sequence-updated` so `App.tsx` and open `CreateInvoiceView` forms immediately reflect the updated sequence.
+  - Added a synchronized **Last Bill Number / Last Document #** input alongside **Next Sequence #** in **Settings -> Document Sequences** (`SettingsView.tsx`).
+- **Tests ([`document_sequences.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/document_sequences.test.ts))**: Added regression assertions verifying `lastNumber` validation (`>= 0`), trailing-space prefix preservation, partial `lastNumber`-only updates, `GET /sequences` `last_number` output, and subsequent invoice creation allocating `last + 1`.

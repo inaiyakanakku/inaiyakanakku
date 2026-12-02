@@ -273,6 +273,7 @@ describe('Document Sequences Application in Record Creation', () => {
   it('wires SettingsView, CreateInvoiceView, DocumentSettingsModal, and CustomRecordsView cleanly to sequences', () => {
     const settingsSrc = fs.readFileSync(path.resolve('src/components/views/SettingsView.tsx'), 'utf8');
     expect(settingsSrc).toContain('Next Sequence #');
+    expect(settingsSrc).toContain('Last Bill Number');
     expect(settingsSrc).toContain('<option value="CREDIT_NOTE">Credit Note</option>');
 
     const createInvSrc = fs.readFileSync(path.resolve('src/components/views/CreateInvoiceView.tsx'), 'utf8');
@@ -282,6 +283,8 @@ describe('Document Sequences Application in Record Creation', () => {
 
     const docSettingsSrc = fs.readFileSync(path.resolve('src/components/common/DocumentSettingsModal.tsx'), 'utf8');
     expect(docSettingsSrc).toContain('/sequences');
+    expect(docSettingsSrc).toContain('Last Bill Number');
+    expect(docSettingsSrc).toContain('lastNumber');
 
     const customRecSrc = fs.readFileSync(path.resolve('src/components/views/CustomRecordsView.tsx'), 'utf8');
     expect(customRecSrc).toContain("field.field_type === 'AUTO_NUMBER'");
@@ -359,5 +362,74 @@ describe('Document Sequences Application in Record Creation', () => {
     });
     expect(nextAuto2.status).toBe(201);
     expect(nextAuto2.body.data.invoice_number).toBe('TAX-26-00062');
+  });
+
+  it('supports configuring INVOICE sequence via lastNumber (setting next bill = last + 1) and preserves intentional separator spacing', async () => {
+    const invalidRes = await request(app, 'PUT', `/api/v1/companies/${companyId}/sequences`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        documentType: 'INVOICE',
+        prefix: 'AKMS - ',
+        lastNumber: -1,
+      },
+    });
+    expect(invalidRes.status).toBe(400);
+
+    const setLastRes = await request(app, 'PUT', `/api/v1/companies/${companyId}/sequences`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        documentType: 'INVOICE',
+        prefix: 'AKMS - ',
+        paddingWidth: 3,
+        lastNumber: 201,
+      },
+    });
+    expect(setLastRes.status).toBe(200);
+    expect(setLastRes.body.data.prefix).toBe('AKMS - ');
+    expect(Number(setLastRes.body.data.next_number)).toBe(202);
+    expect(Number(setLastRes.body.data.last_number)).toBe(201);
+
+    // Partial update supplying only lastNumber preserves existing prefix and paddingWidth
+    const partialRes = await request(app, 'PUT', `/api/v1/companies/${companyId}/sequences`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        documentType: 'INVOICE',
+        lastNumber: 250,
+      },
+    });
+    expect(partialRes.status).toBe(200);
+    expect(partialRes.body.data.prefix).toBe('AKMS - ');
+    expect(Number(partialRes.body.data.padding_width)).toBe(3);
+    expect(Number(partialRes.body.data.next_number)).toBe(251);
+    expect(Number(partialRes.body.data.last_number)).toBe(250);
+
+    const seqListRes = await request(app, 'GET', `/api/v1/companies/${companyId}/sequences`, {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+    const invSeq = seqListRes.body.data.find((s: any) => s.document_type === 'INVOICE');
+    expect(Number(invSeq.last_number)).toBe(250);
+    expect(Number(invSeq.next_number)).toBe(251);
+
+    const nextInv1 = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Last Bill Number Buyer 1',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(nextInv1.status).toBe(201);
+    expect(nextInv1.body.data.invoice_number).toBe('AKMS - 251');
+
+    const nextInv2 = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Last Bill Number Buyer 2',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [{ productName: 'Millet Mix', quantity: 1, unitPrice: 100, taxPercent: 0 }],
+      },
+    });
+    expect(nextInv2.status).toBe(201);
+    expect(nextInv2.body.data.invoice_number).toBe('AKMS - 252');
   });
 });

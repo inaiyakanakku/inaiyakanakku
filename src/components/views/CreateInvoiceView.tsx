@@ -831,6 +831,23 @@ export function CreateInvoiceView({
     fetchMasterData();
   }, [token, companyId]);
 
+  useEffect(() => {
+    if (initialInvoice || !companyId) return;
+    const onSequenceUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ documentType?: string; sequence?: any }>)?.detail;
+      if (detail?.documentType !== 'INVOICE' || !detail?.sequence) return;
+      const seq = detail.sequence;
+      const width = Math.max(1, Number(seq.padding_width) || 4);
+      const nextStr = String(seq.next_number ?? 1).padStart(width, '0');
+      setInvoiceSequencePrefix(seq.prefix ?? 'INV-');
+      if (!invoiceNumberEdited) {
+        setInvoiceNumberSequence(nextStr);
+      }
+    };
+    window.addEventListener('document-sequence-updated', onSequenceUpdated);
+    return () => window.removeEventListener('document-sequence-updated', onSequenceUpdated);
+  }, [initialInvoice, companyId, invoiceNumberEdited]);
+
   // Recalculate item total when item fields change
   const updateItem = (index: number, updates: Partial<InvoiceItem>) => {
     setItems((prev) => {

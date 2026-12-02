@@ -1381,6 +1381,18 @@ export default function App() {
     loadNotifications(token);
   }, [currentTab, token, user?.id, activeCompany?.id]);
 
+  // Keep sequences synced when updated from DocumentSettingsModal
+  useEffect(() => {
+    const onSequenceUpdated = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ documentType?: string }>)?.detail;
+      if (token && activeCompany) {
+        loadSequences(token, detail?.documentType);
+      }
+    };
+    window.addEventListener('document-sequence-updated', onSequenceUpdated);
+    return () => window.removeEventListener('document-sequence-updated', onSequenceUpdated);
+  }, [token, activeCompany?.id]);
+
   const loadNotifications = async (currentToken?: string) => {
     const activeToken = currentToken || token;
     if (!activeToken) return;

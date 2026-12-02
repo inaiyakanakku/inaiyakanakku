@@ -565,7 +565,12 @@ export function createCompaniesRouter(db, authenticate) {
         [req.params.companyId]
       );
 
-      return res.status(200).json({ data: result.rows });
+      const enriched = result.rows.map((row) => ({
+        ...row,
+        last_number: Math.max(0, Number(row.next_number || 1) - 1),
+      }));
+
+      return res.status(200).json({ data: enriched });
     } catch (err) {
       console.error('[CompaniesRoute] Get sequences error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch document sequences.' } });
@@ -574,11 +579,12 @@ export function createCompaniesRouter(db, authenticate) {
 
   // 8. PUT /api/v1/companies/:companyId/sequences (Upsert sequence configuration)
   router.put('/:companyId/sequences', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
-    const { documentType, prefix, paddingWidth = 4, nextNumber = 1 } = req.body || {};
+    const body = req.body || {};
+    const { documentType, prefix, paddingWidth, nextNumber, lastNumber, lastBillNumber } = body;
 
-    if (!documentType || !prefix || !String(prefix).trim()) {
+    if (!documentType) {
       return res.status(400).json({
-        error: { code: 'VALIDATION_ERROR', message: 'documentType and prefix are required.' }
+        error: { code: 'VALIDATION_ERROR', message: 'documentType is required.' }
       });
     }
 
@@ -590,10 +596,65 @@ export function createCompaniesRouter(db, authenticate) {
       });
     }
 
-    const safePaddingWidth = Math.max(1, Math.min(18, parseInt(paddingWidth, 10) || 4));
-    const safeNextNumber = Math.max(1, parseInt(nextNumber, 10) || 1);
+    const hasLastNumber =
+      (lastNumber !== undefined && lastNumber !== null && lastNumber !== '') ||
+      (lastBillNumber !== undefined && lastBillNumber !== null && lastBillNumber !== '');
+    const hasNextNumber = nextNumber !== undefined && nextNumber !== null && nextNumber !== '';
+
+    let safeNextNumber;
+    if (hasLastNumber && !hasNextNumber) {
+      const rawLast = lastNumber ?? lastBillNumber;
+      const parsedLast = Number.parseInt(String(rawLast), 10);
+      if (!Number.isFinite(parsedLast) || parsedLast < 0 || !/^-?\d+$/.test(String(rawLast).trim())) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'lastNumber must be a non-negative integer (0 or greater).' }
+        });
+      }
+      safeNextNumber = parsedLast + 1;
+    } else if (hasNextNumber) {
+      const parsedNext = Number.parseInt(String(nextNumber), 10);
+      if (!Number.isFinite(parsedNext) || parsedNext < 1 || !/^-?\d+$/.test(String(nextNumber).trim())) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'nextNumber must be a positive integer (1 or greater).' }
+        });
+      }
+      safeNextNumber = parsedNext;
+    } else {
+      safeNextNumber = 1;
+    }
 
     try {
+      const existingRes = await db.query(
+        `SELECT prefix, padding_width FROM document_sequences WHERE company_id = $1 AND document_type = $2 AND period_key = 'ALL_TIME' LIMIT 1;`,
+        [req.params.companyId, normalizedType]
+      );
+      const existingSeq = existingRes.rows[0] || null;
+
+      let resolvedPrefix;
+      if (prefix !== undefined && prefix !== null) {
+        if (!String(prefix).trim()) {
+          return res.status(400).json({
+            error: { code: 'VALIDATION_ERROR', message: 'prefix cannot be empty.' }
+          });
+        }
+        // Trim only leading spaces so intentional separator trailing spaces (e.g. "AKMS - ") are preserved.
+        resolvedPrefix = String(prefix).replace(/^\s+/, '');
+      } else if (existingSeq?.prefix) {
+        resolvedPrefix = existingSeq.prefix;
+      } else {
+        const defaultPrefixes = {
+          INVOICE: 'INV-',
+          QUOTATION: 'QUO-',
+          ORDER: 'ORD-',
+          RECEIPT: 'PAY-',
+          CREDIT_NOTE: 'CN-',
+        };
+        resolvedPrefix = defaultPrefixes[normalizedType] || 'DOC-';
+      }
+
+      const fallbackWidth = existingSeq?.padding_width ?? 4;
+      const safePaddingWidth = Math.max(1, Math.min(18, parseInt(paddingWidth ?? fallbackWidth, 10) || 4));
+
       const result = await db.query(
         `INSERT INTO document_sequences (
           company_id, document_type, prefix, padding_width, next_number, period_key, active, updated_at
@@ -605,7 +666,7 @@ export function createCompaniesRouter(db, authenticate) {
           active = true,
           updated_at = now()
         RETURNING *;`,
-        [req.params.companyId, normalizedType, String(prefix).trim(), safePaddingWidth, safeNextNumber]
+        [req.params.companyId, normalizedType, resolvedPrefix, safePaddingWidth, safeNextNumber]
       );
 
       await recordAudit(db, {
@@ -614,11 +675,23 @@ export function createCompaniesRouter(db, authenticate) {
         action: 'DOCUMENT_SEQUENCE_UPDATE',
         targetType: 'document_sequence',
         targetId: result.rows[0].id,
-        details: { documentType: normalizedType, prefix: String(prefix).trim(), paddingWidth: safePaddingWidth, nextNumber: safeNextNumber },
+        details: {
+          documentType: normalizedType,
+          prefix: resolvedPrefix,
+          paddingWidth: safePaddingWidth,
+          nextNumber: safeNextNumber,
+          lastNumber: Math.max(0, safeNextNumber - 1),
+        },
         ipAddress: req.ip
       });
 
-      return res.status(200).json({ data: result.rows[0] });
+      const savedRow = result.rows[0];
+      return res.status(200).json({
+        data: {
+          ...savedRow,
+          last_number: Math.max(0, Number(savedRow.next_number || 1) - 1),
+        },
+      });
     } catch (err) {
       console.error('[CompaniesRoute] Update sequence error:', err);
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update document sequence.' } });

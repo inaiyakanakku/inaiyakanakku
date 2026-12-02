@@ -4270,7 +4270,7 @@ export function SettingsView({
 
                       <div className="p-5 sm:p-6 space-y-5">
                         <form onSubmit={handleSaveSequence} className="space-y-4">
-                          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                          <div className="grid sm:grid-cols-2 lg:grid-cols-5 gap-4">
                             <div>
                               <label className="text-xs font-medium text-foreground block mb-1">Document Type</label>
                               <select
@@ -4320,6 +4320,27 @@ export function SettingsView({
                                 placeholder="e.g. AKM-"
                                 value={seqForm.prefix}
                                 onChange={(e) => setSeqForm({ ...seqForm, prefix: e.target.value })}
+                                className="h-9 text-xs font-mono rounded-lg"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-xs font-medium text-foreground block mb-1">
+                                {seqForm.documentType === 'INVOICE' ? 'Last Bill Number' : 'Last Document #'}
+                              </label>
+                              <Input
+                                type="number"
+                                min={0}
+                                value={seqForm.nextNumber === ('' as any) ? '' : Math.max(0, Number(seqForm.nextNumber || 1) - 1)}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  if (raw === '') {
+                                    setSeqForm({ ...seqForm, nextNumber: '' as any });
+                                    return;
+                                  }
+                                  const lastVal = Math.max(0, parseInt(raw, 10) || 0);
+                                  setSeqForm({ ...seqForm, nextNumber: lastVal + 1 });
+                                }}
                                 className="h-9 text-xs font-mono rounded-lg"
                               />
                             </div>
@@ -4394,7 +4415,7 @@ export function SettingsView({
                             <Button
                               type="submit"
                               loading={savingSettings}
-                              disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim()}
+                              disabled={savingSettings || JSON.stringify(seqForm) === initialSeqSnapshot || !seqForm.prefix?.trim() || !seqForm.nextNumber}
                               className="btn-save h-8 text-xs font-semibold shadow-xs gap-1.5 cursor-pointer"
                             >
                               <Save className="h-3.5 w-3.5" />

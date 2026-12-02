@@ -322,6 +322,36 @@ export function DocumentLayoutSettingsContent({
   const [saving, setSaving] = useState(false);
   const [justSaved, setJustSaved] = useState(false);
 
+  const SEQ_TYPE_BY_MODULE: Record<string, { seqType: string; defaultPrefix: string }> = {
+    INVOICES: { seqType: 'INVOICE', defaultPrefix: 'INV-' },
+    QUOTATIONS: { seqType: 'QUOTATION', defaultPrefix: 'QUO-' },
+    ORDERS: { seqType: 'ORDER', defaultPrefix: 'ORD-' },
+    PAYMENTS: { seqType: 'RECEIPT', defaultPrefix: 'PAY-' },
+    CREDIT_NOTES: { seqType: 'CREDIT_NOTE', defaultPrefix: 'CN-' },
+  };
+
+  const [sequenceForm, setSequenceForm] = useState<{
+    seqType: string | null;
+    prefix: string;
+    paddingWidth: number;
+    lastNumber: string;
+    initialPrefix: string;
+    initialPaddingWidth: number;
+    initialLastNumber: string;
+  }>(() => {
+    const initialMeta = SEQ_TYPE_BY_MODULE[activeModuleKey];
+    const initPrefix = initialMeta?.defaultPrefix || 'INV-';
+    return {
+      seqType: initialMeta?.seqType || null,
+      prefix: initPrefix,
+      paddingWidth: 4,
+      lastNumber: '0',
+      initialPrefix: initPrefix,
+      initialPaddingWidth: 4,
+      initialLastNumber: '0',
+    };
+  });
+
   // Settings state for active module
   const [settings, setSettings] = useState<ModuleSettingsState>(() =>
     getDefaultSettingsForModule(activeModuleKey, companyName)
@@ -362,33 +392,57 @@ export function DocumentLayoutSettingsContent({
           }
         }
 
-        const seqTypeMap: Record<string, string> = {
-          INVOICES: 'INVOICE',
-          QUOTATIONS: 'QUOTATION',
-          ORDERS: 'ORDER',
-          PAYMENTS: 'RECEIPT',
-        };
-        const seqType = seqTypeMap[modId];
+        const seqMeta = SEQ_TYPE_BY_MODULE[modId] || null;
         let liveSeqDisplay: { documentPrefix?: string; nextNumber?: string } | null = null;
-        if (seqType) {
+        if (seqMeta) {
+          let resolvedPrefix = seqMeta.defaultPrefix;
+          let resolvedWidth = 4;
+          let resolvedNext = 1;
+          let resolvedLast = 0;
+
           try {
             const seqRes = await fetch(`/api/v1/companies/${companyId}/sequences`, {
               headers: { Authorization: `Bearer ${token}` },
             });
             if (seqRes.ok) {
               const seqJson = await seqRes.json();
-              const matchedSeq = (seqJson.data || []).find((s: any) => s.document_type === seqType && s.active !== false);
+              const matchedSeq = (seqJson.data || []).find((s: any) => s.document_type === seqMeta.seqType && s.active !== false);
               if (matchedSeq) {
-                const width = Math.max(1, Number(matchedSeq.padding_width) || 4);
+                resolvedWidth = Math.max(1, Math.min(18, Number(matchedSeq.padding_width) || 4));
+                resolvedPrefix = matchedSeq.prefix ?? seqMeta.defaultPrefix;
+                resolvedNext = Math.max(1, Number(matchedSeq.next_number) || 1);
+                resolvedLast = matchedSeq.last_number !== undefined
+                  ? Math.max(0, Number(matchedSeq.last_number) || 0)
+                  : Math.max(0, resolvedNext - 1);
                 liveSeqDisplay = {
-                  documentPrefix: matchedSeq.prefix ?? defaults.display.documentPrefix,
-                  nextNumber: String(matchedSeq.next_number ?? 1).padStart(width, '0'),
+                  documentPrefix: resolvedPrefix,
+                  nextNumber: String(resolvedNext).padStart(resolvedWidth, '0'),
                 };
               }
             }
           } catch (_) {
-            // Keep existing display sequence values if sequence fetch fails
+            // Keep default display sequence values if sequence fetch fails
           }
+
+          setSequenceForm({
+            seqType: seqMeta.seqType,
+            prefix: resolvedPrefix,
+            paddingWidth: resolvedWidth,
+            lastNumber: String(resolvedLast),
+            initialPrefix: resolvedPrefix,
+            initialPaddingWidth: resolvedWidth,
+            initialLastNumber: String(resolvedLast),
+          });
+        } else {
+          setSequenceForm({
+            seqType: null,
+            prefix: defaults.display.documentPrefix,
+            paddingWidth: 4,
+            lastNumber: '0',
+            initialPrefix: defaults.display.documentPrefix,
+            initialPaddingWidth: 4,
+            initialLastNumber: '0',
+          });
         }
 
         if (loadedSettings || liveSeqDisplay) {
@@ -474,6 +528,78 @@ export function DocumentLayoutSettingsContent({
   const handleSave = async () => {
     setSaving(true);
     try {
+      let updatedDisplaySequence: { documentPrefix?: string; nextNumber?: string } = {};
+
+      // 0. Persist updated Last Bill / Document Number sequence config if modified
+      const hasSequenceChanges =
+        Boolean(sequenceForm.seqType) &&
+        (sequenceForm.lastNumber !== sequenceForm.initialLastNumber ||
+          sequenceForm.prefix !== sequenceForm.initialPrefix ||
+          sequenceForm.paddingWidth !== sequenceForm.initialPaddingWidth);
+
+      if (hasSequenceChanges && sequenceForm.seqType && token && companyId) {
+        const cleanPrefix = String(sequenceForm.prefix || '').replace(/^\s+/, '');
+        if (!cleanPrefix.trim()) {
+          throw new Error('Sequence prefix cannot be empty.');
+        }
+
+        const rawLastStr = String(sequenceForm.lastNumber ?? '').trim();
+        const parsedLast = rawLastStr === '' ? 0 : Number.parseInt(rawLastStr, 10);
+        if (!Number.isFinite(parsedLast) || parsedLast < 0 || (rawLastStr !== '' && !/^\d+$/.test(rawLastStr))) {
+          throw new Error('Last bill number must be 0 or a positive whole number.');
+        }
+
+        const safeWidth = Math.max(1, Math.min(18, Number(sequenceForm.paddingWidth) || 4));
+
+        const seqRes = await fetch(`/api/v1/companies/${companyId}/sequences`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            documentType: sequenceForm.seqType,
+            prefix: cleanPrefix,
+            paddingWidth: safeWidth,
+            lastNumber: parsedLast,
+          }),
+        });
+
+        const seqJson = await seqRes.json().catch(() => ({}));
+        if (!seqRes.ok) {
+          throw new Error(seqJson.error?.message || 'Failed to save last bill number sequence.');
+        }
+
+        const savedSeq = seqJson.data || {};
+        const savedNext = Math.max(1, Number(savedSeq.next_number ?? parsedLast + 1));
+        const savedLast = Math.max(0, Number(savedSeq.last_number ?? savedNext - 1));
+        const savedWidth = Math.max(1, Math.min(18, Number(savedSeq.padding_width ?? safeWidth)));
+        const savedPrefix = savedSeq.prefix ?? cleanPrefix;
+
+        updatedDisplaySequence = {
+          documentPrefix: savedPrefix,
+          nextNumber: String(savedNext).padStart(savedWidth, '0'),
+        };
+
+        setSequenceForm({
+          seqType: sequenceForm.seqType,
+          prefix: savedPrefix,
+          paddingWidth: savedWidth,
+          lastNumber: String(savedLast),
+          initialPrefix: savedPrefix,
+          initialPaddingWidth: savedWidth,
+          initialLastNumber: String(savedLast),
+        });
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('document-sequence-updated', {
+              detail: { documentType: sequenceForm.seqType, sequence: savedSeq },
+            })
+          );
+        }
+      }
+
       const sanitizedSettings = {
         ...settings,
         margins: {
@@ -482,7 +608,15 @@ export function DocumentLayoutSettingsContent({
           left: Number(settings.margins.left) || 0,
           right: Number(settings.margins.right) || 0,
         },
+        display: {
+          ...settings.display,
+          ...updatedDisplaySequence,
+        },
       };
+
+      if (Object.keys(updatedDisplaySequence).length > 0) {
+        setSettings(sanitizedSettings);
+      }
 
       // 1. Cache in localStorage (both uppercase and lowercase)
       saveModuleDocumentSettings(activeModuleKey, sanitizedSettings);
@@ -510,7 +644,7 @@ export function DocumentLayoutSettingsContent({
       }
 
       if (onSave) {
-        onSave(settings);
+        onSave(sanitizedSettings);
       }
 
       setJustSaved(true);
@@ -853,20 +987,122 @@ export function DocumentLayoutSettingsContent({
                   <ExternalLink className="h-3 w-3" />
                 </a>
               </div>
-              <div className="p-3.5 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-foreground">Active Prefix:</span>
-                  <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
-                    {settings.display.documentPrefix || currentModObj.prefix}
-                  </code>
-                  <span className="text-muted-foreground">|</span>
-                  <span className="font-semibold text-foreground">Next Sequence #:</span>
-                  <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
-                    {settings.display.nextNumber || '0001'}
-                  </code>
-                </div>
+              <div className="p-3.5 rounded-xl border border-border bg-muted/30 text-xs text-muted-foreground space-y-3">
+                {sequenceForm.seqType ? (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="doc-settings-last-bill-number"
+                          className="text-[11px] font-semibold text-foreground block"
+                        >
+                          {activeModuleKey === 'INVOICES' ? 'Last Bill Number' : 'Last Document Number'}
+                        </label>
+                        <Input
+                          id="doc-settings-last-bill-number"
+                          type="number"
+                          min={0}
+                          step={1}
+                          value={sequenceForm.lastNumber}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '' || /^\d+$/.test(val)) {
+                              setSequenceForm((prev) => ({ ...prev, lastNumber: val }));
+                            }
+                          }}
+                          placeholder="0"
+                          className="h-8 text-xs font-mono bg-card"
+                        />
+                        <p className="text-[10px] text-muted-foreground">
+                          Next {activeModuleKey === 'INVOICES' ? 'invoice' : 'document'} starts at last + 1
+                        </p>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="doc-settings-sequence-prefix"
+                          className="text-[11px] font-semibold text-foreground block"
+                        >
+                          Prefix
+                        </label>
+                        <Input
+                          id="doc-settings-sequence-prefix"
+                          type="text"
+                          value={sequenceForm.prefix}
+                          onChange={(e) =>
+                            setSequenceForm((prev) => ({ ...prev, prefix: e.target.value }))
+                          }
+                          placeholder="e.g. AKMS - "
+                          className="h-8 text-xs font-mono bg-card"
+                        />
+                        <p className="text-[10px] text-muted-foreground">
+                          Prepended to number
+                        </p>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="doc-settings-padding-width"
+                          className="text-[11px] font-semibold text-foreground block"
+                        >
+                          Digits (Padding)
+                        </label>
+                        <Input
+                          id="doc-settings-padding-width"
+                          type="number"
+                          min={1}
+                          max={18}
+                          value={sequenceForm.paddingWidth}
+                          onChange={(e) => {
+                            const val = Number.parseInt(e.target.value, 10);
+                            setSequenceForm((prev) => ({
+                              ...prev,
+                              paddingWidth: Number.isFinite(val) ? Math.max(1, Math.min(18, val)) : 4,
+                            }));
+                          }}
+                          className="h-8 text-xs font-mono bg-card"
+                        />
+                        <p className="text-[10px] text-muted-foreground">
+                          Zero-pad width (1–18)
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-foreground">
+                          {activeModuleKey === 'INVOICES' ? 'Last Bill:' : 'Last Document:'}
+                        </span>
+                        <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
+                          {Number(sequenceForm.lastNumber || 0) > 0
+                            ? `${sequenceForm.prefix}${String(sequenceForm.lastNumber).padStart(sequenceForm.paddingWidth, '0')}`
+                            : 'None (starts fresh)'}
+                        </code>
+                        <span className="text-muted-foreground">&rarr;</span>
+                        <span className="font-semibold text-foreground">
+                          {activeModuleKey === 'INVOICES' ? 'Next Invoice #:' : 'Next Sequence #:'}
+                        </span>
+                        <code className="px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 font-mono text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                          {`${sequenceForm.prefix}${String(Math.max(0, Number.parseInt(sequenceForm.lastNumber || '0', 10) || 0) + 1).padStart(sequenceForm.paddingWidth, '0')}`}
+                        </code>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">Active Prefix:</span>
+                    <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
+                      {settings.display.documentPrefix || currentModObj.prefix}
+                    </code>
+                    <span className="text-muted-foreground">|</span>
+                    <span className="font-semibold text-foreground">Next Sequence #:</span>
+                    <code className="px-1.5 py-0.5 rounded bg-muted font-mono text-[11px] font-bold text-foreground">
+                      {settings.display.nextNumber || '0001'}
+                    </code>
+                  </div>
+                )}
                 <p className="text-[11px] leading-relaxed">
-                  Sequential counters, financial-year rollover rules, prefixes, and suffixes are centrally synchronized under <strong>Settings &rarr; Document Sequences</strong> to prevent accidental number duplicates across multiple registers.
+                  Sequential counters stay synchronized with <strong>Settings &rarr; Document Sequences</strong> to prevent duplicate numbers across registers.
                 </p>
               </div>
             </div>
