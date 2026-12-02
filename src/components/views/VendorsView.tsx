@@ -429,9 +429,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
       const msg = isUpdating
         ? `Vendor '${form.displayName}' updated successfully.`
         : `Vendor '${data.data.display_name}' created successfully.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadVendors();
     } catch (err: any) {
       setErrorMessage(err.message);

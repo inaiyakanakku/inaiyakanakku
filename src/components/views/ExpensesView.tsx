@@ -601,9 +601,7 @@ export function ExpensesView({
         const msg = isUpdating
           ? (expNum ? `Expense ${expNum} updated successfully!` : 'Expense updated successfully!')
           : (expNum ? `Expense ${expNum} recorded successfully!` : 'Expense recorded successfully!');
-        setSuccessMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setSuccessMessage(null), 3500);
         loadExpenses();
       } else {
         const errJson = await res.json();

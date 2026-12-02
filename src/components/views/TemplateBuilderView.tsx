@@ -895,9 +895,7 @@ export function TemplateBuilderView({
       const msg = isExistingId
         ? `Template "${resolvedName}" updated successfully.`
         : `New template "${resolvedName}" created successfully.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 4000);
 
       // Redirect to template list view and clear dirty snapshot
       setInitialEditorSnapshot('');

@@ -451,9 +451,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
         const msg = movNum
           ? `Stock movement ${movNum} committed successfully!`
           : 'Stock movement committed successfully!';
-        setSuccessMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setSuccessMessage(null), 3500);
         loadInventoryData();
       } else {
         const errJson = await res.json();

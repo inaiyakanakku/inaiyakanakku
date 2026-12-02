@@ -533,9 +533,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
       const msg = isUpdating
         ? `Account '${newName}' updated successfully!`
         : `General Ledger account '${newName}' (${newCode}) created successfully!`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3500);
       loadAccounts();
     } catch (err: any) {
       const msg = err.message || 'Failed to save general ledger account.';

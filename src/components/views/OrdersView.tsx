@@ -600,9 +600,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
       setNewNotes('');
       const orderNum = json.data?.order_number || '';
       const successText = orderNum ? `Sales order ${orderNum} created successfully!` : 'Sales order created successfully!';
-      setSuccessMessage(successText);
       notifySuccess(successText);
-      setTimeout(() => setSuccessMessage(null), 3500);
       loadOrders();
     } catch (err: any) {
       const errText = err.message || 'Failed to create sales order.';

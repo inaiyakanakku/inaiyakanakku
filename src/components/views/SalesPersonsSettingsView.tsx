@@ -187,9 +187,7 @@ export const SalesPersonsSettingsView: React.FC<SalesPersonsSettingsViewProps> =
       }
 
       const msg = editingId ? `Sales Person "${payload.name}" updated successfully.` : `Sales Person "${payload.name}" added successfully.`;
-      setStatusMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setStatusMessage(null), 3500);
       setModalOpen(false);
       fetchSalesPersons();
       if (onSalesPersonsUpdated) onSalesPersonsUpdated();
@@ -225,9 +223,7 @@ export const SalesPersonsSettingsView: React.FC<SalesPersonsSettingsViewProps> =
 
       if (res.ok) {
         const msg = `"${item.name}" set as the default sales person for new invoices.`;
-        setStatusMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setStatusMessage(null), 3000);
         fetchSalesPersons();
         if (onSalesPersonsUpdated) onSalesPersonsUpdated();
       } else {
@@ -282,9 +278,7 @@ export const SalesPersonsSettingsView: React.FC<SalesPersonsSettingsViewProps> =
 
       if (res.ok) {
         const msg = `Sales person "${item.name}" deleted successfully.`;
-        setStatusMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setStatusMessage(null), 3000);
         fetchSalesPersons();
         if (onSalesPersonsUpdated) onSalesPersonsUpdated();
       } else {

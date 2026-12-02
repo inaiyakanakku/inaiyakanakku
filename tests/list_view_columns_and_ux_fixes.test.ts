@@ -157,4 +157,22 @@ describe('List View Column Persistence & UX Fixes', () => {
     expect(moduleBuilderContent).toContain('ModuleOrderOrganizer');
     expect(moduleBuilderContent).toContain('Order & Remove Modules');
   });
+
+  it('8. notify() deduplicates rapid duplicate notifications and InvoicesView avoids double toast on create/update', () => {
+    const notifyPath = path.resolve(__dirname, '../src/lib/notify.ts');
+    const notifyContent = fs.readFileSync(notifyPath, 'utf8');
+    expect(notifyContent).toContain('dedupKey === lastDispatchedKey');
+
+    const invoicesContent = fs.readFileSync(path.join(viewsDir, 'InvoicesView.tsx'), 'utf8');
+    const onCreatedBlock = invoicesContent.slice(
+      invoicesContent.indexOf('onCreated={(inv) => {'),
+      invoicesContent.indexOf('if (editingInvoice)')
+    );
+    const onUpdatedBlock = invoicesContent.slice(
+      invoicesContent.indexOf('onUpdated={(updatedInv) => {'),
+      invoicesContent.indexOf('if (selectedInvoice)')
+    );
+    expect(onCreatedBlock).not.toContain('notifySuccess');
+    expect(onUpdatedBlock).not.toContain('notifySuccess');
+  });
 });

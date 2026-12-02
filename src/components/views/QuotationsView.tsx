@@ -788,9 +788,7 @@ export function QuotationsView({
       }
       const quoteNum = data.data?.quotation_number || '';
       const msg = quoteNum ? `Quotation ${quoteNum} saved successfully!` : 'Quotation saved successfully!';
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3500);
       fetchQuotations();
     } catch (err: any) {
       const msg = err.message || 'An error occurred while creating quotation.';

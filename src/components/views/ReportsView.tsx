@@ -361,7 +361,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error?.message || 'Commit failed.');
       const msg = `Import committed: ${json.data.successCount} record(s) inserted successfully.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
       setDryRunResult(null);
     } catch (err: any) {
@@ -388,7 +387,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       if (!res.ok) throw new Error(json.error?.message || 'Backup snapshot failed.');
       setBackupLogs((prev) => [json.data.backup, ...prev]);
       const msg = `Verified snapshot ${json.data.backup?.backup_number} created with SHA-256 integrity hash!`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
       fetchDiagnostics();
     } catch (err: any) {
@@ -416,7 +414,6 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error?.message || 'Failed to create report definition.');
       const msg = `Report definition "${json.data?.name}" created successfully!`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
       setIsBuildingReport(false);
       fetchDefinitions();

@@ -1447,7 +1447,19 @@ export default function App() {
         const payload = customEvent.detail;
         const id = payload.id || `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         const toastItem = { ...payload, id };
-        setToasts((prev) => [...prev, toastItem]);
+        let added = false;
+        setToasts((prev) => {
+          const alreadyVisible = prev.some(
+            (t) =>
+              t.type === toastItem.type &&
+              t.message === toastItem.message &&
+              (t.description || '') === (toastItem.description || '')
+          );
+          if (alreadyVisible) return prev;
+          added = true;
+          return [...prev, toastItem];
+        });
+        if (!added) return;
         const duration = payload.duration ?? (payload.type === 'error' ? 5000 : 3500);
         setTimeout(() => {
           setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -1465,9 +1477,7 @@ export default function App() {
       notifyError(msg);
       setTimeout(() => setErrorMessage(null), 4500);
     } else {
-      setStatusMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setStatusMessage(null), 3500);
     }
   };
 

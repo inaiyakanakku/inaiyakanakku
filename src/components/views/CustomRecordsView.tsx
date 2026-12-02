@@ -479,9 +479,7 @@ export function CustomRecordsView({
         handleCloseRecordModal();
       }
       const msg = editingRecordId ? 'Record updated successfully.' : 'Record created successfully.';
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadModuleData();
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -501,9 +499,7 @@ export function CustomRecordsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Delete error');
       const msg = 'Record moved to Recycle Bin.';
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadModuleData();
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -520,9 +516,7 @@ export function CustomRecordsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Restore error');
       const msg = 'Record restored to active status.';
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadModuleData();
     } catch (err: any) {
       setErrorMessage(err.message);

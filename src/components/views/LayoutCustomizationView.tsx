@@ -523,9 +523,7 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
       }
 
       const msg = `Layout "${layout.name}" saved successfully for ${selectedEntity} (${activeLayoutMode})!`;
-      setStatusMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setStatusMessage(null), 3500);
     } catch (err: any) {
       const errMsg = err.message || 'Failed to save layout';
       setErrorMessage(errMsg);
@@ -584,9 +582,7 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
       setSavedCanvasSnapshot(JSON.parse(JSON.stringify(canvasRows)));
       setIsCanvasDirty(false);
       const msg = `Canvas Layout successfully saved and linked to ${canvasLinkedView} for ${selectedEntity}!`;
-      setStatusMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setStatusMessage(null), 3500);
     } catch (err: any) {
       const errMsg = err.message || 'Failed to save canvas layout';
       setErrorMessage(errMsg);

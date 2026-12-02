@@ -57,10 +57,21 @@ export function sanitizeErrorMessage(rawMessage: string, rawDesc?: string): { me
   };
 }
 
+let lastDispatchedKey = '';
+let lastDispatchedAt = 0;
+
 export function notify(payload: NotificationPayload) {
   if (typeof window !== 'undefined') {
+    const dedupKey = `${payload.type}::${payload.message}::${payload.description || ''}`;
+    const now = Date.now();
+    if (dedupKey === lastDispatchedKey && now - lastDispatchedAt < 1500) {
+      return;
+    }
+    lastDispatchedKey = dedupKey;
+    lastDispatchedAt = now;
+
     const detail: NotificationPayload = {
-      id: payload.id || `notif-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      id: payload.id || `notif-${now}-${Math.random().toString(36).slice(2, 7)}`,
       message: payload.message,
       description: payload.description,
       type: payload.type,

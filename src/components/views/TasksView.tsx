@@ -223,12 +223,10 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to complete task');
 
-      setSuccessMessage(`Task '${title}' marked as completed.`);
       notifySuccess(`Task '${title}' marked as completed.`);
       if (selectedTaskForComments?.id === taskId) {
         setSelectedTaskForComments({ ...selectedTaskForComments, status: 'COMPLETED' });
       }
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadTasks();
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -296,9 +294,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
         dueDate: '',
       });
       const msg = `Task '${data.data.title}' created.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadTasks();
     } catch (err: any) {
       setErrorMessage(err.message);

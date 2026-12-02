@@ -822,10 +822,8 @@ export function InvoicesView({
       }
 
       const successMsg = `Successfully issued ${creditNoteForm.noteType} Note ${data.data.note_number} linked to ${invoiceForCreditNote.invoice_number}!`;
-      setNoteSuccess(successMsg);
       notifySuccess(successMsg);
       setInvoiceForCreditNote(null);
-      setTimeout(() => setNoteSuccess(null), 4000);
     } catch (err: any) {
       const msg = err.message || 'Failed to create credit note.';
       setCreditNoteError(msg);
@@ -1512,11 +1510,6 @@ export function InvoicesView({
           } else if (typeof window !== 'undefined') {
             window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
           }
-          const num = inv?.invoice_number || '';
-          const msg = num ? `Invoice ${num} created successfully!` : 'Invoice created successfully!';
-          setNoteSuccess(msg);
-          notifySuccess(msg);
-          setTimeout(() => setNoteSuccess(null), 4000);
           loadInvoices();
         }}
       />
@@ -1544,11 +1537,6 @@ export function InvoicesView({
             const targetId = (finalInv as any).org_record_id || finalInv.id;
             window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
           }
-          const num = finalInv?.invoice_number || '';
-          const msg = num ? `Invoice ${num} updated successfully!` : 'Invoice updated successfully!';
-          setNoteSuccess(msg);
-          notifySuccess(msg);
-          setTimeout(() => setNoteSuccess(null), 4000);
         }}
       />
     );

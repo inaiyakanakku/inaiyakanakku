@@ -490,9 +490,7 @@ const handleArchive = async (id: string, name: string) => {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error?.message || 'Failed to delete');
-    setSuccessMessage(`Customer '${name}' moved to Recycle Bin.`);
     notifySuccess(`Customer '${name}' moved to Recycle Bin.`);
-    setTimeout(() => setSuccessMessage(null), 3000);
     loadCustomers();
   } catch (err: any) {
     setErrorMessage(err.message);
@@ -508,9 +506,7 @@ const handleRestore = async (id: string, name: string) => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error?.message || 'Failed to restore');
     const msg = `Customer '${name}' restored to active status.`;
-    setSuccessMessage(msg);
     notifySuccess(msg);
-    setTimeout(() => setSuccessMessage(null), 3000);
     loadCustomers();
   } catch (err: any) {
     setErrorMessage(err.message);
@@ -772,9 +768,7 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
     const msg = wasEditing
       ? `Customer '${savedName}' updated successfully.`
       : `Customer '${savedName}' created successfully.`;
-    setSuccessMessage(msg);
     notifySuccess(msg);
-    setTimeout(() => setSuccessMessage(null), 3000);
     loadCustomers();
   } catch (err: any) {
     setErrorMessage(err.message);

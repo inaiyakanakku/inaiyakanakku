@@ -543,9 +543,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
         setName('');
         setDescription('');
         const msg = `Workflow '${name}' created and activated successfully!`;
-        setSuccessMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setSuccessMessage(null), 3500);
         loadWorkflows();
       } else {
         const errJson = await res.json();

@@ -589,9 +589,7 @@ export function PaymentsView({
         const msg = payNum
           ? `Payment ${payNum} of ₹${paymentAmountNum.toFixed(2)} recorded successfully!`
           : `Payment of ₹${paymentAmountNum.toFixed(2)} recorded successfully!`;
-        setSuccessMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setSuccessMessage(null), 3500);
         loadPayments();
       } else {
         const errJson = await res.json();
@@ -640,9 +638,7 @@ export function PaymentsView({
         setRefundReason('');
         setRefundRef('');
         const msg = `Refund of ₹${parseFloat(refundAmount).toFixed(2)} processed successfully!`;
-        setSuccessMessage(msg);
         notifySuccess(msg);
-        setTimeout(() => setSuccessMessage(null), 3500);
         loadPayments();
         if (selectedPayment?.id === refundingPayment.id) {
           fetchPaymentDetails(refundingPayment.id);

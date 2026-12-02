@@ -729,9 +729,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         }
       }
       const msg = 'Invoice document ready for download/print!';
-      setStatusMessage(msg);
+      setStatusMessage(null);
       notifySuccess(msg);
-      setTimeout(() => setStatusMessage(null), 3500);
     } catch (err: any) {
       const errMsg = `Download error: ${err.message}`;
       setStatusMessage(errMsg);

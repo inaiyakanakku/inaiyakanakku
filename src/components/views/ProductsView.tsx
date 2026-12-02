@@ -450,11 +450,9 @@ export function ProductsView({
       if (!res.ok) throw new Error(data.error?.message || 'Failed to create category');
 
       const msg = `Category '${newCatName}' created.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
       setShowCategoryModal(false);
       setNewCatName('');
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadData();
     } catch (err: any) {
       setCatError(err.message);
@@ -475,9 +473,7 @@ export function ProductsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to delete category');
       const msg = `Category '${name}' deleted.`;
-      setSuccessMessage(msg);
       notifySuccess(msg);
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadData();
     } catch (err: any) {
       setErrorMessage(err.message);
@@ -576,7 +572,6 @@ export function ProductsView({
         if (!res.ok) throw new Error(data.error?.message || 'Failed to update product');
 
         const msg = `Product '${itemName}' updated successfully.`;
-        setSuccessMessage(msg);
         notifySuccess(msg);
         if (data?.data) {
           openProductDetail(data.data, true);
@@ -597,7 +592,6 @@ export function ProductsView({
         if (!res.ok) throw new Error(data.error?.message || 'Failed to create product');
 
         const msg = `Product '${itemName}' created successfully.`;
-        setSuccessMessage(msg);
         notifySuccess(msg);
         if (data?.data) {
           openProductDetail(data.data, true);
@@ -615,7 +609,6 @@ export function ProductsView({
       setItemHsn('');
       setItemPurchasePrice('');
       setItemDescription('');
-      setTimeout(() => setSuccessMessage(null), 3000);
       loadData();
     } catch (err: any) {
       setErrorMessage(err.message);
