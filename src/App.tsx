@@ -76,6 +76,7 @@ import {
   Zap,
   Star,
   Menu,
+  Copy,
 } from 'lucide-react';
 
 import { cn, getCurrencySymbol } from '@/lib/utils';
@@ -95,6 +96,7 @@ import {
 export type ContentWidthMode = 'compact' | 'contained' | 'wide' | 'extra-wide' | 'ultrawide' | 'full' | 'custom';
 import { SidebarCustomizerModal } from '@/components/common/SidebarCustomizerModal';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { Avatar } from '@/components/ui/avatar';
 import { AuthCard, LoginForm } from '@/components/ui/auth';
 import { Input } from '@/components/ui/input';
@@ -770,6 +772,9 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [orgMenuOpen, setOrgMenuOpen] = useState(false);
+  const [orgToDelete, setOrgToDelete] = useState<Company | null>(null);
+  const [copiedOrgId, setCopiedOrgId] = useState<string | null>(null);
   const [createActionTrigger, setCreateActionTrigger] = useState(0);
   const [initialCreateTab, setInitialCreateTab] = useState<string | null>(() => {
     const route = parseRouteFromLocation();
@@ -1640,6 +1645,42 @@ export default function App() {
     } catch (err) {
       console.error('Failed to switch company:', err);
     }
+  };
+
+  const handleCopyOrgId = async (orgId: string) => {
+    try {
+      await navigator.clipboard.writeText(orgId);
+      setCopiedOrgId(orgId);
+      setTimeout(() => setCopiedOrgId((prev) => (prev === orgId ? null : prev)), 1800);
+    } catch {
+      showToast(`Org ID: ${orgId}`);
+    }
+  };
+
+  const handleDeleteCompany = async (targetCompany: Company) => {
+    if (!token || !targetCompany?.id) return;
+    const res = await fetch(`/api/v1/companies/${targetCompany.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const errMsg = json?.error?.message || 'Failed to delete organization.';
+      showToast(errMsg, true);
+      throw new Error(errMsg);
+    }
+
+    const updatedList: Company[] = json?.data?.companies || companies.filter((c) => c.id !== targetCompany.id);
+    setCompanies(updatedList);
+    if (json?.data?.switchedCompany && json?.data?.activeCompany) {
+      setActiveCompany(json.data.activeCompany);
+      setPermissions(json.data.permissions || []);
+      loadProfile();
+      loadThemeSettings(token);
+      loadCompanyProfile(token, json.data.activeCompany);
+    }
+    showToast(`Deleted organization "${targetCompany.displayName}" (${targetCompany.id.slice(0, 8)})`);
+    setOrgToDelete(null);
   };
 
   // Phase 2 Loaders
@@ -2680,24 +2721,130 @@ export default function App() {
 
           {/* Right: Company selector, + Create action, Notifications, User */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Company / Workspace Switcher */}
-            <div className="hidden lg:flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted border border-border rounded-lg px-2.5 py-1.5 shadow-2xs relative">
-              <Building2 className="h-3.5 w-3.5 text-blue-600" />
-              <span className="truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
-              <ChevronDown className="h-3 w-3 text-muted-foreground" />
-              {companies.length > 1 && (
-                <select
-                  value={activeCompany?.id}
-                  onChange={(e) => handleSwitchCompany(e.target.value)}
-                  className="opacity-0 absolute inset-0 cursor-pointer w-full h-full"
-                  title="Switch Company Context"
-                >
-                  {companies.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.displayName} ({c.baseCurrency})
-                    </option>
-                  ))}
-                </select>
+            {/* Company / Workspace Switcher with Org ID & Delete */}
+            <div className="relative z-50">
+              <button
+                type="button"
+                onClick={() => setOrgMenuOpen(!orgMenuOpen)}
+                title={activeCompany?.id ? `${activeCompany.displayName} • Org ID: ${activeCompany.id}` : 'Organizations'}
+                className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted hover:bg-accent border border-border rounded-lg px-2.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
+              >
+                <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
+                {activeCompany?.id && (
+                  <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
+                    {activeCompany.id.slice(0, 8)}
+                  </span>
+                )}
+                <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+              </button>
+
+              {orgMenuOpen && (
+                <>
+                  <div className="fixed inset-0 z-40" onClick={() => setOrgMenuOpen(false)} />
+                  <div className="absolute right-0 top-10 w-[340px] max-w-[calc(100vw-24px)] bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="px-2.5 py-1.5 flex items-center justify-between border-b border-border/60 mb-1">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Organizations ({companies.length})
+                      </span>
+                      <span className="text-[10px] text-muted-foreground">Select or manage</span>
+                    </div>
+                    <div className="max-h-72 overflow-y-auto space-y-1">
+                      {companies.map((c) => {
+                        const isActive = c.id === activeCompany?.id;
+                        const canDelete = companies.length > 1;
+                        return (
+                          <div
+                            key={c.id}
+                            className={cn(
+                              'group flex items-start gap-2 px-2.5 py-2 rounded-lg transition-colors border',
+                              isActive
+                                ? 'bg-primary/10 border-primary/25 text-foreground'
+                                : 'border-transparent hover:bg-muted/70 text-foreground'
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setOrgMenuOpen(false);
+                                if (!isActive) handleSwitchCompany(c.id);
+                              }}
+                              className="flex-1 min-w-0 text-left flex items-start gap-2 cursor-pointer"
+                            >
+                              <div className="pt-0.5 shrink-0">
+                                {isActive ? (
+                                  <Check className="h-3.5 w-3.5 text-primary stroke-[2.5]" />
+                                ) : (
+                                  <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="text-xs font-semibold truncate max-w-[165px]">
+                                    {c.displayName}
+                                  </span>
+                                  <span className="text-[10px] font-medium text-muted-foreground">
+                                    ({c.baseCurrency})
+                                  </span>
+                                  {c.role && (
+                                    <span className="text-[9px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                      {c.role}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex items-center gap-1 text-[10px] font-mono text-muted-foreground">
+                                  <span className="truncate" title={c.id}>ID: {c.id}</span>
+                                </div>
+                              </div>
+                            </button>
+
+                            <div className="flex items-center gap-0.5 shrink-0 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleCopyOrgId(c.id);
+                                }}
+                                title="Copy Org ID"
+                                aria-label={`Copy Org ID for ${c.displayName}`}
+                                className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-background transition-colors cursor-pointer"
+                              >
+                                {copiedOrgId === c.id ? (
+                                  <Check className="h-3.5 w-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canDelete}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setOrgMenuOpen(false);
+                                  setOrgToDelete(c);
+                                }}
+                                title={
+                                  canDelete
+                                    ? `Delete ${c.displayName} (${c.id.slice(0, 8)})`
+                                    : 'Cannot delete your only remaining organization'
+                                }
+                                aria-label={`Delete ${c.displayName}`}
+                                className={cn(
+                                  'p-1.5 rounded-md transition-colors',
+                                  canDelete
+                                    ? 'text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer'
+                                    : 'text-muted-foreground/35 cursor-not-allowed'
+                                )}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
               )}
             </div>
 
@@ -3870,6 +4017,36 @@ export default function App() {
         customModules={customModulesList}
         onPermanentDeleteCustomModule={handlePermanentDeleteCustomModule}
       />
+
+      <ConfirmDialog
+        open={Boolean(orgToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setOrgToDelete(null);
+        }}
+        title="Delete Organization"
+        description="This permanently removes the organization and all associated invoices, customers, products, templates, and settings. This action cannot be undone."
+        actionLabel="Delete Organization"
+        confirmText="DELETE"
+        destructive
+        onConfirm={() => (orgToDelete ? handleDeleteCompany(orgToDelete) : undefined)}
+      >
+        {orgToDelete && (
+          <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 p-3 space-y-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-rose-900 dark:text-rose-200">
+              <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
+              <span className="truncate">{orgToDelete.displayName} ({orgToDelete.baseCurrency})</span>
+            </div>
+            <div className="font-mono text-[11px] text-rose-700 dark:text-rose-300 break-all pl-6">
+              Org ID: {orgToDelete.id}
+            </div>
+            {orgToDelete.id === activeCompany?.id && (
+              <div className="text-[11px] text-rose-700/90 dark:text-rose-300/90 pl-6">
+                This is your currently active organization. You will be automatically switched to another organization after deletion.
+              </div>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}
       <div

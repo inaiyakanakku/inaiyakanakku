@@ -7261,3 +7261,30 @@ Fixed visual parity mismatches between the in-product invoice preview and downlo
 4. **Regression Tests ([`pdf_render_parity.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**:
    - Added asset extraction and fallback layout parity tests verifying QR isolation inside Bank Details, watermark exclusion from logo/signature slots, light bordered table styling, spacing around `Rs.`, and proper classification of `Current Account`, `GST Breakup`, `Taxable Total`, `CGST`, `SGST`, and `Amount in words`.
 
+---
+
+## 88. Organization Switcher Org ID Visibility & Safe Organization Deletion
+
+### Summary
+Added full Org ID visibility, clipboard copy, and confirmed permanent deletion to the top-bar Organization Switcher so duplicate or unwanted organizations can be safely identified and removed:
+1. **Delete Organization Endpoint ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
+   - Added `DELETE /api/v1/companies/:companyId` with UUID validation, active membership check, and target-organization permission verification (`company:manage` or `Owner`/`Admin` role assigned specifically to `:companyId`).
+   - Enforces a last-organization guard (`400 LAST_ORGANIZATION_CANNOT_DELETE`) so a user cannot delete their only remaining active organization.
+   - Runs in a transaction that removes `products` and `product_categories` before cascading `companies` deletion (preventing `ON DELETE RESTRICT` between `products.category_id` and `product_categories`), automatically re-points active sessions to a remaining organization when deleting the active tenant, records `COMPANY_DELETE` in `audit_logs`, and returns updated `companies`, `activeCompany`, and `permissions`.
+2. **Header Organization Switcher & Confirmation Dialog ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+   - Replaced the native `<select>` overlay with a custom dropdown showing the short Org ID badge (`id.slice(0, 8)`) on the header trigger, full `ID: <uuid>` + Copy button per organization row, and a `Trash2` delete trigger when multiple organizations exist.
+   - Wired [`ConfirmDialog`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/dialog.tsx) showing the exact organization name and full Org ID and requiring `"DELETE"` text confirmation before deleting.
+3. **Regression Tests ([`company_delete.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/company_delete.test.ts))**:
+   - Verified invalid UUIDs, cross-tenant denial, last-org protection, per-target-org `Viewer` permission checks, cascade deletion with product categories, and automatic session switching when deleting the active organization.
+
+---
+
+## 89. Default "with Tax" Pricing Mode on Product Creation Forms
+
+### Summary
+Set `"with Tax"` (tax-inclusive selling price) as the default selection across all product creation flows for GST-registered organizations:
+- **Products View ([`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx))**: Defaulted `priceInclusive` state, `openCreateProduct()` new-product initializer, and post-save form reset to `true` (`with Tax`). Editing existing products still reflects the saved `p.is_tax_inclusive` value, and non-GST organizations continue saving `isTaxInclusive: false`.
+- **Quick-Add Product Drawer in Invoice Creation ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**: Defaulted `newItemForm.isTaxInclusive` initial state and post-save reset to `true` (`with Tax`).
+
+
+

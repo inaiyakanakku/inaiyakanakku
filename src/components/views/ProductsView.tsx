@@ -210,7 +210,7 @@ export function ProductsView({
       }
     } else {
       setEditingProductId(null);
-      setPriceInclusive(false);
+      setPriceInclusive(true);
       if (typeof window !== 'undefined' && !window.location.hash.includes('/products/create') && !window.location.hash.includes('/products/new')) {
         window.history.pushState({ tab: 'products', isCreate: true }, '', '#/products/create');
       }
@@ -355,7 +355,7 @@ export function ProductsView({
   const [itemType, setItemType] = useState<'product' | 'service'>('product');
   const [itemName, setItemName] = useState('');
   const [itemSellingPrice, setItemSellingPrice] = useState('');
-  const [priceInclusive, setPriceInclusive] = useState(false);
+  const [priceInclusive, setPriceInclusive] = useState(true);
   const [itemTaxRate, setItemTaxRate] = useState('5');
   const [itemUnit, setItemUnit] = useState('BOX');
   const [itemHsn, setItemHsn] = useState('');
@@ -596,7 +596,7 @@ export function ProductsView({
       closeCreateProduct();
       setItemName('');
       setItemSellingPrice('');
-      setPriceInclusive(false);
+      setPriceInclusive(true);
       setItemBarcode('');
       setItemImageUrl('');
       setItemBarcodeImageUrl('');

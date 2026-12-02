@@ -96,6 +96,170 @@ export function createCompaniesRouter(db, authenticate) {
     }
   });
 
+  // 2b. DELETE /api/v1/companies/:companyId (Permanently Delete Organization with Last-Org & Permission Guards)
+  router.delete('/:companyId', authenticate, async (req, res) => {
+    const { companyId } = req.params;
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (!companyId || !uuidRegex.test(companyId)) {
+      return res.status(400).json({ error: { code: 'INVALID_PARAM', message: 'Valid companyId UUID is required.' } });
+    }
+
+    try {
+      // 1. Fetch all active organizations the caller belongs to
+      const userCompaniesRes = await db.query(
+        `SELECT c.id, c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency, c.status,
+                r.role_name
+         FROM company_memberships cm
+         JOIN companies c ON cm.company_id = c.id
+         LEFT JOIN user_role_assignments ura ON ura.company_id = c.id AND ura.user_id = cm.user_id
+         LEFT JOIN roles r ON ura.role_id = r.id
+         WHERE cm.user_id = $1 AND cm.status = 'ACTIVE' AND c.status = 'ACTIVE'
+         ORDER BY c.created_at ASC;`,
+        [req.user.id]
+      );
+
+      const userCompanies = userCompaniesRes.rows;
+      const targetCompany = userCompanies.find((c) => c.id === companyId);
+
+      if (!targetCompany) {
+        return res.status(403).json({
+          error: {
+            code: 'CROSS_TENANT_ACCESS_DENIED',
+            message: 'Organization not found or you do not have access to delete it.',
+          },
+        });
+      }
+
+      // 2. Verify caller holds Owner/Admin role or company:manage permission on THAT target organization
+      const targetPermRes = await db.query(
+        `SELECT DISTINCT rp.permission_key, r.role_name
+         FROM user_role_assignments ura
+         JOIN roles r ON ura.role_id = r.id
+         LEFT JOIN role_permissions rp ON rp.role_id = r.id
+         WHERE ura.company_id = $1 AND ura.user_id = $2;`,
+        [companyId, req.user.id]
+      );
+      const hasManagePermission = targetPermRes.rows.some(
+        (row) =>
+          row.permission_key === 'company:manage' ||
+          ['owner', 'admin'].includes(String(row.role_name || '').trim().toLowerCase())
+      );
+      if (!hasManagePermission) {
+        return res.status(403).json({
+          error: {
+            code: 'FORBIDDEN',
+            message: 'Only an Owner or Admin with company management permission can delete this organization.',
+          },
+        });
+      }
+
+      // 3. Guard against deleting the user's only remaining organization
+      const remainingCompanies = userCompanies.filter((c) => c.id !== companyId);
+      if (remainingCompanies.length === 0) {
+        return res.status(400).json({
+          error: {
+            code: 'LAST_ORGANIZATION_CANNOT_DELETE',
+            message: 'You cannot delete your only remaining organization.',
+          },
+        });
+      }
+
+      const wasActiveCompany = req.company?.id === companyId;
+      const nextActiveRow = wasActiveCompany
+        ? remainingCompanies[0]
+        : remainingCompanies.find((c) => c.id === req.company?.id) || remainingCompanies[0];
+
+      await db.exec('BEGIN;');
+      try {
+        // Re-point any active sessions using the deleted company to the fallback remaining org
+        await db.query(
+          `UPDATE sessions SET active_company_id = $1 WHERE user_id = $2 AND active_company_id = $3;`,
+          [nextActiveRow.id, req.user.id, companyId]
+        );
+
+        // Clear products before company cascade so product_categories (ON DELETE RESTRICT) cannot block cascade
+        await db.query(`DELETE FROM products WHERE company_id = $1;`, [companyId]);
+        await db.query(`DELETE FROM product_categories WHERE company_id = $1;`, [companyId]);
+
+        const delRes = await db.query(
+          `DELETE FROM companies WHERE id = $1 RETURNING id, legal_name, display_name;`,
+          [companyId]
+        );
+
+        if (delRes.rows.length === 0) {
+          await db.exec('ROLLBACK;');
+          return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Organization not found.' } });
+        }
+
+        await db.exec('COMMIT;');
+      } catch (txErr) {
+        await db.exec('ROLLBACK;').catch(() => {});
+        throw txErr;
+      }
+
+      await recordAudit(db, {
+        companyId: nextActiveRow.id,
+        actorUserId: req.user.id,
+        action: 'COMPANY_DELETE',
+        targetType: 'company',
+        targetId: companyId,
+        details: {
+          deletedCompanyId: companyId,
+          deletedDisplayName: targetCompany.display_name,
+          deletedLegalName: targetCompany.legal_name,
+        },
+        ipAddress: req.ip,
+      });
+
+      const nextPermRes = await db.query(
+        `SELECT DISTINCT rp.permission_key
+         FROM user_role_assignments ura
+         JOIN role_permissions rp ON ura.role_id = rp.role_id
+         WHERE ura.company_id = $1 AND ura.user_id = $2;`,
+        [nextActiveRow.id, req.user.id]
+      );
+
+      const mappedRemaining = remainingCompanies.map((c) => ({
+        id: c.id,
+        legalName: c.legal_name,
+        displayName: c.display_name,
+        countryCode: c.country_code,
+        timezone: c.timezone,
+        baseCurrency: c.base_currency,
+        role: c.role_name,
+        isActive: nextActiveRow.id === c.id,
+      }));
+
+      const nextActiveCompany = {
+        id: nextActiveRow.id,
+        legalName: nextActiveRow.legal_name,
+        displayName: nextActiveRow.display_name,
+        countryCode: nextActiveRow.country_code,
+        timezone: nextActiveRow.timezone,
+        baseCurrency: nextActiveRow.base_currency,
+        role: nextActiveRow.role_name,
+      };
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          deletedCompanyId: companyId,
+          deletedCompanyName: targetCompany.display_name,
+          switchedCompany: wasActiveCompany,
+          activeCompany: nextActiveCompany,
+          companies: mappedRemaining,
+          permissions: nextPermRes.rows.map((r) => r.permission_key),
+        },
+        message: `Deleted organization "${targetCompany.display_name}".`,
+      });
+    } catch (err) {
+      console.error('[CompaniesRoute] Delete company error:', err);
+      return res.status(500).json({
+        error: { code: 'DELETE_ERROR', message: 'Failed to delete organization.' },
+      });
+    }
+  });
+
   // 3. GET /api/v1/companies/:companyId/profile (Extended profile & address)
   router.get('/:companyId/profile', authenticate, ensureCompanyAccess, async (req, res) => {
     try {
