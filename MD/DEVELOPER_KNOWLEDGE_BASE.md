@@ -4796,4 +4796,2534 @@ Resolves user-reported issue where at 100% zoom in the invoice preview modal, th
   - In the template editor (`RichDocumentEditor.tsx`), when selecting text or placing the caret inside the canvas, the top toolbar failed to reflect the respective font family, font size, and text alignment of the selected element.
   - Furthermore, modifying font family, font size, or alignment from the top toolbar was not reliably reflected in the editable canvas (e.g. alignment dropdown stealing focus and selection, lack of fallback for collapsed caret selections, and `execCommand('justify...')` failing on non-paragraph block elements).
 - **Architectural Solution**:
-... [truncated for diff preview]
+  1. **Selection Typography Detection**:
+     - Created `extractFontFamilyFromElement(el)`: Inspects inline styles, parent styles, and computed font-family, resolving multi-word font names and mapping cleanly to `EDITOR_FONT_GROUPS`.
+     - Created `extractFontSizePtFromElement(el)`: Inspects inline `pt` or `px` values and computed font size, converting accurately to points (`1px = 0.75pt`) so standard text (`16px`), headings (`24px`, `32px`), and cell text (`12px`, `14.67px`) accurately display in the toolbar input/presets.
+     - Created `extractTextAlignFromElement(el)`: Inspects inline `style.textAlign`, HTML `align` attributes, and computed block styles (`left`, `center`, `right`, `justify`).
+     - Added `updateFormattingStateFromElement(el)` triggered synchronously on `selectionchange`, `onMouseUp`, and `handleCanvasClick`.
+  2. **Non-Destructive Toolbar Interaction**:
+     - Guarded `saveSelection()` so clicks outside `editableRef.current` never overwrite the saved range with toolbar DOM nodes.
+     - Added `onMouseDown={(e) => { e.preventDefault(); saveSelection(); }}` on the Alignment toggle button and `onMouseDown={(e) => e.preventDefault()}` on all alignment preset buttons, preserving browser selection and preventing focus blur.
+     - Enhanced alignment dropdown with active visual state and checkmarks.
+  3. **Direct Element & Range Formatting Reflection**:
+     - Updated `handleFontFamily`: If range is highlighted, applies inline style span; if collapsed, directly targets the enclosing cell, block, heading, or paragraph element with `!important` before falling back to document-level CSS.
+     - Updated `applyTypographyStyle`: Targets enclosing text/heading/cell elements when the selection is collapsed, ensuring font size and color changes immediately take effect.
+     - Updated `handleAlign`: Applies `text-align: align !important` directly to the enclosing block, heading, paragraph, or table cell and its children, as well as all intersecting blocks when text across elements is selected.
+- **Verification**:
+  - Created `tests/template_toolbar_typography_reflection.test.ts` verifying element extraction, unit conversion, range styling, and priority flags.
+  - Vitest suite passed all 28/28 tests across 5 test suites.
+  - Full production build (`npm run build`) succeeded in 3.15s.
+
+### 53. Template Save Pipeline Fix, Manager List Redirection & Created/Edited Row Highlighting (2026-11-18)
+- **Problem Statement**:
+  - Saving a template previously hung in an indefinite "Saving..." state due to missing fetch abort timeouts, sequential unconstrained image optimization loops, and regex backtracking on large base64 data payloads.
+  - Furthermore, upon saving a template, the user was not cleanly redirected to the template manager list view, and the created/edited template row was not visually highlighted.
+- **Architectural Solution**:
+  1. **Resilient Template Save Pipeline (`RichDocumentEditor.tsx`, `TemplateBuilderView.tsx`, `server/routes/templates.js`)**:
+     - Added strict 15-second `AbortController` timeout on template save requests (`fetch(url, { signal })`) and 6-second timeout on individual image asset uploads.
+     - Wrapped `optimizeHtmlImages` in a 6-second `Promise.race` safety fallback so image compression/uploads never block template persistence.
+     - Implemented safe, non-greedy, non-backtracking Base64 regex in `sanitizeTemplateHtmlImages` (`/data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=]{10,})/g`).
+     - Added `isExistingId` guard preventing virtual `'default'` ID from calling `PATCH /api/v1/templates/default`.
+     - Direct HTML & CSS propagation on `onSave(cleanHtml, cssContent)` from `RichDocumentEditor` to guarantee current un-debounced DOM state is persisted.
+  2. **Redirect to Manager List View & Row Highlighting**:
+     - On successful template save (POST or PATCH), transitions `templateViewMode` to `'manager'`, clears dirty state (`setInitialEditorSnapshot('')`, `onDirtyChange(false)`), and updates URL cleanly to `#/settings/templates` with `window.history.replaceState`.
+     - Sets `highlightedTemplateId` to the newly saved template's ID or `org_record_id`.
+     - Manager table attaches `data-template-id={tmpl.id}` and applies distinct highlight styles (`bg-primary/15 dark:bg-primary/25 border-l-4 border-l-primary ring-2 ring-primary/40 shadow-xs animate-in fade-in`).
+     - Auto-scrolls the highlighted template into view smoothly and auto-fades highlight after 4.5 seconds.
+- **Verification**:
+  - Unit test suite `tests/template_save_and_highlight.test.ts` passes 5/5 tests.
+  - All 5 template test suites pass (52/52 tests).
+  - Full production build (`npm run build`) passes cleanly.
+
+### 54. Template Canvas Selection Preservation & Direct Font Size Box Input Synchronization (2026-11-19)
+- **Problem Statement**:
+  - In `RichDocumentEditor.tsx`, when users selected text on the document canvas and clicked into the font size text box in the top toolbar to adjust the font size, the selection was removed.
+  - Clicking into the text box caused the browser's native text selection highlight to disappear and blurred `editableRef.current`.
+  - In addition, focusing `rootEl` during `restoreSelection()` dispatched a native `focus` event that invoked `onFocus={saveSelection}` before `sel.addRange(savedSelectionRef.current)` completed, overwriting the saved non-collapsed range with the browser's default collapsed caret. As a result, typing a font size and pressing Enter failed to apply the font size to the selected text.
+- **Architectural Solution**:
+  1. **Selection Protection Locks (`isRestoringSelectionRef`, `isFontSizeInputFocusedRef`)**:
+     - Added `isRestoringSelectionRef` to prevent re-entrant overwrites of `savedSelectionRef.current` during `restoreSelection()`.
+     - Added `isFontSizeInputFocusedRef` and `isFontSizeInputFocused` state to lock `savedSelectionRef.current` against collapsed overwrites while the user is typing in the font size text box.
+     - Guarded `saveSelection()`, `restoreSelection()`, `editableRef.current.onFocus`, and `selectionchange` listener so non-collapsed selections are preserved across toolbar input interactions.
+  2. **Canvas Preserved Selection Highlighting (`CSS.highlights` & DOM Rect Overlays)**:
+     - Implemented `updatePreservedSelectionHighlight(range)`:
+       - Uses the W3C CSS Custom Highlight API (`CSS.highlights.set('editor-preserved-selection', new Highlight(range))`) with scoped CSS `::highlight(editor-preserved-selection)`.
+       - Extracts client rects (`range.getClientRects()`) and unscales them with `unscaleRectByZoom` relative to `paperRef.current`, rendering high-fidelity highlight overlay boxes (`pointer-events-none absolute bg-blue-500/25 ring-1 ring-blue-500/50`) over the selected characters on the canvas.
+       - Guarantees visual selection continuity while the font size box is focused.
+  3. **Direct Font Size Input Commitment & Re-focusing**:
+     - On `<input>` `onMouseDown` and `onFocus`: Saves current selection and activates preserved selection highlighting.
+     - On `<input>` `onKeyDown` (`Enter`): Commits the parsed font size via `handleCommitFontSizeInput()`, applies inline font size with `!important` to the range, and calls `restoreSelection()` to refocus the canvas with native selection active.
+     - On `<input>` `onBlur`: Commits the font size, clears the overlay highlight, and releases the focus locks.
+     - Prioritized non-collapsed ranges in `applyTypographyStyle` (`activeRange`) so custom point sizes are applied accurately.
+- **Verification**:
+  - Added unit test cases to `tests/template_toolbar_typography_reflection.test.ts` testing unscaling, selection overwrite protection, and range styling.
+  - All 9/9 tests in `tests/template_toolbar_typography_reflection.test.ts` passing.
+  - Full test suite across 4 major test files (25/25 tests) passing.
+  - Full production build (`npm run build`) succeeded without error.
+
+### 55. Template Editor Custom Color Picker & Swatches for Font Color and Fill Color Tools (2026-11-19)
+- **Problem Statement**:
+  - In `RichDocumentEditor.tsx`, the Text Color tool and Highlight/Fill Color tool popovers only offered 10 static preset swatches without any mechanism for users to select custom colors, input custom hex values, use an eyedropper, or save chosen colors for reuse across the editor.
+- **Architectural Solution**:
+  1. **Interactive `ColorPickerPopoverContent` Component**:
+     - Built a comprehensive, modular color picker popover with four cohesive sections:
+       - **Header**: Title with Palette icon and screen EyeDropper tool (`window.EyeDropper`) for sampling colors directly from canvas.
+       - **Default Presets**: Visual grid of core color presets with active checkmark indicators. For Fill Color, includes a dedicated "Transparent / No Fill" option (`Ban` icon).
+       - **Custom Colors Palette**: Displays user-added custom colors (up to 15 swatches) with right-click removal support and a dashed "+" button trigger.
+       - **Custom Color Selector**: Combines an interactive color wheel trigger (`<input type="color">`), uppercase Hex text input (with 3-char shorthand expansion and `#` normalization), and an "Add" button to save and apply colors simultaneously.
+  2. **Shared & Persisted Custom Colors Palette**:
+     - Custom colors are managed via `customColors` state and synchronized to `localStorage` under `antigravity_editor_custom_colors`.
+     - Added colors immediately become available in both the **Text Color (Font Color)** tool and **Fill Color (Highlight/Background)** tool.
+  3. **Inline Background Styling (`applyInlineStyleToRange`)**:
+     - Expanded `applyInlineStyleToRange` to support `backgroundColor` alongside `fontFamily`, `fontSize`, and `color` with `!important` priority.
+     - Updated `handleHighlightColor` to target selected text ranges directly, eliminating browser `execCommand` inconsistencies and supporting both text highlight and table cell / container background fills.
+  4. **Non-Destructive Selection Preservation**:
+     - Ensured `onMouseDown={(e) => e.preventDefault()}` on all swatch buttons and eyedropper triggers, preventing blur and maintaining canvas selection so custom colors apply cleanly to highlighted text.
+- **Verification**:
+  - Unit tests added to `tests/template_toolbar_typography_reflection.test.ts` verifying `applyInlineStyleToRange` with `backgroundColor` and custom color hex normalization/persistence.
+  - All 11/11 tests passing.
+  - Production build (`npm run build`) compiled successfully in 3.04s.
+
+### 56. Liro Component Library & MCP Integration Transition (Rebranded from Layro/Layropro) (2026-11-19)
+- **Background & Context**:
+  - Layro / Layropro has officially rebranded to **Liro** (hosted at `liro.dev`).
+  - Liro provides a library of production-ready React + Tailwind CSS v4 components (TypeScript, light/dark themes built in) alongside a dedicated Model Context Protocol (MCP) server for automated discovery, code retrieval, and installation by AI coding agents.
+- **Architectural & Configuration Changes**:
+  1. **Global MCP Server Configuration (`~/.gemini/config/mcp_config.json`)**:
+     - Updated the remote MCP server entry from `layro` (`https://layropro.com/api/mcp`) to `liro` (`https://liro.dev/api/mcp`).
+     - Preserved user authorization bearer token in headers:
+       ```json
+       {
+         "mcpServers": {
+           "liro": {
+             "url": "https://liro.dev/api/mcp",
+             "headers": {
+               "Authorization": "Bearer <TOKEN>"
+             }
+           }
+         }
+       }
+       ```
+     - Tools exposed: `search_components`, `get_component`, `get_component_code`, `get_installation`, `list_categories`, `search_templates`, `get_template`, `check_access`, `get_theme`, `get_recipe`.
+  2. **Workspace Component Registries (`components.json`)**:
+     - Added the `@liro` registry (`https://liro.dev/r/{name}`) alongside `@layro` in `components.json` to support both modern and legacy component installation paths:
+       ```json
+       "registries": {
+         "@liro": {
+           "url": "https://liro.dev/r/{name}",
+           "headers": {
+             "Authorization": "Bearer ${LIRO_KEY}"
+           }
+         },
+         "@layro": {
+           "url": "https://layropro.com/r/{name}",
+           "headers": {
+             "Authorization": "Bearer ${LAYRO_KEY}"
+           }
+         }
+       }
+       ```
+  3. **Standard Operating Protocol for UI Components**:
+     - Before creating new UI components or screens from scratch, search the Liro catalog (`search_components` / `get_component`).
+     - When matching components exist, install or import directly from `@/components/ui/<slug>` instead of crafting one-off replacements.
+     - Brand color customization should be achieved via CSS variable themes (`get_theme`) rather than hardcoding component-level styles.
+
+### 57. Outbound Communications Queue Processing & Multi-Level Dispatch Retry Architecture (2026-11-19)
+- **Problem Statement**:
+  - In `CommunicationsView.tsx` and `server/routes/communications.js`, message dispatches were originally created with an immediate `'DELIVERED'` status without providing capabilities to:
+    1. Hold messages in an outbound queue (`'QUEUED'`) or dispatch them on demand.
+    2. Batch-process pending queued items from the outbox.
+    3. Retry single or multiple failed delivery dispatches (`'FAILED'`) or recover from gateway timeouts.
+    4. Dynamically update message dispatch statuses across the Kanban lifecycle board (`QUEUED` ↔ `SENT` ↔ `DELIVERED` ↔ `FAILED`).
+  - Additionally, `DELETE /api/v1/communications/dispatches/:id` attempted to query `communication_dispatches` instead of the canonical `message_dispatches` table.
+- **Architectural Solution**:
+  1. **Backend Queue Processing & Retry Endpoints (`server/routes/communications.js`)**:
+     - `POST /api/v1/communications/queue/process`:
+       - Queries all messages in `message_dispatches` where `company_id = req.company.id AND status = 'QUEUED'`.
+       - Supports optional batch targeting via `dispatchIds?: string[]`.
+       - Sets `status = 'DELIVERED'`, clears `error_details`, assigns or refreshes `provider_message_id`, and emits audit log events (`communication.processed`).
+       - Returns `{ data: { processedCount, dispatches }, message }`.
+     - `POST /api/v1/communications/queue/retry-failed`:
+       - Queries all dispatches in `status IN ('FAILED', 'QUEUED')` (or selectively by `dispatchIds`).
+       - Resets errors, transitions to `'DELIVERED'`, generates a unique retry provider ID (`retry_msg_<hex>`), and records audit logs (`communication.retried`).
+     - `POST /api/v1/communications/dispatches/:id/retry`:
+       - Retries an individual dispatch by ID, resetting `error_details` to `NULL` and transitioning to `'DELIVERED'`.
+     - `POST /api/v1/communications/dispatches/:id/process`:
+       - Processes a single queued dispatch item by ID.
+     - `PATCH /api/v1/communications/dispatches/:id/status`:
+       - Updates dispatch lifecycle status (`'QUEUED' | 'SENT' | 'DELIVERED' | 'FAILED'`) with validation and audit logging.
+     - `POST /api/v1/communications/send`:
+       - Added support for `queue: true` / `status: 'QUEUED'` and `simulateFailure: true` / `status: 'FAILED'` with customizable `errorDetails`.
+     - `DELETE /api/v1/communications/dispatches/:id`:
+       - Fixed SQL table reference from `communication_dispatches` to `message_dispatches`.
+  2. **Frontend Queue & Retry Integration (`src/components/views/CommunicationsView.tsx`)**:
+     - **Top Controls Toolbar**:
+       - Added dynamic **"Process Queue"** button with amber badge counter `${queuedCount}` and spinner state.
+       - Added dynamic **"Retry Failed"** button with rose accent and counter `${failedCount}` when delivery failures exist.
+       - Integrated live queue/failure statistics into the status filter dropdown.
+     - **Table View Row Action Menus**:
+       - Added context-aware actions: `"Process Now"` (`Play` icon) for `'QUEUED'` items, `"Retry Dispatch"` (`RefreshCw` icon) for `'FAILED'` items, and `"Send to Queue"` (`Clock` icon) for completed dispatches.
+     - **Floating `BulkActionBar`**:
+       - Added contextual bulk buttons: `"Process Queued (X)"`, `"Retry Failed (X)"`, and `"Process / Retry (X)"` allowing multi-select execution directly from table rows.
+     - **Kanban Board (`KanbanBoard`)**:
+       - Hooked `onChange={handleKanbanColumnsChange}` to detect drag-and-drop card movements between columns (`Queued Outbox`, `Sent to Gateway`, `Delivered`, `Delivery Failures`) and persist status changes asynchronously.
+       - Added quick-action "Process Queued" and "Retry Failed" buttons to the board header.
+     - **Full-Page Composer**:
+       - Added a dedicated **"Queue in Outbox"** button alongside "Send Message Now", giving users the choice to queue messages without immediate sending.
+     - **Dispatch Detail Drawer/Modal**:
+       - Visual badge status indicators (amber for QUEUED, rose for FAILED, emerald for DELIVERED, blue for SENT).
+       - Prominent delivery failure details alert container displaying `error_details`.
+       - One-click action buttons: "Process Queue Now" and "Retry Dispatch Now".
+- **Verification**:
+  - Unit tests created in `tests/communications_queue_retry.test.ts` (8/8 passing).
+  - Existing phase 9 tests in `tests/phase9.test.js` (10/10 passing).
+  - Production build (`npm run build`) compiled successfully with zero errors.
+
+### 58. Non-Destructive Persistent Color Picker Popover Architecture in Template Editor (2026-11-19)
+- **Problem Statement**:
+  - When users opened the Text Color (`textColor`) or Fill / Highlight Color (`highlightColor`) tools in `RichDocumentEditor.tsx`, interacting with the color palette (clicking any preset swatch, typing a hex code, sliding the native `<input type="color">` wheel, or sampling with the Eyedropper) abruptly dismissed the popover.
+  - This prevented users from iteratively previewing color adjustments on selected text or table cells.
+  - In addition, whenever a color was applied, `restoreSelection()` executed `rootEl.focus()`, which stole focus away from the popover's hex `<Input>` element and caused subsequently typed characters to leak into the document canvas.
+- **Root Cause**:
+  1. `handleTextColor` and `handleHighlightColor` explicitly called `setColorPickerOpen(false)` and `setHighlightPickerOpen(false)` upon receiving any color value.
+  2. `restoreSelection()` checked `document.activeElement !== rootEl` without checking whether active focus was within a color picker input (`[data-color-picker-popover="true"]`), thereby forcefully pulling focus back to the canvas contenteditable element.
+  3. `handleDocumentSelectionChange()` listened to window selection events and overwrote `savedSelectionRef.current` when focus moved into the color picker text input.
+  4. Sampling canvas colors with `EyeDropper` triggered document mousedown events that matched outside-click criteria and tore down the popover before sampling completed.
+- **Architectural Solution**:
+  1. **Persistent Popover State**:
+     - Removed automatic `setColorPickerOpen(false)` and `setHighlightPickerOpen(false)` from `handleTextColor` and `handleHighlightColor`.
+     - The color popover remains persistently mounted during live color tweaking, swatch selection, hex typing, and color wheel adjustments, updating the document in real time.
+  2. **Explicit User-Controlled Dismissal**:
+     - Added an explicit header close (`✕`) button and footer `"Done"` button in `ColorPickerPopoverContent`.
+     - Preserved clean dismissal when the user:
+       - Clicks outside the popover (`handleOutsideClick` with `data-color-picker-popover="true"` exclusion).
+       - Clicks the header close button (`✕`) or the "Done" button.
+       - Re-clicks the toolbar button to toggle it closed.
+       - Presses `Escape` on the keyboard.
+  3. **Focus Protection & Range Preservation**:
+     - Introduced `isColorPickerInputFocusedRef` and `isEyeDropperActiveRef` in `RichDocumentEditor.tsx`.
+     - Updated `restoreSelection()` to skip `rootEl.focus()` whenever `isColorPickerInputFocusedRef.current` is true or `document.activeElement?.closest('[data-color-picker-popover="true"]')`.
+     - Updated `handleDocumentSelectionChange()` to ignore focus changes originating from inside the color picker popover, retaining the exact user selection range on the canvas.
+     - Added `isPickingRef` lifecycle handling around `EyeDropper.open()` to prevent outside clicks during pipette sampling.
+     - Marked popover containers with `data-color-picker-popover="true"` and stopped event propagation on mousedown and click.
+- **Verification**:
+  - Unit tests updated in `tests/template_toolbar_typography_reflection.test.ts` (12/12 passing).
+  - Production build (`npm run build`) validated with zero TypeScript or bundling errors.
+
+### 59. Organization Customization Replication & Transfer Engine (2026-11-19)
+- **Problem Statement & Business Requirements**:
+  - Multi-tenant organization owners need the ability to replicate customized setups (custom modules, custom fields, document templates, page layouts, workflows, branding themes, numbering sequences, and general preferences) to new subsidiaries, branches, or client accounts.
+  - Strict Data Isolation: Invoices, customers, payments, expenses, orders, bank accounts, and confidential transactional records must **never** be copied.
+  - Secure Email Invitation Workflow: An owner specifies an email address, generating a tokenized invitation link sent via the communications system (`message_dispatches`) with a 7-day expiration.
+  - Strict Customization Pre-Condition Check: When the recipient opens the link, if they select an existing organization that already has custom modules, fields, workflows, or templates, the operation is blocked with a clear failure message (`ORGANIZATION_ALREADY_CUSTOMIZED`). Customizations can only be applied into a fresh, uncustomized organization or a newly created organization.
+- **Architectural Solution**:
+  1. **Database Schema (`V035__organization_customization_transfers.sql`)**:
+     - `customization_transfers`:
+       - `id`, `source_company_id`, `created_by_user_id`, `recipient_email`, `target_company_id`, `target_company_name`, `transfer_token`, `status` (`PENDING`, `ACCEPTED`, `EXPIRED`, `REVOKED`), `customization_manifest`, `expires_at`, `accepted_at`.
+       - Indexes on `transfer_token`, `source_company_id`, and `recipient_email`.
+  2. **Backend API (`server/routes/customizationTransfers.js`)**:
+     - `POST /api/v1/customization-transfers`: Computes a live manifest snapshot of source configurations, generates a 64-char crypto hex token, creates the transfer record, and dispatches an invitation email into `message_dispatches`.
+     - `GET /api/v1/customization-transfers`: Lists sent transfer invitations for the active company with statuses and expiration.
+     - `POST /api/v1/customization-transfers/:id/resend`: Resends reminder emails and extends expiration by 7 days.
+     - `DELETE /api/v1/customization-transfers/:id`: Revokes pending transfer invitations.
+     - `GET /api/v1/customization-transfers/inspect/:token`: Inspects invitation metadata, source company info, manifest contents, and returns caller-owned organizations with real-time pre-condition evaluation (`hasCustomizations`).
+     - `POST /api/v1/customization-transfers/accept`:
+       - Validates token status and expiration.
+       - Mode A (`CREATE_NEW_ORG`): Provisions a brand-new organization, adds caller as Owner, and clones all customizations into it.
+       - Mode B (`APPLY_TO_EXISTING_ORG`): Evaluates `checkOrgCustomizations(targetCompanyId)`. If any custom modules, fields, workflows, or templates exist, rolls back and returns HTTP 409 with:
+         `"Cannot copy customizations: Target organization '<Name>' already contains existing customizations (...). Customizations can only be copied into a fresh, uncustomized organization to prevent overwriting or conflicting configurations."`
+       - Deep Cloner (`cloneCustomizations`): Atomically clones custom modules (mapping new UUIDs), custom fields, field options, page layouts, document templates & version histories, template image assets, workflows, theme settings, company settings, communication templates, and document sequences within a single transaction.
+  3. **Frontend Integration (`src/components/views/settings/CopyCustomizationsSection.tsx`)**:
+     - Added `copy_customizations` tab in `SettingsView.tsx` under `General Settings`.
+     - Displays live source customization manifest pills (modules, fields, templates, workflows, branding, preferences) and records privacy guarantee.
+     - Sending form with email validation, optional target name, personal note, and one-click "Copy Link" clipboard button.
+     - Sent invitations ledger with live status indicators, resend, and revoke controls.
+     - Interactive acceptance banner / claim view when `?token=...` or `#/accept-transfer/:token` is loaded, featuring destination mode selector, live validation warnings, and instant organization switcher.
+- **Verification**:
+  - Unit tests in `tests/customization_transfer.test.ts` (4/4 passing) validating email generation, manifest inspection, 409 conflict blocking on customized orgs, and deep cloning into fresh orgs without transactional records.
+  - Production build (`npm run build`) compiled cleanly with zero errors.
+
+### 60. Nested Tables & Line Items in Table Cells, Vanishing Table Prevention, and Flexible Column Drop Placeholders (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - **Table Vanishing Bug (Destructive Overwrite)**: In `RichDocumentEditor`, when a user had cursor focused inside a table cell (e.g. a 2-row table where row 1 has 4 metadata columns and row 2 is a wide merged row) and clicked "Line Items", the entire outer table vanished, leaving only the Line Items component.
+  - **Forced Table Ejection / Anti-Nesting Guards**: Previously, `insertHtmlAtCursor`, `handleInsertTable`, drag-and-drop, and `separateEmbeddedTables` contained hardcoded anti-nesting rules (`// PREVENT NESTED TABLE: Insert after the ancestor table instead of inside its cell!`) that forcibly ejected tables or line items out of cells or replaced layout tables.
+  - **Missing Table Cell Placeholders & Flexibility**: Table cells (`<td>`, `<th>`) were instantiated with raw `&nbsp;`, leaving them devoid of visual drop zones. Furthermore, users lacked the flexibility to drop or insert components before, next to, or inside specific columns/cells.
+- **Root Cause Analysis**:
+  1. In `handleSaveLineItems` and `handleInsertComponentTile('LINE_ITEMS')`, the logic queried `editableRef.current.querySelector('table[data-block="table"]')` whenever `editingLineItemTableElRef.current` was unset. Because standard layout tables carry `data-block="table"`, the editor falsely identified the user's outer table as the existing line-items component and executed `oldEl.parentNode.replaceChild(newEl, oldEl)`, completely destroying the outer layout table.
+  2. `insertHtmlAtCursor` matched `targetEl?.closest('table')` and forcibly placed snippets after `tableAncestor.after(firstChild)`.
+  3. In `handleCanvasDragOver` and `handleCanvasDrop`, dragging a table or line items normalized the target away from cells to the outer table (`targetBlock = targetBlock.closest('table')`), and `handleCanvasDrop` forcibly ejected tables outside with `table.after(newElement)`.
+  4. In `separateEmbeddedTables`, lines 2296–2310 un-nested any table inside a `td, th` by removing it and placing it after the outer table.
+  5. `handleInsertTable`, `handleAddRowAtIndex`, `handleAddColumnAtIndex`, and `handleMergeColumnAtIndex` filled empty cells with `&nbsp;` without interactive placeholder slots.
+- **Architectural Solution & Technical Implementations**:
+  1. **Vanishing Table Fix & Strict Line-Items Targeting (`handleSaveLineItems` & `handleInsertComponentTile`)**:
+     - Removed all fallback queries to generic `table[data-block="table"]`.
+     - In-place editing is strictly confined to `editingLineItemTableElRef.current` when explicitly set by the user clicking "Customize Line Items" on an existing line-items element.
+     - When cursor or active selection resides inside a table cell (`activeTableCellEl` or `activeTableCellRef.current`), clicking "Line Items" is recognized as an explicit **insertion** into that cell.
+     - When saving line items inside a cell, the component is inserted directly into the cell (`targetCell`), replacing any placeholder or empty paragraph, and leaving the outer multi-row table 100% intact.
+  2. **Nested Tables & Line Items Inside Table Cells (`RichDocumentEditor.tsx`)**:
+     - In `insertHtmlAtCursor`, detected `targetCell = targetEl?.closest('td, th')`. If cursor is inside a cell, the snippet is inserted directly into `targetCell` (replacing placeholders or empty paragraphs, or inserting adjacent to cursor) without ejecting outside the ancestor table.
+     - In `handleInsertTable`, if active context is a table cell (`activeTableCellEl`), the new table is inserted cleanly inside that cell with `width: 100%; max-width: 100%; box-sizing: border-box; table-layout: fixed;`.
+     - In `separateEmbeddedTables`, removed the destructive un-nesting routine and replaced it with strict fluid containment (`width: 100%; max-width: 100%; box-sizing: border-box; table-layout: fixed;`), ensuring nested tables and line items remain safely inside their designated cells.
+  3. **Table Cell Drop & Click Placeholders (`getColumnPlaceholderHtml` & `ensureTableCellPlaceholders`)**:
+     - Extended `getColumnPlaceholderHtml(colNum?: number, label?: string)` to support custom titles and responsive padding.
+     - In `handleInsertTable`, `handleAddRowAtIndex`, `handleAddColumnAtIndex`, and `handleMergeColumnAtIndex`, newly created empty cells are populated with `getColumnPlaceholderHtml(colNum)`.
+     - In `separateEmbeddedTables`, added automated placeholder assurance (`ensureTableCellPlaceholders`) so any unfocused, empty cell across existing tables automatically renders the interactive `[data-column-placeholder="true"]`.
+     - In `handleCanvasClick`, clicking a `[data-column-placeholder="true"]` inside a table cell sets `activeTableCellEl`, replaces the placeholder with an editable `<p><br/></p>`, and focuses the caret for instant typing.
+  4. **Flexible Placement Before or Next to Components Inside Columns (`handleCanvasDragOver` & `handleCanvasDrop`)**:
+     - In `handleCanvasDragOver`, eliminated the forced normalization to outer tables for `isTableGridComponent`, allowing dragging directly over cells and components inside cells.
+     - When dragging over a component within a cell or column, calculates relative Y position (`relY < height * 0.5 ? 'before' : 'after'`), presenting accurate drop lines above, below, or next to components.
+     - In `handleCanvasDrop`, dropping onto a child component inside a cell places `newElement` before or after that component (`target.before(newElement)` / `target.after(newElement)`), granting full flexibility to assemble modular layouts inside table cells.
+  5. **Floating Toolbar Quick Action (`+ Drop Slot`)**:
+     - Added an interactive `+ Drop Slot` button in the floating table toolbar when a cell is active, allowing users to insert a drop area placeholder before or after existing content in that cell with a single click.
+  6. **PDF & Print Sanitization (`server/services/documentEngine.js`)**:
+     - Configured `[data-column-placeholder="true"], [data-block="image-placeholder"] { display: none !important; }` in print and PDF engine stylesheets so unfilled placeholder slots never appear on generated invoice documents.
+- **Verification**:
+  - Created new unit test suite `tests/table_nested_line_items_and_placeholders.test.ts` (5/5 passing) validating:
+    - Preservation of outer 2-row table when line-items is placed in row 2.
+    - Preservation of nested layout tables inside cells without ejection.
+    - Interactive placeholder creation in empty table cells via `ensureTableCellPlaceholders`.
+    - Custom labels and column numbering in `getColumnPlaceholderHtml`.
+    - Recognition of placeholders as non-content in `hasNonPlaceholderContent` and `hasCellNonPlaceholderContent`.
+  - Updated `tests/table_resize_and_formatting.test.ts` to assert that tables inside cells are preserved with 100% width and fixed layout (11/11 passing).
+  - Validated focused suite across 7 test files (`tests/table_nested_line_items_and_placeholders.test.ts`, `tests/table_resize_and_formatting.test.ts`, `tests/image_column_and_paste_preserve.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/customization_transfer.test.ts`) with all 66 tests passing.
+  - Production build (`npm run build`) succeeded with zero errors.
+
+### 61. Template Studio Workflow Stabilization: Elimination of Repeated Create Modal Popups During Gallery and Designer Navigation (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - **Repeated "Create New Template" Dialog**: When creating a new document template, the user filled in the "Create New Template" dialog (Template Name: "Standard Tax Invoice", Target Module: "Invoices") and clicked "Continue to Gallery →". Instead of cleanly progressing to the design gallery and canvas, the "Create New Template" dialog popped up repeatedly—after clicking to move to the gallery, after selecting a preset sample, and further into the workflow.
+- **Root Cause Analysis**:
+  1. **URL Hash Desynchronization & Linger**:
+     - When the user clicked "Create Template" in `TemplateBuilderView`, `openCreateModal()` pushed `#/settings/templates/create` (or `#/template/create`) to the browser history.
+     - When the user clicked "Continue to Gallery →" (`handleContinueToGallery`), `setTemplateViewMode('gallery')` and `setIsCreateModalOpen(false)` were called, but the browser address bar hash remained stuck on `#/settings/templates/create`.
+  2. **Circular `mode` Dependency Loop in `syncTemplateFromUrl`**:
+     - `setTemplateViewMode('gallery')` triggered `onModeChange?.('gallery')`, which called `setTemplateStudioMode('gallery')` in the parent `SettingsView.tsx`.
+     - `SettingsView` re-rendered and passed the updated `mode="gallery"` prop down into `TemplateBuilderView`.
+     - `TemplateBuilderView` had an active `useEffect` for URL synchronization whose dependency array included `mode` (`[token, initialTemplateId, initialCreate, initialEdit, mode]`).
+     - Because `mode` changed to `'gallery'`, the effect fired and executed `syncTemplateFromUrl()`.
+     - In `syncTemplateFromUrl()`, `const isCreate = (!hasSyncedInitialUrlRef.current && initialCreate) || parts.includes('create') || parts.includes('new');` evaluated to `true` because `parts` was still `['settings', 'templates', 'create']`.
+     - Consequently, `else if (isCreate)` matched and called `openCreateModal()`, setting `setIsCreateModalOpen(true)` and re-popping the modal over the gallery view.
+     - When the user chose a sample in the gallery (`handleSelectGalleryPreset`), `setTemplateViewMode('designer')` was called, `onModeChange` fired, `mode` changed to `'designer'`, `syncTemplateFromUrl()` ran again, and the create modal popped up yet again over the designer canvas.
+  3. **Route Parsing & UUID Misidentification**:
+     - In `App.tsx` and `SettingsView.tsx`, sub-paths under `/settings/templates/` that were not `/create` were blindly parsed as template UUIDs (`detailId = parts[2]`), meaning routes like `#/settings/templates/gallery` or `#/settings/templates/designer` would cause the app to attempt to load template `gallery` or `designer` from the API (`GET /api/v1/templates/gallery` -> 404).
+     - Furthermore, `SettingsView.tsx` state initializer and URL sync inspected `hash.startsWith('#/settings/templates/')` and set `templateStudioMode = 'designer'` for `/create`, conflicting with the manager view.
+- **Architectural Solution & Technical Implementations**:
+  1. **Lifecycle Guard Ref (`hasHandledCreateModalRef`)**:
+     - Added `const hasHandledCreateModalRef = useRef(false);` in `TemplateBuilderView.tsx`.
+     - Marked `hasHandledCreateModalRef.current = true;` when the modal is opened or the workflow advances.
+     - In `syncTemplateFromUrl()`, gated the create modal branch behind `else if (isCreate && !hasHandledCreateModalRef.current) { openCreateModal(); }`, completely preventing re-invocation while navigating inside the studio.
+     - Guard resets cleanly to `false` when the user exits to the manager table (`handleExitDesigner`), saves the template (`handleSaveTemplate`), switches main tabs, or closes/cancels the modal.
+  2. **URL Hash Transitions for Gallery and Designer Stages**:
+     - In `handleContinueToGallery()`, updated URL hash via `window.history.replaceState({ tab: 'templates', mode: 'gallery' }, '', galleryHash)` to `#/settings/templates/gallery` (or `#/templates/gallery`).
+     - In `handleSelectGalleryPreset()` and the custom HTML modal, updated URL hash via `window.history.replaceState({ tab: 'templates', mode: 'designer' }, '', designerHash)` to `#/settings/templates/designer` (or `#/templates/designer`).
+     - In `handleCloseCreateModal()`, if the URL contains `/create` or `/new`, cleanly reverts the URL hash to `#/settings/templates` (or `#/templates`).
+  3. **Decoupled URL Sync from Mode State**:
+     - Removed `mode` from the dependency array of `syncTemplateFromUrl` in `TemplateBuilderView.tsx`, leaving mode syncing solely to its dedicated one-way effect (`useEffect([mode])`). This eliminates the circular feedback loop between `onModeChange` and `useEffect`.
+  4. **Strict Route Segregation in `App.tsx` and `SettingsView.tsx`**:
+     - In `App.tsx` (`parseRouteFromLocation`), explicitly guarded `'gallery'` and `'designer'` so they return `{ tab: 'settings', subTab: 'templates' }` and are never misconstrued as template IDs (`detailId`) or create triggers (`isCreate`).
+     - In `SettingsView.tsx`, updated `useState` initializer and `syncFromLocation` so `id === 'gallery'` sets mode `'gallery'`, `id === 'create' || id === 'new'` sets mode `'manager'`, and real template UUIDs or `id === 'designer'` set mode `'designer'`.
+     - Configured the top header back button in `SettingsView.tsx` to cleanly replace history to `#/settings/templates` when exiting studio modes.
+  5. **Modal Backdrop & Close Action Standardization**:
+     - Added backdrop click dismiss (`if (e.target === e.currentTarget) handleCloseCreateModal()`) and bound both Cancel and '✕' buttons to `handleCloseCreateModal()`.
+- **Verification**:
+  - Created dedicated test suite `tests/template_create_modal_lifecycle.test.ts` (6/6 passing) verifying:
+    - Exclusion of `'gallery'` and `'designer'` from `detailId` in `App.tsx`.
+    - Proper mode classification in `SettingsView.tsx`.
+    - Presence of `hasHandledCreateModalRef` and `handleCloseCreateModal` in `TemplateBuilderView.tsx`.
+    - Clean URL replacement in `handleContinueToGallery` and `handleSelectGalleryPreset`.
+    - Absence of circular `mode` dependency in URL sync effect.
+    - Wire-up of `handleCloseCreateModal` to Cancel, '✕', and backdrop.
+  - Re-verified full template test suite (53/53 passing across 6 test files):
+    - `tests/template_create_modal_lifecycle.test.ts` (6/6)
+    - `tests/template_gallery_and_studio.test.ts` (24/24)
+    - `tests/template_save_and_highlight.test.ts` (5/5)
+    - `tests/table_nested_line_items_and_placeholders.test.ts` (5/5)
+    - `tests/template_customization.test.js` (7/7)
+    - `tests/default_invoice_template.test.js` (6/6)
+  - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
+
+### 62. "Set a Table" Configuration Modal UI Fix: Removal of Broken Inline Row/Column Actions (2026-11-19)
+- **Problem Statement & User Feedback**:
+  - In the "Set a Table" popup dialog (`tableModalOpen` in `RichDocumentEditor.tsx`), the `Rows` and `Columns` label rows were cramped with inline action buttons (`+ Row`, `- Row`, `+ Col`, `- Col`, `Merge`, `Unmerge`).
+  - Because `Columns` had 4 action badges packed into a two-column grid header, it caused horizontal overflow, awkward wrapping, and visual breakage across the dialog.
+  - The user requested: *"UI broken, remove row plus, column + options from this pop alone"*.
+- **Root Cause Analysis**:
+  - The "Set a Table" modal was originally designed for specifying dimensions and layout attributes (row count, column count, width, alignment, minimum cell height, header mode, and borders/colors).
+  - An inline editing feature had embedded live canvas mutation buttons (`handleAddTableRow`, `handleDeleteTableRow`, `handleAddTableColumn`, `handleDeleteTableColumn`, `handleMergeTableCellWithNext`, `handleUnmergeTableCell`) directly within the input field headers inside the modal.
+  - These in-place table mutations already exist and are properly housed in the canvas floating table overlay toolbar and the right sidebar's table properties panel. Having them crammed into the modal's input labels caused severe layout breakage.
+- **Architectural Solution & Technical Implementations**:
+  1. **Clean Label Layout in "Set a Table" Modal (`RichDocumentEditor.tsx`)**:
+     - Removed all inline row/col/merge buttons from the "Set a Table" modal headers.
+     - Kept clean `<label className="text-xs font-semibold text-muted-foreground">Rows</label>` and `<label className="text-xs font-semibold text-muted-foreground">Columns</label>` stacked directly above their corresponding numerical input fields.
+  2. **Preservation of Table Actions in Canvas and Sidebar**:
+     - The floating table overlay on the canvas and the right sidebar's table properties panel continue to offer full table manipulation capabilities (`+ Add Row`, `- Delete Row`, `+ Add Column`, `- Delete Column`, Merge, Unmerge, Add Row Below/Above, Add Column Left/Right, and Column Width Resizing).
+- **Verification**:
+  - Updated test suite `tests/template_create_modal_lifecycle.test.ts` (7/7 passing) to verify:
+    - Clean `Rows` and `Columns` labels in the "Set a Table" modal slice.
+    - Total absence of inline `+ Row`, `- Row`, `+ Col`, `- Col` buttons in the modal.
+    - Full retention of row/column management buttons in the sidebar.
+  - Re-ran 53/53 tests across 5 related test suites (`tests/template_create_modal_lifecycle.test.ts`, `tests/template_gallery_and_studio.test.ts`, `tests/template_save_and_highlight.test.ts`, `tests/table_nested_line_items_and_placeholders.test.ts`, `tests/template_toolbar_typography_reflection.test.ts`) with 100% pass rate.
+  - Verified production build (`npm run build`) succeeded with zero TypeScript or packaging errors.
+
+### 63. Configurable Line Item Margins with Dedicated "Set Margin 0" Action Across Modal, Floating Toolbar, and Sidebar (2026-11-20)
+- **Problem Statement & User Feedback**:
+  - The Line Items component had hardcoded default vertical spacing or buried margin inputs labeled "Space Before Table" / "Space After Table" under general properties.
+  - Users placing line items inside table cells or tight document sections had phantom gaps, preventing flush alignment with surrounding columns or outer borders.
+  - Users specifically requested: *"Give me an option to set line item margin configurable, need option to set margin 0"*.
+- **Root Cause Analysis**:
+  - `getLineItemsSnippet()` emitted hardcoded or default vertical spacing (`style="... margin-top: ${spaceBefore}px; margin-bottom: ${spaceAfter}px;"`), with no quick 1-click option to reset margins to `0`.
+  - In downstream PDF generation (`server/services/documentEngine.js`, `src/lib/clientPdfDownload.ts`) and preview modal CSS (`InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`, `TemplateBuilderView.tsx`), a legacy rule `[data-block="line-items"] { margin-bottom: 16px !important; }` overrode inline zero margins unless explicitly overridden by high-specificity selectors.
+  - When nesting line items inside table cells, `handleSaveLineItems` appended an unstyled trailing `<p><br/></p>` paragraph to allow typing below the table, which contributed browser default paragraph margins.
+- **Architectural Solution & Technical Implementations**:
+  1. **Line Items Customizer Modal ("Line Item Margin" Section)**:
+     - Replaced the generic spacing block with an explicit **"Line Item Margin"** panel in `RichDocumentEditor.tsx`.
+     - Added a prominent green **"✓ Set Margin 0"** 1-click button alongside 6 preset buttons (`0px (Margin 0)`, `4px`, `8px`, `12px`, `16px`, `24px`).
+     - Added clear numeric inputs for **"Top Margin (Space Before Table)"** and **"Bottom Margin (Space After Table)"** with real-time value display.
+  2. **Floating Action Toolbar Quick Margin Control**:
+     - Added a dedicated `[data-toolbar-dropdown="line-item-margin"]` dropdown button directly in the floating overlay toolbar when a line item block or table is active.
+     - Displays `Margin: 0px` (highlighted in emerald when 0) or `Margin: T/Bpx`.
+     - Opens a quick popover with **"✓ Set Margin 0 (None)"**, preset chips (`0px`, `4px`, `8px`, `12px`, `16px`, `24px`), granular target selectors (`Both`, `Top`, `Bottom`), and nudge adjustments (`-4px Reduce`, `+4px Expand`).
+  3. **Sidebar Table Properties Margin Section**:
+     - Added a dedicated **"Margin & Spacing"** panel under `sidebarView === 'table'` with a full-width **"✓ Set Margin 0 (None)"** button and 4 presets (`0px`, `4px`, `8px`, `16px`).
+  4. **DOM Spacing & Attribute Engine (`applyVerticalSpacingToBlock`)**:
+     - When `margin === 0`, marks `data-margin="0"`, `data-space-before="0"`, `data-space-after="0"`, and enforces `margin-top: 0px !important; margin-bottom: 0px !important; margin: 0px !important;`.
+     - Automatically zeroes inner line item tables and totals containers when bottom margin is zero.
+     - When nested inside a table cell (`td` / `th`), applies `margin: 0 !important;` to trailing spacer paragraphs (`afterP`) to eliminate phantom cell overflow.
+  5. **Downstream PDF Engine & Preview CSS Specificity Overrides**:
+     - In `documentEngine.js`, `clientPdfDownload.ts`, `InvoicePreviewModal.tsx`, `InvoiceDetailView.tsx`, and `TemplateBuilderView.tsx`:
+       ```css
+       [data-block="line-items"][data-space-after="0"],
+       [data-block="line-items"][data-margin="0"],
+       [data-block="line-items"][style*="margin: 0"],
+       [data-block="line-items"][style*="margin:0"],
+       td [data-block="line-items"],
+       th [data-block="line-items"] {
+         margin-top: 0 !important;
+         margin-bottom: 0 !important;
+         margin: 0 !important;
+       }
+       ```
+     - Preserves the legacy default `margin-bottom: 16px !important;` for older templates while guaranteeing that zero-margin line items and table cell-nested line items render completely flush.
+- **Verification**:
+  - Added unit tests in `tests/table_nested_line_items_and_placeholders.test.ts` verifying `applyVerticalSpacingToBlock`, attribute stamping, zero margin styles, and DOM tree propagation.
+  - Ran test suite `tests/table_nested_line_items_and_placeholders.test.ts` and `tests/preview_spacing_and_pdf_parity.test.ts` (17/17 passed).
+  - Executed full production build `npm run build` (`tsc -b && vite build`) with zero compilation errors.
+
+### 64. Elimination of Table Cell Padding Barrier & Component-Level Default Margin (4px) for 100% Flush Fit (2026-11-20)
+- **Problem Statement & User Feedback**:
+  - User inspected a table cell enclosing `<div data-block="line-items">` in Chrome DevTools: `<td style="padding: 8px 10px; ... colspan="4">`.
+  - The cell's green padding box model (8px top/bottom, 10px left/right) prevented child tables, line items, and nested components from expanding to touch cell borders (fitting 100% flush).
+  - User requested: *"still td paddding not allowing to make the component fit 100%, we may make that td margin none and set component level margin default 4 or 6px"*.
+- **Root Cause Analysis**:
+  - Table cells generated by `RichDocumentEditor.tsx` had hardcoded inline `padding: 8px 10px;`.
+  - Even when the inner Line Items or nested table had `margin: 0px !important`, the outer `<td>` retained its own 8px/10px padding barrier.
+  - To allow components to fill 100% of the cell without gaps, the parent cell's padding must be stripped to `0px` (or `data-cell-padding="0"`), shifting inner spacing control to the component level (default `4px` or `6px`, with a 1-click **"✓ Set Margin 0"** action for edge-to-edge flush fitting).
+- **Architectural Solution & Technical Implementations**:
+  1. **Downstream PDF Engines & Preview Modal CSS Rules**:
+     - Updated [server/services/documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [src/lib/clientPdfDownload.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [src/components/common/InvoicePreviewModal.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [src/components/views/InvoiceDetailView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), and [src/components/views/TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) with high-specificity selectors:
+       ```css
+       td:has(> [data-block]),
+       th:has(> [data-block]),
+       td:has([data-block="line-items"]),
+       th:has([data-block="line-items"]),
+       td:has([data-block="table"]),
+       th:has([data-block="table"]),
+       td[data-cell-padding="0"],
+       th[data-cell-padding="0"],
+       td[style*="padding: 0"],
+       td[style*="padding:0"],
+       th[style*="padding: 0"],
+       th[style*="padding:0"] {
+         padding: 0 !important;
+       }
+       ```
+  2. **Canvas Scoped CSS Upgraded ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `[data-canvas-paper] td:has(> [data-block])`, `[data-canvas-paper] td:has([data-block="line-items"])`, `[data-canvas-paper] td[data-cell-padding="0"] { padding: 0 !important; }`.
+     - Enforced `width: 100% !important; max-width: 100% !important; box-sizing: border-box !important;` on nested line items and tables so components fill cell width edge-to-edge.
+  3. **Table & Cell Normalization Engine (`separateEmbeddedTables` & `applyVerticalSpacingToBlock`)**:
+     - In `separateEmbeddedTables`: Automatically strips `cellParent.style.padding = '0px'` and applies `data-cell-padding="0"` for all cells containing line-items or embedded tables.
+     - In `applyVerticalSpacingToBlock`: When spacing is set to `0`, automatically zeroes parent cell padding (`padding: 0px !important`) and sets `data-cell-padding="0"`.
+     - In `handleCanvasDrop`, `handleSaveLineItems`, and `insertHtmlAtCursor`: When placing a block inside a cell, automatically zeroes the cell's padding to `0px` and marks `data-cell-padding="0"`.
+  4. **Component-Level Default Margin (4px) & Configurable Presets**:
+     - Initialized default component margin to `4px` (top & bottom) so items aren't crammed against borders by default.
+     - Provided presets: `0px (Margin 0 / Flush)`, `4px (Default)`, `6px`, `8px`, `12px`, `16px`.
+     - When the user selects **"✓ Set Margin 0"**, the component fills 100% of the zero-padded cell with zero dead space.
+  5. **Configurable Cell Padding Controls Across the Editor**:
+     - **Right Sidebar Table Properties (`sidebarView === 'table'`)**: Added a **Cell Padding (Inner Spacing)** section with **"✓ Set Cell Padding 0 (Flush 100%)"** and presets (`0px`, `4px`, `6px`, `8px 10px`).
+     - **"Set a Table" Modal**: Added a **Cell Padding (Inner Spacing)** control row with presets.
+     - **Floating Action Toolbar**: Added **"✓ Cell Padding 0 (Flush 100%)"** 1-click button when an active block or table is inside a cell.
+- **Verification**:
+  - Added unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (13/13 passing) verifying:
+    - `separateEmbeddedTables` zeroes cell padding and sets `data-cell-padding="0"` when enclosing line-items or nested tables.
+    - `applyVerticalSpacingToBlock(lineItemsBlock, 0, 0)` zeroes parent cell padding for 100% flush fit.
+    - `prepareHtmlForPdf` and `prepareHtmlForClientPdfCapture` contain zero-padding stylesheet rules.
+  - Verified production build `npm run build` (`tsc -b && vite build`) passed in 3.00s with zero errors.
+
+### 65. Document Template Builder & Visual Canvas Studio — Table Drop Targeting, Default Column Cards, Actual Content Preview, Button Resize Isolation & Nested Table Controls (2026-11-20)
+- **Problem Context & User Pain Points**:
+  1. *Drop targeting next to tables*: When dragging components near a table, drop detection snapped exclusively to table cells (`<td>`), making it impossible to place components side-by-side beside the table or directly above/below the table.
+  2. *Missing default Company & Customer info when dropping Columns*: Dropping a 2-column layout generated empty placeholders (`Column 1 Drop Area`, `Column 2 Drop Area`) rather than pre-populating standard Company (Billed By) and Customer (Billed To) information cards.
+  3. *Template Preview fidelity*: Template Preview in the builder was overridden by the organization's database sample profile data instead of displaying the actual authored template content as designed in the editor.
+  4. *Button resize in column shrinking entire columns*: Resizing a button inside a column caused the flex container and sibling columns to collapse or shrink because the button container modified flex properties intended only for column wrappers.
+  5. *Nested table inside line items cannot be selected or configured*: Clicking an inner table inside a line item or table cell was intercepted by the outer line-items component, locking the user out of Table Settings and row/column management.
+- **Architectural & Implementation Details**:
+  1. **Table Perimeter Drop Targeting & Side-by-Side Flex Insertion ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleCanvasDragOver`: Added an outer perimeter calculation on tables (outer 15% / 60px of left/right edges or 16px of top/bottom edges). When the cursor is in the perimeter or in margins beside a table, `targetBlock` is set to the `table` itself with `isInsideCell = false`.
+     - In Step 2 (margin proximity): Skips `TD`/`TH` so the table block is preferred when hovering near its horizontal edges.
+     - Sets `pos = 'left'` or `pos = 'right'` with vertical placement indicator (`⬅ Place Next To` / `Place Next To ➡`), calling `insertSideBySide(table, newElement, position)` on drop to create fluid side-by-side columns.
+  2. **Restored Default Company & Customer Cards for Columns ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Added `getDefaultColumnContentHtml(colIdx: number)`:
+       - Col 1 (index 0): Company Information card (`${company.legal_name}`, address, GSTIN).
+       - Col 2 (index 1): Billed To Customer card (`${customers.customer_name}`, address, GSTIN).
+       - Col 3 (index 2): Invoice Details card (`${document.document_number}`, date, place of supply).
+       - Col 4+: Clean column drop placeholder.
+     - Wired `getDefaultColumnContentHtml` into `getSnippetForComponent('COLUMNS')` and `handleSaveColumnsModal`.
+  3. **Dual-Mode Template Preview: Actual Template Content vs Sample Data ([TemplateBuilderView.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) & [server/routes/templates.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js))**:
+     - In `TemplateBuilderView.tsx`: Added `previewViewMode` state (`'actual' | 'sample'`, default `'actual'`) and segmented toggle in the preview modal header.
+     - By default, renders `editorData.content_html` with `editorData.content_css` directly, reflecting exact visual authoring fidelity.
+     - In `server/routes/templates.js`: Adjusted context merge precedence so `sampleData.company` is preserved over `baseCompanyCtx`.
+  4. **Button Resize Isolation & Column Flex Shielding ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Strictly defined `isColumn` in `handleStartBlockResize` and `handleSetBlockWidth` as `Boolean(parentRow && activeBlockEl.hasAttribute('data-col') && activeBlockEl.parentElement === parentRow)`. Inner components inside columns evaluate `isColumn = false`.
+     - When resizing a button (`blockType === 'button' || activeBlockType === 'button'`), resizes the inner `<a>` or `<button>` element directly (`clampedBtnWidth = Math.min(containerWidth, newWidth)`), leaving `activeBlockEl.style.width = '100%'` and parent column flex untouched.
+     - In `handleSaveButtonModal`: Detects `targetCol` and inserts the button inside the column container rather than as a stray sibling in the row.
+  5. **Inner Nested Table Selection & Multi-Toolbar Controls ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `onCanvasClick`: Added detection for inner nested tables (`data-block="table"` or table inside a cell). Bypasses outer line-item capture and selects the inner table as `activeBlockType = 'table'`, `activeBlockEl = clickedTable`, `activeTableEl = clickedTable`, and `activeTableCellEl = cell`.
+     - In the floating action bar: Surfaced distinct **"Table"** (`openTableSettingsForElement`) and **"Line Items"** (`openLineItemSettingsForElement`) action buttons whenever a table inside a line item is selected.
+     - Updated `handleDeleteTableRow`, `handleAddTableColumn`, and `handleDeleteTableColumn` to operate strictly on `Array.from(table.rows)` so inner nested tables do not corrupt parent table row and column indices.
+- **Verification**:
+  - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (16/16 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 2.89s with 0 errors.
+
+### 66. Document Template Builder — Image+Text Paste Shielding, Robust ColSpan-Aware Column Deletion, Parent Table / Child Line Items Separation & Row Height Persistence (2026-11-21)
+- **Problem Context & User Pain Points**:
+  1. *Image with text deleted on paste*: Pasting plain text or rich HTML into a table cell or column containing an `IMAGE+TEXT` component or an image stripped and wiped the entire image/uploader element because `hasCellNonPlaceholderContent` removed uploader nodes and `targetCell.innerHTML = cleanHtml` or `targetCell.innerHTML = ''` destroyed the cell contents.
+  2. *Delete Column not working / deleting whole table*: When row 0 had a header or title cell with `colspan="4"`, `firstRowCells.length <= 1` evaluated true, causing "Delete Column" to delete the entire table or fail. Furthermore, indexing with `tr.children[targetIndex]` pointed to the wrong cells on rows with merged cells.
+  3. *Parent table and child line items fused*: When a parent table contained a child line-items component inside one of its cells (e.g. `<td colspan="4">`), clicking the parent table evaluated `parentTable.innerHTML.includes('lines.') === true`, hijacking the parent table as line-items and preventing the user from customizing the parent table and child line-items separately.
+  4. *Column/row height shrinking on click*: When a custom row or column height was set (e.g. 241px), clicking any column in the table ran `table.style.removeProperty('height')` and stripped `height` and `min-height` from all rows and cells, collapsing the user's custom height back to default.
+- **Architectural & Implementation Details**:
+  1. **Image+Text & Media Preservation During Paste ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Updated `MEDIA_PRESERVE_SELECTOR` to include `[data-block="image-text"]` and `[data-block="image-text"] > div:first-child`.
+     - In `hasNonPlaceholderContent`: Added explicit check for `img, [data-block="image"], [data-block="image-text"], [data-image-uploader="true"]` so any container holding media is recognized as real content and never flagged as empty.
+     - In `handlePaste` (both Table Cell Section A and Canvas/Column Section B): Added dedicated `cellImageTextBlock` and `targetImageTextBlock` routing. Pasted text/HTML is inserted directly into `textCol` (`imageTextBlock.lastElementChild`), strictly preserving the image side (`imageTextBlock.firstElementChild`).
+     - Added strict `cellHasMedia` guard forbidding `targetCell.innerHTML = cleanHtml` or `targetCell.innerHTML = ''` whenever an image or media component is present.
+  2. **ColSpan-Aware Logical Column Deletion ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Exported `getTableRowLogicalCells(tr)` to accurately map each row's cells to logical column intervals `[startCol, endCol]`.
+     - In `handleDeleteColumnAtIndex`: Calculates `totalLogicalCols` across all rows. If `totalLogicalCols <= 1`, deletes the table; otherwise, locates the cell spanning `targetLogicalCol` in each row. If `currentSpan > 1`, decrements `cell.colSpan = currentSpan - 1`; if `currentSpan === 1`, removes the cell. Removes any empty row (`tr.cells.length === 0`).
+     - In `handleDeleteTableColumn` (Sidebar button): Determines the logical column index of `activeTableCellEl` via `getTableRowLogicalCells` and delegates to `handleDeleteColumnAtIndex(targetLogicalCol)`.
+     - In `normalizeTableColumnWidths`: Updated to support rows with `colSpan` by deriving column percentages from the row with the maximum logical cells and summing percentages for spanned cells.
+  3. **Strict Separation of Parent Table & Child Line Items ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - In `handleCanvasClick`: Replaced naive `target.closest('table')?.innerHTML.includes('lines.')` with precise containment resolution:
+       - `explicitLineItems`: Resolves `target.closest('[data-block="line-items"], [data-line-items="true"]')`.
+       - `isCustomTableInsideLineItems`: Flags custom sub-tables embedded inside a line items cell so they are selected as tables.
+       - If `explicitLineItems` is clicked, selects `line-items` (`activeBlockType = 'line-items'`) with Line Items settings.
+       - If the parent table is clicked outside `explicitLineItems`, selects the parent table (`activeBlockType = 'table'`) with Table Properties, keeping the parent table and child line items 100% separate and independently customizable.
+  4. **Row & Cell Height Persistence on Click ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+     - Removed destructive `table.style.removeProperty('height')` and row/cell height deletion from `handleCanvasClick`.
+     - Removed aggressive `offsetHeight <= naturalTableContentHeight + 5` row height deletion from `handleStartBlockResize` `onPointerUp`. Custom row and cell heights (e.g. 241px) remain locked and never shrink on click.
+- **Verification**:
+  - Unit tests in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed) and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 3.06s with 0 errors.
+
+### 67. Table Column Header Pill Hit-Testing, Click-to-Edit Focus, and Overlay Stacking Deconfliction (2026-11-21)
+- **Problem Context & User Pain Points**:
+  - The user reported: *"Its not clickable properly. if i hover at the down edge we were able to edit. Otherwise its not happening"* along with screenshots showing the table column header pill (`[ ↓ 3  🗑  |▤  + ]`) above column 3 and the red `Delete Table` button.
+  - Clicks and hovers in the upper ~20px of the 26px pill were completely unresponsive. Only hovering/clicking at the very bottom edge of the pill (where the cursor crossed into the table cell) allowed editing.
+  - Furthermore, clicking the column indicator `[ ↓ 3 ]` did not focus the column cell for editing because it was rendered as a passive `<span>` without a click handler.
+  - Accidental row deletions could occur because the row number `-> 1` and trash icon in the left row controls were combined in a single delete button.
+- **Root Cause Analysis**:
+  1. *Floating Delete Table Container Overlap*: The wrapper div for the Floating Delete Table action was positioned at `top: effectiveRect.top - 32px` spanning `width: effectiveRect.width` with `z-40` and `pointer-events-auto`. Because its inner button was translated with `-translate-y-full`, the wrapper div's DOM box model occupied 24px of height from `top - 32px` down to `top - 8px` across the entire width of the table. The column header pills (at `top - 28px` to `top - 2px`, `z-35`) were physically covered by this invisible `z-40` rectangle for the top 20px of their area. Only the bottom 6px ("down edge") escaped the collision zone.
+  2. *Passive Column Header Element*: `↓ {cIdx + 1}` was rendered as a non-interactive `<span className="font-semibold text-blue-600 ...">` rather than an actionable button.
+  3. *Fragile Hover State*: The pill expansion and active styling depended solely on `hoveredColIndex === cIdx`. As soon as a user clicked into the cell or moved the cursor slightly away, `hoveredColIndex` became `null`, collapsing the pill into `overflow-hidden`.
+  4. *Column Splitter Interference*: The column resize handles (`col-resize-${cIdx}`) started at `top: effectiveRect.top - 24px`, extending above the table and overlapping the right edge of adjacent column header pills.
+- **Architectural & Implementation Fixes ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+  1. **Zero-Interference Floating Action Bar Container**:
+     - Set the Floating Delete Table container to `pointer-events-none`. Only the inner `<button>` itself retains `pointer-events-auto`, allowing all mouse and hover events across the table's upper area to pass cleanly through to the column controls.
+  2. **Elevated Stacking Hierarchy (`z-45`) & Click-to-Edit Focus**:
+     - Elevated the Top Column Hover Controls wrapper to `z-45` with `pointer-events-none`.
+     - Replaced the passive column number `<span>` with an interactive `<button>` that executes `handleSelectColumnForEditing(cIdx)`.
+     - When clicked, `handleSelectColumnForEditing`:
+       - Resolves the logical cell in column `cIdx` using `getTableRowLogicalCells`.
+       - Sets `activeTableEl`, `activeTableCellEl`, `activeBlockEl`, and `activeBlockType('table')`.
+       - Places the selection caret directly inside the cell via `range.selectNodeContents(targetCell)` and `targetCell.focus?.()`.
+       - Shows visual feedback toast: `Column {cIdx + 1} selected for editing`.
+     - Added click delegation to the pill container so clicking anywhere on the pill body focuses the column cell, while button actions (`🗑`, `|▤`, `+`, merge, unmerge) call `e.stopPropagation()` to execute their dedicated operations.
+  3. **Selection Persistence via `isColSelected`**:
+     - Added `isColSelected` computation:
+       ```tsx
+       const isColSelected = Boolean(
+         activeTableCellEl &&
+         tableEl.contains(activeTableCellEl) &&
+         (() => {
+           const parentRow = activeTableCellEl.parentElement as HTMLTableRowElement | null;
+           if (!parentRow) return false;
+           const logicalCells = getTableRowLogicalCells(parentRow);
+           const match = logicalCells.find((entry) => entry.cell === activeTableCellEl);
+           return match ? (cIdx >= match.startCol && cIdx <= match.endCol) : (activeTableCellEl.cellIndex === cIdx);
+         })()
+       );
+       const isHovered = !isAnyPopoverOpen && (hoveredColIndex === cIdx || isColSelected);
+       ```
+     - Keeps the column header pill visible, highlighted (`ring-2 ring-blue-400 bg-blue-50/90`), and interactive whenever a cell in that column is actively selected for editing.
+  4. **Table-Confined Column Resize Splitters**:
+     - Adjusted column resize handles to start at `top: effectiveRect.top` and `height: effectiveRect.height`, completely eliminating upward protrusion into the column pill zone.
+  5. **Row Selection & Row Deletion Separation**:
+     - Separated the left row hover arrow controls into distinct `Select Row {rIdx + 1}` (`ArrowRight`) and `Delete Row {rIdx + 1}` (`Trash2`) buttons, eliminating accidental row deletions when clicking the row number.
+- **Verification**:
+  - Created unit tests in [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed).
+  - All existing table tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) passed (52/52 passed).
+  - Production build `npm run build` (`tsc -b && vite build`) passed with zero errors.
+
+### 68. Table Settings Modal Viewport Height & Scroll Architecture, Quickbar Separation, and Cell Padding Zeroing (2026-11-21)
+- **Problem Context & User Pain Points**:
+  - The user reported:
+    1. *"Table settings are coming more than full page, which leads hided the save buttons, make it within available height and add scroll."*
+    2. *"move border settings inside the actual settings remove from quick toobar."*
+    3. *"Need separate qick toolbar for Line item, when i click on line item, When i click on table the table settings alone should come in quick toolbar. Now both are coming in sinlge quickbar with lot of options"*
+    4. Chrome DevTools screenshot showing `<td style="padding: 8px 10px; ...">` with 8px 10px green padding overlay around a nested line items table, preventing nested tables from fitting 100% flush.
+    5. Close-up screenshot of the table column header pill (`[ ↓ 3  🗑  |▤  + ]`) where hovering only worked at the bottom edge.
+- **Root Cause Analysis**:
+  1. *Unbounded Modal Height*: The "Set a Table" / Table Properties modal (`tableModalOpen`) rendered all 8 configuration sections inside an unconstrained `<form className="... p-6 space-y-5 ...">` without `max-h` or `overflow-y-auto`. Total content height exceeded 950px, pushing the Cancel and Save footer buttons off-screen on laptops and standard viewports.
+  2. *Toolbar Clutter & Non-Exclusive Type Detection*: In the floating action bar (`data-block-toolbar="true"`), `isLineItems` checked `(tableTarget && (tableTarget.innerHTML || '').includes('lines.'))`. Consequently, any table enclosing `${lines...}` or near line items evaluated `isLineItems = true` AND `isTable = true`. Group 2 displayed Height, Border, Merge, Drop Slot, Table Properties, and Line Item Margin all at once, while Group 3 rendered duplicate Table and Line Items buttons.
+  3. *Border Settings in Quickbar*: The floating quick toolbar contained a 64-item border and corner radius menu, adding unnecessary horizontal sprawl when the modal already provided full border controls.
+  4. *TD 8px 10px Padding on Nested Components*: Chrome DevTools revealed that cells containing nested tables or line items retained `padding: 8px 10px;` inline styling because CSS `:has` selectors were restricted to direct child `> [data-block]`, and DOM sanitization did not universally zero cell padding on cells containing nested tables.
+  5. *Column Header Pill Hit-Testing*: The column pill container lacked `pointer-events-auto` on the empty space of its 28px box, inheriting `pointer-events-none` from its parent. Mouse events only fired when touching the inner pill, creating a "bottom edge only" hover zone. Furthermore, scaling with `scale-105` expanded downwards into the cell.
+- **Architectural & Implementation Fixes ([RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+  1. **Table Settings Modal Viewport Height & Scrollable Structure**:
+     - Constrained the modal form to `max-h-[85vh] sm:max-h-[88vh] flex flex-col overflow-hidden`.
+     - Fixed Header: `<div className="flex items-center justify-between border-b border-border px-6 py-4 shrink-0 bg-card">`.
+     - Scrollable Body: `<div className="p-6 space-y-5 overflow-y-auto flex-1 min-h-0">` housing all rows/columns, width/align, height, header styles, colors, zebra striping, borders, and cell padding.
+     - Pinned Footer: `<div className="flex items-center justify-end gap-2 px-6 py-3.5 border-t border-border bg-card/95 backdrop-blur-xs shrink-0">` keeping **Cancel** and **Save / Insert** 100% visible on all viewports.
+  2. **Clean Separation of Quick Toolbars**:
+     - Enforced clean mutual exclusivity:
+       ```tsx
+       const tableTarget = (activeBlockEl?.tagName === 'TABLE' ? (activeBlockEl as HTMLTableElement) : (activeBlockEl?.closest('table') as HTMLTableElement | null)) || activeTableEl;
+       const isLineItems = activeBlockType === 'line-items' || (
+         activeBlockType !== 'table' && !!(
+           (activeBlockEl && (activeBlockEl.getAttribute('data-line-items') === 'true' || activeBlockEl.getAttribute('data-block') === 'line-items' || activeBlockEl.querySelector('[data-line-items="true"]')))
+         )
+       );
+       const isTable = activeBlockType === 'table' || (
+         !isLineItems && (activeBlockEl?.tagName === 'TABLE' || !!tableTarget)
+       );
+       ```
+     - **Table Active (`isTable`)**: Quickbar shows badge `Table`, and Group 2 contains strictly **Table Properties**, **Height** dropdown, **Merge** dropdown, and **Drop Slot** button. No line-items settings or line-item margin menus appear.
+     - **Line Items Active (`isLineItems`)**: Quickbar shows badge `Line Items`, and Group 2 contains strictly **Line Items** customizer button and **Line Item Margin** dropdown (with 1-click Set Margin 0 and Cell Padding 0 Flush 100%). No table height, merge, or table properties appear.
+     - **Group 3 Settings Gear**: Rendered only for other components (`!isTable && !isLineItems`), eliminating duplicate Table and Line Items buttons.
+  3. **Relocation of Border Settings & Enhanced Color Swatches**:
+     - Removed `data-toolbar-dropdown="table-border"` from the quickbar completely.
+     - Integrated quick color swatches (`#cbd5e1`, `#94a3b8`, `#64748b`, `#334155`, `#0f172a`, `#2563eb`) inside the Table Settings Modal alongside outer/horizontal/vertical line toggles, thickness presets, line styles, and corner radius presets.
+  4. **Universal 0px Cell Padding for Nested Components & 100% Flush Fit**:
+     - Updated CSS in `RichDocumentEditor.tsx`:
+       ```css
+       [data-canvas-paper] td:has(table),
+       [data-canvas-paper] th:has(table),
+       [data-canvas-paper] td:has(> [data-block]),
+       [data-canvas-paper] th:has(> [data-block]),
+       [data-canvas-paper] td:has([data-block]),
+       [data-canvas-paper] th:has([data-block]),
+       [data-canvas-paper] td:has([data-line-items]),
+       [data-canvas-paper] th:has([data-line-items]),
+       [data-canvas-paper] td[data-cell-padding="0"],
+       [data-canvas-paper] th[data-cell-padding="0"] {
+         padding: 0 !important;
+       }
+       ```
+     - Updated DOM sanitizers (`separateEmbeddedTables` and `sanitizeEmptyCells`) to detect any `td`/`th` containing a nested `table`, `[data-block]`, `[data-line-items]`, or `lines.` and automatically enforce `cell.style.padding = '0px'` and `data-cell-padding="0"`.
+  5. **Column Header Pill Hit-Testing & Upward Transform**:
+     - Applied `pointer-events-auto`, `items-end`, and `pb-0.5` to `col-arrow-${cIdx}`, making the entire 28px region above the column responsive to hover and clicks.
+     - Added `style={{ transformOrigin: 'bottom center' }}` so hover expansion scales upwards rather than downwards into the cell content.
+- **Verification**:
+  - Unit tests in [tests/component_toolbars_grouping.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/component_toolbars_grouping.test.ts) (17/17 passed), [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed), [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (21/21 passed), and [tests/table_resize_and_formatting.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_resize_and_formatting.test.ts) (11/11 passed) — total 55/55 passed.
+  - Production build `npm run build` (`tsc -b && vite build`) passed in 2.68s with 0 errors.
+
+### 69. Custom Records CSV Export, Import Engine & Sample Template Generator (2026-11-21)
+- **Requirement & Overview**:
+  - Extended Custom Records (`#/custom-records`) with full RFC-4180 compliant CSV export, drag-and-drop / file-upload CSV import, live previewing, and sample template downloading.
+- **Architectural Implementation**:
+  1. **Utilities (`src/lib/utils.ts`)**:
+     - Upgraded `exportToCSV`: Supports union of keys and custom headers with `{ key, label }` objects or string keys.
+     - Implemented `parseCSV`: Robust RFC-4180 compliant client-side CSV parser that handles quoted cells with commas, double-quote escaping (`""`), newlines, and UTF-8 BOM stripping.
+  2. **Backend API (`server/routes/customRecords.js`)**:
+     - `parseCsvToRows(csvText)`: Server-side RFC-4180 parser matching client-side semantics.
+     - `validateRecordData`: Upgraded field matching to resolve column headers by `field.api_name`, `field.label`, or normalized slug / case-insensitive variant. Fixed `BOOLEAN` parsing for string `"false"` / `"true"` / `"0"` / `"1"`. Picklist options support matching by label as well as value.
+     - `POST /api/v1/modules/:moduleApiName/import-jobs`: Accepts `csv` string or parsed `rows` array. Supports `dryRun: true` and live insertion with sequential auto-number allocation (`REC-0001`).
+     - `GET /api/v1/modules/:moduleApiName/export`: Supports `?format=csv` returning `text/csv; charset=utf-8` with attachment headers and module field columns; retains default JSON format.
+     - `GET /api/v1/modules/:moduleApiName/template`: Generates a ready-to-use sample CSV template populated with all active module field headers and typed sample values.
+     - Guarded routes against subpath collisions (`export`, `template`, `import-jobs`) over `:recordId` parameters.
+  3. **Frontend UI (`src/components/views/CustomRecordsView.tsx`)**:
+     - **Export Records Dropdown**: Replaced static JSON export with a dropdown menu offering:
+       - **Export as CSV**: Direct spreadsheet export with field headers.
+       - **Export as JSON**: Structured JSON backup.
+     - **Batch Import Engine Modal**:
+       - Added format tabs: **CSV Spreadsheet (.csv)** vs **JSON Array (.json)**.
+       - In CSV mode:
+         - **Download Sample CSV Template** button.
+         - Drag-and-drop / file picker zone for `.csv` files.
+         - Raw CSV text area with live row detection.
+         - **Interactive Preview Table**: Displays first 3 parsed rows with dynamic column headers.
+       - Preserved schema constraint dry-run validation toggle and per-row error summary.
+- **Verification**:
+  - Dedicated unit tests in [tests/custom_records_csv_export_import.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/custom_records_csv_export_import.test.ts) (8/8 passed).
+  - Phase 5 tests in [tests/phase5.test.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/phase5.test.js) (9/9 passed).
+  - Production build `npm run build` compiled cleanly in 2.75s with zero errors.
+
+### 71. Nested Cell Component Selection, Image (+) Trigger Isolation, Unified Settings Icon & Margin Relocation (2026-11-21)
+- **Problem**:
+  1. When selecting an `image`, `image-placeholder`, or `image with text` component located inside a table column cell `<td>`, the click hit-tested the enclosing table, selecting the entire parent table or line-items table instead of isolating the clicked component.
+  2. Clicking anywhere on an image placeholder card body triggered the native file upload modal, instead of only triggering when clicking the centered `(+)` plus button.
+  3. Floating quick action toolbars were cluttered with redundant text-labeled buttons (`"Table Properties"`, `"Line Items"`) and margin dropdown menus (`line-item-margin`, `block-spacing-align`), rather than a unified icon-driven design.
+  4. Table margin spacing controls were absent from the Table Settings modal.
+  5. On narrow columns, column action tabs (`↓ [n] 🗑 +`) had `overflow-hidden` and outer `scale-105` wrappers whose boundaries clipped the `Trash2` button, causing the tab to disappear upon hover before the click could register.
+- **Solution & Architecture**:
+  1. **Nested Cell Component Selection Priority**:
+     - In `handleCanvasClick` in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+       - Added priority checks for `data-block="image-text"`, `data-block="image-placeholder"`, and `data-block="image"` / `img` before general table selection.
+       - Selecting a nested component immediately executes `setActiveTableEl(null)`, `setActiveTableCellEl(null)`, and `activeTableCellRef.current = null`, ensuring the child component's floating toolbar and resize frame display cleanly without parent table interference.
+  2. **Image (+) Plus Upload Trigger Isolation**:
+     - Verified target matches `[data-upload-trigger="plus"], .uploader-plus-circle`.
+     - Only clicking the explicit `(+)` circle opens `openImageModalForInsert(uploader)`.
+     - Clicking the placeholder card background or body selects the component (`image-placeholder`) without opening the upload dialog.
+  3. **Unified Properties Settings Icon Across All Components**:
+     - Removed text buttons `<span>Table Properties</span>` and `<span>Line Items</span>`.
+     - Added a unified `<Settings className="h-3 w-3" />` icon button immediately adjacent to the component badge in the floating toolbar.
+     - Routes dynamically to:
+       - Line Items: `openLineItemSettingsForElement(lineItemTarget)`
+       - Table: `openTableSettingsForElement(t)`
+       - Columns: `openColumnsModalForEdit(activeBlockEl)`
+       - Button: `openButtonSettingsForElement(btn)`
+       - Image / Placeholder: `openImageSettingsForElement(img)` / `openImageModalForInsert(uploader)`
+       - Spacer: `setSpacerModalOpen(true)`
+       - Text: `openTextSettingsForElement(activeBlockEl)`
+  4. **Margin Controls Relocation Inside Settings Modals**:
+     - Removed `data-toolbar-dropdown="line-item-margin"` and the vertical spacing sections from `data-toolbar-dropdown="block-spacing-align"` from the floating toolbar.
+     - Replaced toolbar alignment dropdown with direct horizontal alignment buttons (Left, Center, Right).
+     - Added "Table Margins & Vertical Spacing" card inside the Table Settings Modal with presets (`0px (Flush)`, `4px`, `8px`, `16px`, `24px`) and top/bottom numeric inputs (`tableMarginTop`, `tableMarginBottom`), persisted to styles and `data-margin-top` / `data-margin-bottom` attributes.
+  5. **Rock-Solid Column Header Actions & Deletion Synchronization**:
+     - Mapped column header tabs against `refRow` (row with maximum logical cells) using `getTableRowLogicalCells`, properly handling tables with `colSpan`.
+     - Bound `onMouseEnter` / `onMouseLeave` to the pill itself with `minWidth: 'max-content'` and removed `overflow-hidden` so the `Trash2` button is always clickable regardless of column width.
+     - In `handleDeleteColumnAtIndex`, synchronized column deletion on line-items tables with `data-line-item-columns` metadata, disabling the target column in the configuration.
+- **Verification**:
+  - Test suites in [tests/table_nested_line_items_and_placeholders.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts) (27/27 passed), [tests/table_column_pill_clickability.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_column_pill_clickability.test.ts) (6/6 passed), and [tests/image_column_and_paste_preserve.test.ts](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/image_column_and_paste_preserve.test.ts) (5/5 passed) — total 38/38 tests passing.
+  - Production build `npm run build` (`tsc -b && vite build`) passed with zero errors in 2.73s.
+
+
+
+
+
+
+
+
+
+## 114. Align & Spacing Popover Simplification & Streamlining (Removal of Redundant Info, Default & Custom Inputs)
+
+### Overview
+Addresses user feedback regarding the `Align & Spacing` popover menu in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+- Removed redundant text descriptions (e.g. `Alignment Left`, `Target: BOTH`, `Top: 16px · Bot: 16px`) where the selected state is already communicated visually by the active buttons.
+- Streamlined vertical spacing controls by removing cluttered `[-4px Reduce]` and `[+4px Expand]` buttons.
+- Added clean `Default` (`8px (Default)` and `0px (None)`) presets and a direct `Custom Spacing (px)` numeric input with a `Set` button (and Enter key support).
+- Applied consistently across the Block Overlay Toolbar, Image Overlay Toolbar, and Top Formatting Toolbar.
+
+### Architectural & Implementation Details
+1. **Redundant Label Elimination**:
+   - In `data-toolbar-dropdown="block-spacing-align"` and `data-toolbar-dropdown="image-spacing-align"`, removed `<span className="text-[10px] text-blue-600 ...">{isCenter ? 'Center' : ...}</span>` from the `ALIGNMENT` header. The Left / Center / Right segmented buttons already highlight the active state in blue.
+   - Removed repeated `Target: BOTH` and `Top: ... · Bot: ...` subtitle rows. The `[Bottom] [Top] [Both]` segmented control and selected preset badge already clearly indicate the active side and dimension.
+2. **Simplified Vertical Spacing Presets & Custom Input**:
+   - Replaced increment/decrement step buttons with:
+     - Presets: `0px (None)`, `4px`, `8px (Default)`, `12px`, `16px`, `24px`, `36px`.
+     - Custom numeric input: `customBlockSpacingInput` state with `Set` button and Enter key handler, applying the exact value to `bottom`, `top`, or `both`.
+3. **Synchronized Across Toolbars**:
+   - Unified the popover behavior across `blockSpacingOpen`, `floatingImageAlignOpen`, and `toolbarSpacingDropdownOpen`.
+4. **Reliable Column Header Tab Hit-Testing**:
+   - Preserved `style={{ transformOrigin: 'bottom center', minWidth: 'max-content' }}` on column header tabs to ensure smooth scaling and prevent hover overlap issues.
+
+
+## 115. Table Deletion Optimization & Redundant Floating Button Removal
+
+### Overview
+Addresses user feedback where deleting a table was not working reliably, removing the redundant floating `Delete Table` text button and unifying table deletion through the standard quick toolbar delete icon:
+- **Removed Floating Delete Table Text Button**: Removed the top-right floating red button (`<span>Delete Table</span>`), which overlapped and obstructed the column tabs and hover controls.
+- **Unified Deletion Through Quick Toolbar**: The standard `Trash2` icon in Group 6 of `data-block-toolbar` now reliably handles deleting tables, nested tables, and line items.
+- **Enhanced `deleteActiveTable` & `handleDeleteActiveBlock`**:
+  - Automatically identifies parent wrappers (`[data-block="line-items"]`, `[data-block="table"]`, etc.) and removes the full container so ghost wrappers are never left behind.
+  - Gracefully sanitizes parent cells (`td, th`) when a nested table inside a cell is deleted, inserting `<p><br/></p>` so the cell does not collapse or become uneditable.
+  - Ensures clicking column tabs (`↓ [number]`) or row numbers properly synchronizes `blockOverlayRect` and `tableOverlayRect` so the quick toolbar is always visible and interactive.
+
+
+## 116. Drag and Drop Inside Table Columns & Clean Cell Placement
+
+### Overview
+Resolves user-reported issue where dragging and dropping components (e.g., Image, Text, Button, Columns, or moving existing blocks) inside a table column/cell was failing:
+- **Root Cause**:
+  1. Over-aggressive side/top/bottom table boundary threshold checks (20% or 80px) in `handleCanvasDragOver` caused almost every cell in a table (especially left/right columns or top/bottom rows) to mistakenly redirect `targetBlock` to the outer table container (`effectiveTable`) rather than `hitCell`.
+  2. In `handleCanvasDrop` and `handleSaveColumns`, major layout grids (e.g. `COLUMNS`, `TABLE`) contained early return branches that forced placement before or after the outer table even when the cursor was directly over a table cell (`td, th`).
+- **Implementation & Architecture**:
+  1. **Direct Cell Hit-Testing**: When mouse coordinates are over a table cell (`hitCell`), `handleCanvasDragOver` targets `hitCell` directly (or a child element within the cell) rather than `effectiveTable`. Only when the cursor is at the extreme outer perimeter (within 14px of the table's left/right border) does it target side-by-side table placement.
+  2. **Cell Drop Priority**: In `handleCanvasDrop`, `targetCell` is evaluated with priority. If `targetCell` is present, components (including `COLUMNS`, `BUTTON`, `IMAGE`, `TEXT`, `IMAGE+TEXT`) are placed inside `targetCell`, replacing empty placeholders or appending/inserting cleanly.
+  3. **Canvas Reorder Support**: In `handleCanvasDrop`, moving existing canvas elements into a table column now cleanly targets `targetCell` without being ejected outside the table.
+
+
+## 117. Image Margins & Vertical Spacing Controls in Image Properties
+
+### Overview
+Addresses user feedback where vertical margin controls were not available in the Image Properties modal in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+- **Feature Additions**:
+  1. Added dedicated **Image Margins & Vertical Spacing** card inside the Image Properties Modal (`imageModalOpen`).
+  2. Offers quick presets: `0px (Flush)`, `4px`, `8px (Default)`, `16px`, and `24px`.
+  3. Provides granular Top Margin (px) and Bottom Margin (px) numeric inputs (`imageMarginTop`, `imageMarginBottom`).
+  4. Fully synchronizes and extracts initial margins in `openImageSettingsForElement` from `parentBlock` or `img` inline styles and attributes (`data-margin-top`, `data-margin-bottom`).
+  5. In `handleSaveImageModal`, applies top and bottom margins across all placement modes:
+     - Inside table cells (`margin: ${imageMarginTop}px auto ${imageMarginBottom}px auto`)
+     - Standalone Full Row blocks (`marginTop`, `marginBottom`)
+     - Standard image wrapper blocks (`data-block="image"`) and inner `img` elements.
+
+
+## 118. Merge Field Listing Keyboard Navigation & Auto-Scrolling Architecture
+
+### Overview
+Resolves user-reported issue where the down arrow key (`ArrowDown`) was not working inside the merge field listing / autocomplete popover (`#inline-hash-mention-popup`) in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+
+### Root Causes
+1. **`selectedIndex` Clobbering on KeyUp**:
+   - `checkInlineHashMention()` unconditionally set `selectedIndex: 0` whenever it executed.
+   - When the user pressed `ArrowDown`, `handleKeyDown` successfully updated `selectedIndex` to `1`. However, immediately upon releasing the key, `handleKeyUp` ran `checkInlineHashMention()`, which immediately wiped `selectedIndex` back to `0`. Consequently, pressing Down Arrow appeared completely non-functional as the highlighted selection could never advance.
+2. **Focus Disconnect on Toolbar/Hint Activation**:
+   - When users opened the merge field listing via the toolbar `#` button (`triggerHashMention`) or "More" hint link, focus remained on the clicked button or `document.body` rather than `editableRef.current`. Because `handleKeyDown` was only attached to `<div ref={editableRef} ...>`, keyboard events were not captured.
+3. **Missing Auto-Scroll**:
+   - The token items list has a fixed maximum height (`max-h-[260px] overflow-y-auto`). When navigating beyond visible items (past ~6 items), the list did not auto-scroll the newly highlighted item into view, hiding the selection below the fold.
+
+### Architectural Solution & Implementation
+1. **Preserve `selectedIndex` When Query Filter Is Unchanged**:
+   - In `checkInlineHashMention()`, compared `query.toLowerCase()` against `prev.query`. If the query text did not change (e.g. arrow keys, cursor movements), `prev.selectedIndex` is preserved instead of being reset to 0. It only resets to 0 when the query filter text actually changes (e.g. typing `#in` -> `#inv`).
+2. **Bypass Navigation Keys in `handleKeyUp`**:
+   - In `handleKeyUp`, added an early exit guard: when `inlineMention.active` is true and the released key is `ArrowDown`, `ArrowUp`, `Enter`, `Tab`, `Escape`, `Home`, or `End`, it bypasses `checkInlineHashMention()`, preventing any selection clobbering.
+3. **Universal Window Keydown Listener with Capture Phase**:
+   - Added a `useEffect` on `window` listening for `keydown` with `capture: true` while `inlineMention.active` is true.
+   - Reliably captures `ArrowDown`, `ArrowUp`, `Enter`, `Tab`, `Escape`, `Home`, and `End` regardless of whether keyboard focus is currently in the editable canvas, the toolbar button, or within the popup itself.
+   - Calls `e.preventDefault()` and `e.stopPropagation()`, ensuring contenteditable caret movement or newline insertions are cleanly prevented while navigating the list.
+   - Closes the module selection dropdown first if open on `Escape`.
+4. **Auto-Scroll Selected Item Into View**:
+   - Assigned `ref={isSelected ? selectedMentionItemRef : undefined}` to the active item in the list.
+   - Added a `useEffect` triggered on `[inlineMention.active, inlineMention.selectedIndex]` that executes `selectedMentionItemRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })`.
+   - Added `onMouseEnter` to list items so mouse hover and keyboard selection remain in complete sync.
+5. **Caret-Aware Positioning for Toolbar Button**:
+   - Updated `triggerHashMention()` to inspect the current range position in `window.getSelection()`. If a caret is active inside `editableRef.current`, the popup positions neatly under the cursor instead of at a fixed coordinate.
+
+### Verification
+- Added comprehensive unit test suite in `tests/merge_field_keyboard_navigation.test.ts` (7/7 tests passing):
+  - `ArrowDown` circular wrapping navigation.
+  - `ArrowUp` circular wrapping navigation.
+  - `Home` and `End` shortcuts.
+  - Query persistence in `checkInlineHashMention` (retaining `selectedIndex` across non-query keystrokes).
+  - Navigation key guard in `handleKeyUp`.
+  - Auto-scroll `scrollIntoView` invocation.
+  - In-bounds token selection on `Enter` / `Tab`.
+- Verified production build (`npm run build`) succeeded with zero TypeScript or Vite errors.
+
+
+## 119. Drop Slot Toolbar Removal, Image Resize Quick Toolbar Integration & Nested Cell Text Selection
+
+### Overview
+Addresses user feedback on three editor interactions in [src/components/views/RichDocumentEditor.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx):
+1. **Drop Slot Option Removal**: Removed the "Drop Slot" button from the table quick toolbar.
+2. **Image Resize Option Integration**: Added an explicit **Resize** dropdown option with presets (Full Row 100%, 75%, 50%, 25%, 1:1 Square, Custom px) to the image block quick toolbar, and ensured `imageOverlayRect` is immediately calculated and set upon clicking any image so interactive corner drag handles ("Dots to Expand") always display reliably.
+3. **Nested Cell Text Selection Priority**: Fixed an issue where clicking a text component dropped inside a table column erroneously selected the parent table instead of the text component, blocking text settings and formatting.
+
+### Root Causes & Architectural Solutions
+1. **Drop Slot Removal**:
+   - The `<button title="Add Drop Area Placeholder to Cell"><span>Drop Slot</span></button>` in Group 5 of `data-block-toolbar` was redundant and removed completely to streamline the table toolbar.
+2. **Image Resize Option**:
+   - *Issue*: Previously, clicking an image only showed `Full Row` and `Crop` in `data-block-toolbar`, while the size options were buried in a floating bar that often failed to render if `imageOverlayRect` had not asynchronously updated.
+   - *Fix*:
+     - Immediately set `setImageOverlayRect(getRelativeRect(img))` in `handleCanvasClick` on image selection.
+     - Added a dedicated `Resize` dropdown button with `Scaling` icon in the quick toolbar for images. The dropdown offers:
+       - `Full Row (100% Width)`
+       - Presets: `25%`, `50%`, `75%`, `100%`
+       - `1:1 Square`
+       - `Custom Width (px)` numeric input with a `Set` button
+       - `Custom...` button to open the full Image Properties modal.
+     - Handled click-outside dismissal in `handleOutsideClick` and protected the toolbar from closing `selectedImageEl`.
+3. **Nested Cell Text Component Selection**:
+   - *Issue*: In `handleCanvasClick`, Step 4 (`target.closest('table')`) checked for tables *before* checking for text components, and Step 5 explicitly had `!textHeading.closest('td, th')`. Thus, clicking *any* text component (`[data-block="text"]`, headings, etc.) inside a table column immediately matched Step 4, selecting the entire table (`setActiveBlockEl(table); setActiveBlockType('table')`) and preventing text settings from ever opening.
+   - *Fix*:
+     - Added Step 3.95 before the table check: when a click occurs within a table cell (`td, th`), it inspects whether the target is an explicitly dropped component (`[data-block="text"]`, `[data-block="heading"]`, `[data-block="title"]`, `[data-block="columns"]`) or an inner heading/paragraph with text content.
+     - If so, it selects the nested component directly (`setActiveBlockEl(targetNestedComponent); setActiveBlockType('text'); setActiveTableEl(null);`), displays the text toolbar above the cell, and allows clicking Settings to open `openTextSettingsForElement`.
+     - Clicking table borders, cell background padding, or column/row tabs continues to select the table as intended.
+
+### Verification
+- Unit test suite added in `tests/nested_text_and_image_resize_toolbar.test.ts` (6/6 tests passing).
+- Verified all 8 editor & template test suites (96/96 tests passing).
+- Verified production build (`npm run build`) succeeded with zero errors.
+
+
+## 120. Column-Wise and Overall Table Cell Padding Controls
+
+### Overview
+Provides an intuitive and comprehensive system for users to customize cell padding either for a **particular column** (all cells in that column index across rows) or **overall** (all columns / cells across the entire table).
+
+### Locations & Interaction Points
+1. **Column Header Quick Controls Tab (`col-arrow-${colIndex}`)**:
+   - Added a dedicated **Padding** button (`SquareDashed` icon) right in each column header tab.
+   - Clicking opens a popover positioned directly over the column with:
+     - Header displaying the current padding of that column.
+     - **Scope Selector**: Switch between `Col {N} Only` and `All Columns`.
+     - **Quick Presets**: `0px (Flush)`, `4px (Tight)`, `8px (Standard)`, `12px (Normal)`, `16px (Roomy)`, `24px (Spacious)`.
+     - **Fine Adjust Buttons**: `-2px Fine`, `+2px Fine`.
+     - **Custom Exact Input**: Numeric input (px) with `Set` button.
+2. **Table Bottom Action Toolbar (`data-block-toolbar` when `isTable` is true)**:
+   - Added a dedicated **Padding** dropdown button with `SquareDashed` icon next to Height and Merge options.
+   - The dropdown includes:
+     - **Target Scope Selector**: One-click pills for `All Columns (Overall)` or any individual column (`Col 1`, `Col 2`, etc.).
+     - **Presets Grid**: Instant 1-click presets (`0px`, `4px`, `8px`, `12px`, `16px`, `24px`).
+     - **Quick Adjust**: `-4px Reduce`, `+4px Expand`, `-2px Fine`, `+2px Fine`.
+     - **Custom Exact (px)**: Numeric px input with Enter key support.
+     - **Reset**: Reset to standard 8px padding.
+3. **Table Properties & Settings Modal (`tableModalOpen`)**:
+   - Upgraded the "Cell Padding (Inner Spacing) Control" section:
+     - Added **Target Scope** dropdown allowing users to choose `All Columns (Overall Table)` or any specific column (`Column 1 Only`, `Column 2 Only`, etc.).
+     - Presets: `0px (Flush)`, `4px`, `6px`, `8px 10px (Standard)`, `12px`, `16px`.
+     - Custom numeric px input.
+     - `handleSaveTableSettings` respects `modalPaddingTargetCol`: in edit mode, if a particular column is targeted, only matching cells are updated while other columns retain their customized padding.
+4. **Core Utility Function `applyTableColumnPadding`**:
+   - Exported `applyTableColumnPadding(table: HTMLTableElement, colIndex: number | 'all', paddingValue: string | number)`.
+   - Supports:
+     - `colIndex === 'all'`: Updates all cells across all rows, sets `table[data-cell-padding]` and `cell[data-cell-padding]`.
+     - `colIndex === number`: Uses `getTableRowLogicalCells` to identify the logical column interval across rows (accurately taking `colSpan` into account), updating matching cells without touching other columns.
+     - `0px` handling: Sets `data-cell-padding="0"` and `padding: 0px` so nested blocks fit flush against cell borders.
+
+### Verification
+- Added test suite `tests/table_column_padding.test.ts` (6/6 tests passing).
+- Verified with 6 table & editor test suites (60/60 tests passing).
+- Production build (`npm run build`) succeeded with zero errors.
+
+## 121. Total Row & Column Width Protection During Table Padding Adjustments
+
+### Root Cause of Total Row / Column Collapse
+When setting overall cell padding (e.g. 4px), users observed the Total row or Total column collapsing. Investigation revealed three contributing factors:
+1. **Missing `box-sizing: border-box` on Cells**:
+   In CSS `table-layout: fixed; width: 100%;`, if table cells default to `content-box`, adding padding (e.g. 4px = 8px horizontal per cell) expands each cell beyond its assigned percentage width. Browsers compensate by squeezing the last column (in invoice tables, the **Total** column) down to minimum content or 0px.
+2. **Destructive `cell.style.cssText` and Row Truncation in `handleSaveTableSettings`**:
+   In `tableModalMode === 'edit'`, replacing `cell.style.cssText` wiped out existing `cell.style.width`, `box-sizing`, and `text-align: right`. Furthermore, looping `for (let c = 0; c < cols; c++)` over `tr.children` appended blank cells to merged rows (`colSpan > 1` such as Total rows), and `while (tbody.children.length > targetBodyRowCount) tbody.lastElementChild?.remove()` deleted summary rows if modal state row count was lower than existing rows.
+3. **Absence of Width Normalization After Padding Changes**:
+   Padding changes in the toolbar dropdown, column tabs, or properties panel did not automatically trigger `normalizeTableColumnWidths(table)` to recalculate and guarantee a strict 100.00% column distribution.
+
+### Architectural Fixes & Implementations
+1. **`applyTableColumnPadding`**:
+   - Explicitly assigns `boxSizing = 'border-box'` to every cell (both for `colIndex === 'all'` and individual column indices).
+   - Enforces `table.style.tableLayout = 'fixed'` and `table.style.boxSizing = 'border-box'`.
+   - Automatically invokes `normalizeTableColumnWidths(table)` after applying padding.
+2. **`normalizeTableColumnWidths` Hardening**:
+   - Changed column length check from `bestRow.cells && bestRow.cells.length === numCols` to `firstRowCells.length === numCols` (supporting all DOM and Mock environments).
+   - Added unmerged row fallback scan to extract existing column widths when the first row lacks explicit widths.
+   - Sets `boxSizing = 'border-box'` unconditionally on every cell in every row.
+   - For rows with `colSpan > 1` (e.g. Total rows spanning columns 1–3), computes the merged cell width as the exact sum of covered columns' percentages, ensuring the Total amount cell retains its exact allocated width.
+3. **`handleSaveTableSettings` Non-Destructive Edit**:
+   - In edit mode, styles (`padding`, `boxSizing`, `backgroundColor`, borders) are updated on individual style properties, preserving existing `cell.style.width`, `cell.style.textAlign`, and custom formatting.
+   - Employs `getTableRowLogicalCells` to map column padding accurately even across merged cells without injecting dummy `<td>`s.
+   - Removes destructive row truncation (`lastElementChild?.remove()`) so existing item and Total rows are never deleted during styling edits.
+   - Re-normalizes table column widths upon save.
+4. **`handleSetTableCellPadding` Delegation**:
+   - Refactored to delegate to `applyTableColumnPadding`, ensuring consistent behavior, `box-sizing: border-box`, and width normalization across all UI touchpoints.
+
+### Verification
+- Extended `tests/table_column_padding.test.ts` with test verifying 4px overall cell padding on a table with a Total row (`colSpan: 3` + `colSpan: 1`):
+  - Validates `padding: 4px` on all cells.
+  - Validates `box-sizing: border-box` across all cells.
+  - Validates header column percentages sum to 100%.
+  - Validates Total row widths (80% + 20% = 100%) and confirms Total row is not corrupted or truncated.
+- All test suites passing (`tests/table_column_padding.test.ts` 7/7, `tests/table_resize_and_formatting.test.ts` 11/11).
+- Full production build (`npm run build`) succeeded with zero errors.
+
+## 122. Column Padding Resolution & Preservation Inside Table and Layout Columns
+
+### Root Cause Analysis ("if i set padding, its not working inside column")
+1. **Aggressive Zero-Padding Overwrite in `sanitizeDocumentDom`**:
+   `sanitizeDocumentDom` previously searched for any `td, th` matching `cell.querySelector('[data-block]') !== null` and forcibly executed `parentCell.style.setProperty('padding', '0px', 'important')` whenever `data-cell-padding !== '0'`. When a user dropped a text block (`data-block="text"`), heading, button, or image into a table column and tried to set column padding, `syncDomContent()` immediately ran `sanitizeDocumentDom()`, wiping the padding back to `0px !important`.
+2. **Aggressive Scoped CSS Rule Overriding Inline Styles**:
+   The scoped CSS rule `[data-canvas-paper] td:has(> [data-block]), [data-canvas-paper] td:has([data-block]) { padding: 0 !important; }` applied `padding: 0 !important` to any cell containing a block component. Because CSS `!important` takes precedence over standard inline styles, setting column padding had zero visible effect.
+3. **Ancestor Table Resolution Failure**:
+   When active block focus was inside a nested element inside a table column (e.g. `<div data-block="text">`), `handleSetColumnPadding`, `handleAdjustColumnPadding`, `table-padding`, and `table-height` dropdowns attempted resolution via `activeBlockEl?.querySelector('table')` (descendant search) instead of `activeBlockEl?.closest('table')` (ancestor search). Because the active element was inside the table, `querySelector('table')` returned null, and the handler silently aborted.
+4. **Lack of First/Last Child Margin Neutralization**:
+   User-agent margins on paragraphs (`margin: 1em 0` / ~16px) inside table cells or columns masked small padding values (0px or 4px) unless `:first-child` top margin and `:last-child` bottom margin were neutralized.
+5. **Absence of Multi-Column Layout Padding Controls**:
+   Multi-column layout blocks (`data-block="columns"` and `data-col="true"`) lacked padding controls in the toolbar, modal, and spacing menus.
+
+### Key Architectural Enhancements
+1. **Sanitizer Refinement**:
+   - `sanitizeDocumentDom` now only defaults cell padding to zero for embedded `table` or `data-block="line-items"` when no custom padding was explicitly set (`!cell.hasAttribute('data-cell-padding')`).
+   - Normal components (`data-block="text"`, headings, buttons, images) inside cells never have their column padding wiped.
+2. **CSS Scoped Rules Hardening**:
+   - Removed `td:has([data-block])` from `padding: 0 !important`. Zero padding is now only enforced when explicitly marked `data-cell-padding="0"`.
+   - Added margin neutralization for first and last children inside `td, th, [data-col="true"], [data-block="columns"] > div`:
+     `*:first-child { margin-top: 0 !important; }` and `*:last-child { margin-bottom: 0 !important; }`.
+3. **Ancestor Table Lookup**:
+   - Updated `handleSetColumnPadding`, `handleAdjustColumnPadding`, `table-padding`, and `table-height` dropdowns to resolve table via:
+     `(activeBlockEl?.tagName === 'TABLE' ? activeBlockEl : activeBlockEl?.closest('table') || activeBlockEl?.querySelector('table')) || activeTableEl || activeTableCellEl?.closest('table')`.
+   - Handlers in `table-padding` explicitly pass resolved `table` to prevent resolution ambiguity.
+4. **Multi-Column Layout Padding (`applyColumnLayoutPadding`)**:
+   - Exported `applyColumnLayoutPadding(target, paddingValue, applyToAll)` applying `padding`, `box-sizing: border-box`, and `data-col-padding` attributes.
+   - Added dedicated "Padding" dropdown on multi-column toolbar (`activeBlockType === 'columns'` / `activeBlockEl?.closest('[data-col="true"]')`) supporting all columns vs single column targeting, presets (0px, 4px, 8px, 14px, 18px, 24px), and custom px input.
+   - Added Column Inner Padding presets to `columnsModalOpen`.
+5. **Inner / Column Padding in Align & Spacing Dropdown**:
+   - Added `handleSetBlockPadding(paddingVal)` and Section 3 ("Inner / Column Padding") in `block-spacing-align` menu so users can adjust padding directly for any selected element, cell, or column.
+
+### Verification
+- Added 3 new unit tests in `tests/table_column_padding.test.ts` (10/10 passed):
+  - Uniform padding across multi-column layout row.
+  - Single column padding targeting without affecting siblings.
+  - Retention of custom column padding in table cell containing nested text component.
+- All 21 tests passed (`tests/table_column_padding.test.ts`, `tests/table_resize_and_formatting.test.ts`).
+- Production build (`npm run build`) succeeded with zero errors.
+
+
+
+## 123. Component-Level vs Table Column-Level Padding Separation & 4-Sided Padding Controls
+
+### Overview & User Requirements
+- **Selected Component Padding**: Padding configured from the component spacing / alignment toolbar menu applies strictly to the selected component itself (`targetBlock = activeBlockEl?.closest('[data-block]') || activeBlockEl`) with `box-sizing: border-box`, without altering or overriding the enclosing table cell or layout column.
+- **Table Column Padding Restricted to Table Properties**: Column-level padding controls are exclusively available within table properties:
+  1. Table Toolbar "Cell & Column Padding" dropdown (`data-toolbar-dropdown="table-padding"`).
+  2. Table Settings modal ("Set a Table" / `tableModalOpen`).
+- **Per-Side Padding ("How much for each side")**: Both component padding and table column padding offer a dual-mode interface:
+  - **All Sides**: Uniform padding with standard presets (0px, 4px, 8px, 12px, 16px, 24px) and custom exact numeric input.
+  - **Each Side**: Independent numeric inputs for **Top**, **Right**, **Bottom**, and **Left** (px) with real-time canvas updates and combo shortcuts (e.g. `8px 12px` Standard, `4px 8px` Compact, `12px 16px` Spacious, `0px 8px` Flush Vertical).
+
+### Architectural Implementation
+
+1. **CSS Padding Parser (`parseCssPadding`)**:
+   - Exported `parseCssPadding(padStr: string): { top: number; right: number; bottom: number; left: number }` in `RichDocumentEditor.tsx`.
+   - Supports 1-value (`"8px"`), 2-value (`"8px 12px"`), 3-value (`"4px 8px 12px"`), and 4-value (`"4px 8px 12px 16px"`) CSS padding syntax with fallback to `{ top: 8, right: 10, bottom: 8, left: 10 }`.
+
+2. **4-Sided Table Column Padding (`applyTableColumnPadding`)**:
+   - Extended `applyTableColumnPadding(table, colIndex, paddingValue)` to accept `{ top, right, bottom, left }` objects or multi-value strings in addition to single values.
+   - Formats compound padding strings cleanly (`${t}px ${r}px ${b}px ${l}px`), assigns `box-sizing: border-box`, and marks cells with `data-cell-padding`.
+   - Supports target scope: `'all'` (overall table) or `number` (specific logical column).
+
+3. **Dedicated Component Padding (`handleSetBlockPadding` & `getActiveBlockPadding`)**:
+   - Resolves `targetBlock = (activeBlockEl?.closest('[data-block]') as HTMLElement) || activeBlockEl`.
+   - When updating a single side (`side?: 'top' | 'right' | 'bottom' | 'left'`), directly updates `style.paddingTop`, `style.paddingRight`, `style.paddingBottom`, or `style.paddingLeft`.
+   - When updating all sides or compound values, formats standard CSS padding strings while keeping `box-sizing: border-box`.
+   - Reads active padding on all 4 sides via `getActiveBlockPadding()` using `style.padding*` properties or `parseCssPadding(style.padding)`.
+
+4. **Component Alignment & Spacing Toolbar Dropdown (`block-spacing-align`)**:
+   - Replaced generic Section 3 with dedicated **Component Padding** control.
+   - Added mode toggle pill: **All Sides** vs **Each Side**.
+   - Under **Each Side**: provides 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) synchronized with `getActiveBlockPadding()`, plus quick one-click shortcuts (`Flush (0)`, `Standard (8)`, `Spacious (16)`).
+
+5. **Table Toolbar Padding Dropdown (`tablePaddingMenuOpen`)**:
+   - Added mode toggle pill: **All Sides** vs **Each Side**.
+   - Under **All Sides**: preserves existing presets (0px, 4px, 8px, 12px, 16px, 24px), fine adjust (+/-), and custom px input.
+   - Under **Each Side**: renders 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) in a 2x2 grid with live updates via `handleSetColumnPadding(tablePaddingTargetCol, ...)`, plus combo presets (`8px 12px`, `4px 8px`, `12px 16px`, `0px 8px`).
+
+6. **Table Settings Modal (`tableModalOpen`)**:
+   - Added mode toggle: **All Sides** vs **Each Side**.
+   - Under **Each Side**: renders 4 numeric inputs (`Top`, `Right`, `Bottom`, `Left`) and common combo shortcuts.
+   - Enhanced `onChange` of `modalPaddingTargetCol`: dynamically samples targeted column's existing cell padding to pre-populate inputs when switching scopes.
+   - Added `openNewTableModal` helper ensuring consistent defaults across all insert entry points.
+
+### Verification
+- **Unit Tests (`tests/table_column_padding.test.ts`)**:
+  - `parseCssPadding parses 1, 2, 3, and 4-value padding strings correctly` (Passed).
+  - `applyTableColumnPadding applies 4-side padding object across overall table` (Passed).
+  - `applyTableColumnPadding applies 4-side padding object to a specific column only` (Passed).
+  - `selected component padding applies strictly to the component without altering parent table cell` (Passed).
+  - Total: 14/14 tests passing in `tests/table_column_padding.test.ts`.
+- **TypeScript & Production Build**:
+  - `npm run build` compiled cleanly with zero errors in 3.02s.
+
+
+
+## 124. Removal of Column-Specific Padding from Quick Toolbar & First-Class 4-Sided Component Padding
+
+### Overview & User Requirements
+- **Remove Column-Specific Padding from Quick Toolbar**:
+  - The table column hover bar no longer contains the column padding button or popover (`data-col-padding-btn="true"`, `colPaddingPopoverIndex`).
+  - The Table Quick Toolbar padding menu (`tablePaddingMenuOpen`) sets table-wide overall padding (`'all'`). The Target Scope selector (`Col 1`, `Col 2`, etc.) has been removed from the quick toolbar.
+  - Column-specific padding is strictly confined to **Table Properties** ("Set a Table" / Table Settings Modal `tableModalOpen`).
+- **Dedicated Component-Specific Padding on Floating Quick Toolbar**:
+  - Added a dedicated, first-class **Padding** button (`<SquareDashed /> <span>Padding</span> <ChevronDown />`) directly on the floating quick toolbar for non-table components (`!isTable`: text, headings, buttons, images, columns, cards, spacers, line-items, etc.).
+  - Clicking opens a dedicated popover displaying:
+    - Current component padding summary badge (e.g., `8px` or `12px 24px 16px 8px`).
+    - **Mode Selector**: `Each Side` vs `All Sides` (defaults to `Each Side`).
+    - **Each Side**: 4 independent numeric inputs for **Top**, **Right**, **Bottom**, and **Left** (px) with live updates via `handleSetBlockPadding(val, side)`.
+    - **Quick Combos**: `8x12` (8px 12px), `4x8` (4px 8px), `12x16` (12px 16px), `0x8` (0px 8px).
+    - **All Sides**: Presets (0px, 4px, 8px, 12px, 16px, 24px) and custom px input.
+    - **Reset Options**: "Flush (0px)" and "Default (8px)".
+  - Component padding applies strictly to `targetBlock` (`activeBlockEl?.closest('[data-block]') || activeBlockEl`) with `box-sizing: border-box`, completely independent of any parent table cell or container.
+
+### Files Modified & Key Functions
+- `src/components/views/RichDocumentEditor.tsx`:
+  - Removed column padding button and popover from table column hover bar.
+  - Removed column scope selector from Table Quick Toolbar padding menu.
+  - Added `componentPaddingMenuOpen` dropdown on quick toolbar when `!isTable`.
+  - Initialized `componentPaddingMode` to `'sides'`.
+  - Added outside-click dismissal for `componentPaddingMenuOpen`.
+  - Hardened `handleSetBlockPadding` for per-side numeric updates and `getActiveBlockPadding`.
+- `tests/table_column_padding.test.ts`:
+  - Added unit tests verifying 4-sided component-level padding (top, right, bottom, left) independently.
+  - Added unit test verifying component padding inside multi-column slots operates strictly on the inner component.
+  - 16/16 unit tests passing.
+
+
+
+## 125. Streamlining the Main Toolbar: Removal of Redundant Controls
+
+### Overview & User Requirements
+- The user requested the removal of redundant and cluttering options from the top fixed editor toolbar (`RichDocumentEditor.tsx`):
+  1. **Letter Case Actions (`tt`, `TT`, `Tt`)**: Removed from the main toolbar. Case transformations remain accessible within Text Settings.
+  2. **Outdent & Indent Buttons (`<≡`, `>≡`)**: Removed from the lists section of the main toolbar. `Numbered List` and `Bulleted List` buttons remain intact.
+  3. **Global Component Spacing Dropdown (`Spacing v`) & Clear Formatting (`Tx`)**: Removed from the main toolbar. Component-level spacing and padding are now managed directly on the selected component via the floating quick toolbar and component settings modal.
+
+### Architectural Impact
+- Streamlined top main toolbar into clean logical groupings:
+  - Text formatting (Block Type, Font Family, Font Size, Bold/Italic/Underline/Strike, Text/Highlight Color).
+  - Alignment Dropdown (Left, Center, Right, Justify, Vertical Align).
+  - Lists (Numbered, Bulleted).
+  - Property Inserters (Link, Image Placeholder, Table, Pre-Designed Sections, Background, Document Margins).
+  - Layout Controls (Canvas Width Mode A4/Wide, Zoom Stepper, Source Code, Fullscreen).
+- Avoids UI overlap and accidental layout disruption from global formatting clear or global spacing tweaks.
+
+### Verification
+- `npm run build` compiled cleanly with zero errors in 2.81s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts` passed (17/17 tests).
+- `npx vitest run tests/table_column_padding.test.ts` passed (16/16 tests).
+
+
+
+## 126. Main Toolbar Dual-Container Layout: Right-Aligned Viewport & Canvas Controls
+
+### Overview & User Requirements
+- The user requested moving the viewport and workspace control section (`<-> A4` / `Wide`, `Zoom Stepper & Presets`, `Source Code </>`, and `Fullscreen`) strictly along the right side of the main editor toolbar.
+- Previously, all toolbar buttons were loose children in a single `flex flex-wrap` container. When the formatting controls took substantial horizontal space, the viewport controls were pushed onto an awkward second wrapped line or sat misaligned.
+
+### Architectural Implementation
+- Re-architected `data-editor-toolbar="true"` in `RichDocumentEditor.tsx` into a robust two-column flex container:
+  ```tsx
+  <div data-editor-toolbar="true" className="shrink-0 bg-card border-b border-border/70 px-2 py-1.5 flex items-center justify-between gap-2 select-none text-foreground overflow-visible relative z-40 shadow-xs min-w-0">
+    {/* Left Section: Document Formatting & Inserter Tools */}
+    <div className="flex items-center gap-1 flex-1 min-w-0 flex-wrap overflow-visible">
+      ...
+    </div>
+
+    {/* Right Section: Viewport Mode, Zoom Controls, Source Code & Fullscreen */}
+    <div className="flex items-center gap-1 shrink-0 ml-auto pl-1.5 border-l border-border/60 self-center">
+      ...
+    </div>
+  </div>
+  ```
+- **Guaranteed Right-Docking**:
+  - The left section has `flex-1 min-w-0 flex-wrap`, containing all document formatting, typing, styling, alignment, lists, and inserter tools.
+  - The right section has `shrink-0 ml-auto pl-1.5 border-l border-border/60 self-center` without `flex-wrap`, strictly docking `<-> A4 / Wide`, `100% Zoom`, `</>`, and `Fullscreen` along the right edge of the toolbar.
+  - Removes the floating separator and ensures persistent right alignment across all screen widths and sidebar states.
+
+### Verification
+- `npm run build` compiled cleanly with 0 errors in 2.74s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts tests/table_column_padding.test.ts tests/editor_canvas_space.test.ts` passed 38/38 tests.
+
+
+
+## 127. Removal of Redundant Bottom Action Icons from Component Left Panel
+
+### Overview & User Requirements
+- The user requested removing the redundant bottom icon controls row from the template left sidebar/drawer (`All Components` panel in `RichDocumentEditor.tsx`):
+  1. **Designer Help (`?` / HelpCircle)**: Alert popup for designer help removed.
+  2. **Toggle Split View (`[|]` / Columns)**: Split view toggle button removed. View mode controls are cleanly handled via the main toolbar and responsive layout.
+  3. **Toggle Fullscreen (`Maximize2`)**: Redundant fullscreen button removed from the sidebar. Fullscreen is already conveniently accessible at the top-right of the main toolbar.
+
+### Architectural Impact
+- The left sidebar (`All Components` panel) now ends cleanly after the merge token / hashtag hint box without unnecessary bottom icon clutter.
+- Removed unused `HelpCircle` icon import from `lucide-react`.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.75s.
+- `npx vitest run tests/component_toolbars_grouping.test.ts tests/table_column_padding.test.ts tests/editor_canvas_space.test.ts` passed 38/38 tests.
+
+
+
+## 128. Modern Streamlined Application Appearance & Themes Page
+
+### Overview & User Requirements
+- The previous Appearance & Themes tab in `SettingsView.tsx` consumed massive vertical height (~1,100 lines of JSX, thousands of pixels of scrolling) with oversized cards, repetitive paragraphs of explanatory text, and bulky visual previews.
+- The user requested a streamlined, space-efficient redesign following modern SaaS standards:
+  1. **Display Mode**: Simplified to clean Sun / Moon icons in a compact segmented toggle with zero verbose explanatory paragraphs.
+  2. **Curated Modern Theme Presets**: Replaced the 7 large multi-line cards with a sleek, space-saving dropdown. In closed state, only the selected theme preset (with its primary + accent color dots and name) is shown in the UI. Clicking reveals the clean options menu with swatches, allowing one-click selection.
+  3. **Elimination of Verbose Explanations**: Removed wordy tutorial filler paragraphs across the entire tab, adopting standard macOS/SaaS setting rows (concise title on left, compact control on right).
+  4. **Typography & Scale**: Replaced 9 massive font cards with a styled `<select>` dropdown previewing each font face, and condensed font size scales into compact segmented buttons (`Compact (13.5px)`, `Balanced (15px)`, `Comfortable (16px)`, `Large (17.5px)`), keeping a 1-line isolation guarantee notice for `unified_product_typography.test.ts`.
+  5. **Page Layout & Rounding**: Streamlined Content Width and Corner Rounding into compact segmented buttons.
+  6. **Sidebar Navigation & Action Buttons**: Structured into clean, grouped cards with compact select dropdowns and segmented controls.
+  7. **Modal Overlay & Freeze Studio**: Replaced 12-column layout and simulation graphics with compact tint selector, opacity slider, blur buttons, and direct "Test Live Freeze" modal launcher.
+
+### Architectural Impact
+- Reduced vertical footprint by ~75% without compromising any styling capability or setting persistence.
+- Added `themePresetDropdownOpen` state, ref, and outside click listener in `SettingsView.tsx`.
+- All backend theme sync (`/api/v1/layouts/theme`) and local storage contracts remain 100% compatible.
+
+### Verification
+- `npm run build` compiled with 0 errors in 3.02s (`tsc -b && vite build`).
+- Vitest suites passed 16/16 tests (`tests/unified_product_typography.test.ts`, `tests/layouts_and_theme.test.js`, `tests/theme_persistence_cross_session.test.js`).
+
+
+
+
+
+
+## 129. Isolated Image Selection, Resize Handles & Sizing Controls inside Image-Text and Table Cells
+
+### Overview & User Requirements
+- The user reported: *"image resize option not coming for image, not able to select image alone"*.
+- When an image existed inside an `image-text` component (`[data-block="image-text"]`) or inside a table cell (such as the company logo next to legal name and GSTIN in the invoice header):
+  1. Clicking directly on the image was intercepted by the parent `image-text` block handler, which reset `selectedImageEl` to `null` and selected the entire `image-text` row container instead of the image alone.
+  2. The interactive 4-corner image resize overlay (`data-image-overlay="true"`) with drag handles was not rendered.
+  3. The quick toolbar did not show the dedicated Image "Resize" dropdown.
+  4. Resizing an image inside `image-text` was restricted by a fixed 56px column width and overflow constraints, preventing enlargement.
+
+### Key Architectural Fixes in `RichDocumentEditor.tsx`
+1. **Prioritized Direct Image Selection (`Step 0.04`)**:
+   - In `handleCanvasClick`, placed image detection (`clickedImg = target.closest('img') || ...querySelector('img')`) *before* `image-text` block detection (`Step 0.05`) and table cell detection (`Step 3.95`).
+   - Clicking an image directly sets `selectedImageEl(clickedImg)`, `setImageOverlayRect(getRelativeRect(clickedImg))`, and `setActiveBlockType('image')`.
+   - Suppresses table toolbar activation (`setActiveTableEl(null)`) while preserving the cell reference (`setActiveTableCellEl(cell)`).
+2. **Interactive 4-Corner Image Resize Overlay**:
+   - `data-image-overlay="true"` activates directly around the selected image with 4 corner dots (`nw`, `ne`, `sw`, `se`) and floating action bar (Full Row, Settings, Crop, Size dropdown, Align & Spacing, Layout, Delete).
+3. **Dynamic Flex Column Expansion in `handleStartResize` & Presets**:
+   - When resizing an image inside `[data-block="image-text"]`, `maxConstraintWidth` dynamically uses the available row width rather than the old fixed 56px column width.
+   - During dragging or preset application (`applyImageWidthPreset`, `applyImageSquarePreset`, `handleApplyCustomImageWidth`), `imageCol` dynamically updates its `flex`, `width`, and `maxWidth`, while the sibling `textCol` automatically adjusts its `maxWidth` (`calc(100% - ${newWidth + 10}px)`).
+   - Added a Custom Width (px) input row with "Set px" button directly inside the floating Size dropdown.
+4. **Toolbar Image Resize Access**:
+   - `activeBlockType === 'image'` surfaces the Dedicated Image Resize Dropdown with Full Row, 25%, 50%, 75%, 100%, 1:1 Square, and custom px inputs.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.81s (`tsc -b && vite build`).
+- Vitest suites passed 63/63 tests across 7 test files (`tests/table_nested_component_selection.test.ts`, `tests/nested_text_and_image_resize_toolbar.test.ts`, `tests/component_toolbars_grouping.test.ts`, `tests/table_column_padding.test.ts`, `tests/editor_canvas_space.test.ts`, `tests/template_create_modal_lifecycle.test.ts`, `tests/template_save_and_highlight.test.ts`).
+
+
+
+
+
+
+## 130. Component-Level Padding Preservation in Printouts, Previews & Downloadable Invoices
+
+### Overview & User Requirements
+- The user reported: *"in print page the component level padding are not applied. in tempate page its applied. fix this and reflect the sam ein the downloadable invoice preview and template preview pages"*.
+- In `RichDocumentEditor.tsx`, component padding (configured on `image-text`, `text`, `heading`, `columns`, `table`, etc. via the quick toolbar `Padding v` dropdown with uniform or per-side values) rendered properly in the canvas.
+- However, in:
+  1. Print output (`window.print()` / print window)
+  2. Downloadable invoice preview & PDF generator (`InvoicePreviewModal.tsx`, `clientPdfDownload.ts`, `server/services/documentEngine.js`)
+  3. Template preview pages (`TemplateBuilderView.tsx` preview modal and `InvoiceDetailView.tsx` preview tab)
+  The padding disappeared because layout sanitizers and reset stylesheets stripped the inline padding styles.
+
+### Root Cause Analysis
+1. **Destructive Regex in `sanitizeDocumentHtml`**:
+   - Both in `clientPdfDownload.ts` and `server/services/documentEngine.js`, `sanitizeDocumentHtml` previously stripped the entire `style` attribute on `<div data-block="image-text">`, wiping out all `padding`, `padding-top`, `padding-right`, `padding-bottom`, `padding-left`, backgrounds, margins, and custom styles.
+   - It also hardcoded inner image columns and `img` tags to `54px`, overriding user-configured dimensions.
+2. **Missing `!important` & CSS Resets**:
+   - `handleSetBlockPadding` previously set `.style.paddingTop = ...` without `!important`, making it vulnerable to container resets.
+   - Elements carrying `data-component-padding` were not converted into inline `!important` padding styles in compiled print and preview HTML.
+
+### Key Architectural Fixes
+1. **Preserving Component Padding in `sanitizeDocumentHtml`**:
+   - In both `src/lib/clientPdfDownload.ts` and `server/services/documentEngine.js`:
+     - Parses existing padding styles and `data-component-padding` attribute (`T R B L` or single value) on `data-block="image-text"`, injecting them with `!important` and `box-sizing: border-box !important`.
+     - Preserves custom image column widths/flex and allows `img` to fit its column dynamically.
+     - Global pass for all elements carrying `data-component-padding`: converts attribute values into inline `padding-*` with `!important` and `box-sizing: border-box !important`, preserving all other inline styles.
+2. **Enforcing `!important` in `RichDocumentEditor.tsx`**:
+   - In `handleSetBlockPadding`, updated `.setProperty('padding-top', ..., 'important')` etc. and `box-sizing: border-box !important` so that inline styles written to the DOM are immediately resilient.
+3. **Print & Preview Stylesheet Parity**:
+   - Added `[data-component-padding] { box-sizing: border-box !important; }` across `prepareHtmlForClientPdfCapture` (`clientPdfDownload.ts`), `compileTemplateHtml` & `prepareHtmlForPdf` (`documentEngine.js`), `InvoicePreviewModal.tsx`, and `TemplateBuilderView.tsx`.
+
+### Verification
+- `npm run build` compiled with 0 errors in 2.74s (`tsc -b && vite build`).
+- Vitest suites passed 34/34 tests (`tests/table_column_padding.test.ts`, `tests/table_nested_component_selection.test.ts`, `tests/pdf_render_parity.test.ts`).
+
+
+
+## 131. Document Watermark System: Streamlined Transparent Background Overlay with % Dimensions
+
+### Overview & User Requirements
+- The user requested:
+  *"water mark should be placed in trasparant to the content, places only on top center or center. no other ways. Just allow user to enter % of width and height. Layer Order always , behid document conten but shoudl be transparent. ROtation option should be minimal. Reduce the too much options and simplyfy the water mark settings"*
+- The document watermark architecture was simplified and hardened across the entire system:
+  1. **Strict 2-Position Placement**:
+     - Watermarks can only be placed at **`center`** (Center of Page, `top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(...)`) or **`top-center`** (Top Center, `top: 18%; left: 50%; transform: translate(-50%, -50%) rotate(...)`).
+     - Legacy 3x3 grid and tiled repeating patterns were removed to provide a clean, predictable layout.
+     - `top-center` uses relative percentage coordinates (`top: 18%`) with `translate(-50%, -50%)`, ensuring the watermark stays within the upper portion of the page without clipping off the top or collapsing in mini-preview modals.
+  2. **Percentage-Based Dimensions (% of Page Width & Height)**:
+     - User enters clean `%` values for `watermarkWidth` (e.g., 40%, 60%, 80%, 100%) and `watermarkHeight` (e.g., Auto, 30%, 50%, 80%).
+     - Text watermarks scale automatically to the specified percentage width via SVG viewBox (`viewBox="0 0 1000 260"`), ensuring crisp vector rendering at any scale without line wraps or awkward font metrics.
+     - Text watermarks define `aspect-ratio: 1000 / 260` when height is `auto`, eliminating circular layout dependencies on SVG child elements.
+     - Image watermarks scale cleanly inside the container with `object-fit: contain`.
+  3. **Guaranteed Transparent Background Layer & Visibility**:
+     - Layer order is always fixed **Behind Document Content** (`z-index: 0`).
+     - `pointer-events: none` and `user-select: none` ensure the watermark never intercepts clicks or obscures text.
+     - In `InvoicePreviewModal.tsx`, `invoice-template-render-container` and `.swipe-invoice-sheet` backgrounds were explicitly styled with `background: transparent !important`, preventing opaque `#ffffff` container blocks from covering and burying the watermark.
+     - In `server/routes/documents.js`, fixed the database query from non-existent `organization_layout_settings` to `page_layouts`, and updated the injection condition to `!compiledHtml.includes('data-watermark=')` (preventing false negatives caused by CSS `.watermark-overlay`), injecting the watermark inside `.swipe-invoice-sheet` for seamless server PDF compilation.
+     - In `server/routes/layouts.js`, enabled query parameter fallback (`req.query.entityType`, `req.query.layoutType`) to ensure `DOCUMENT_SETTINGS` are always saved under the correct layout type.
+     - Added dual-casing persistence helpers `saveModuleDocumentSettings` and `loadModuleDocumentSettings` to ensure settings are preserved whether keyed by `INVOICES` or `invoices`.
+  4. **Minimal Rotation Controls**:
+     - Replaced -180° to +180° range slider with 3 minimal options:
+       - **Diagonal (-35°)**: Standard diagonal invoice watermark.
+       - **Horizontal (0°)**: Clean straight watermark.
+       - **Slanted (-45°)**: Classic stamp angle.
+  5. **Transparent Opacity (0% - 100%)**:
+     - Smooth slider (0% to 100%) and one-click presets (`10% Faint`, `18% Default`, `30% Clear`, `50% Prominent`).
+  6. **Unified UI Across All Modals**:
+     - **`WatermarkEditorModal.tsx`**: Lightweight studio modal accessible directly from the visual document designer toolbar.
+     - **`DocumentSettingsModal.tsx`**: Standardized module-level document settings with identical streamlined controls and live sheet preview.
+     - **`server/services/documentEngine.js`**: Server PDF compilation engine updated to exact parity with percentage dimensions, center/top-center positions, and `z-index: 0`.
+
+### Architectural Implementation
+1. **`src/lib/watermarkHelper.tsx`**:
+   - `formatPercentDimension(val, defaultVal)`: Formats numeric, string, or keyword inputs into valid percentages clamped between 1% and 100%, or `'auto'`.
+   - `resolveWatermarkConfig(raw)`: Enforces `watermarkLayer: 'behind'`, clamps opacity between 0 and 100, restricts position to `'center'` or `'top-center'`, and sets default dimensions to `watermarkWidth: '60%'`, `watermarkHeight: 'auto'`.
+   - `getWatermarkPlacementStyles(position, rotation)`: Maps `'center'` and `'top-center'` into CSS coordinates and transform strings.
+   - `generateWatermarkHtml(rawConfig)`: Produces HTML strings for print windows with `z-index: 0`, percentage width/height, and inline SVG text / image.
+   - `DocumentWatermarkDisplay`: React component for interactive template canvas and document settings live previews.
+2. **`src/components/common/WatermarkEditorModal.tsx` & `DocumentSettingsModal.tsx`**:
+   - Minimalist controls: Type switch (Text vs Image), Text input / Presets / Color swatches OR Image upload / Company logo / Grayscale, Placement (Center vs Top Center), Width % and Height % with quick pills, 3-button rotation, and 0-100% opacity slider.
+3. **`server/services/documentEngine.js`**:
+   - `generateServerWatermarkHtml`: Strict parity with client generator for Puppeteer PDF exports.
+
+### Verification
+- `npm run build` compiled with 0 errors (`tsc -b && vite build`).
+- Vitest suites passed 20/20 tests across `tests/watermark_customization.test.ts` and `tests/module_document_settings.test.js`.
+
+---
+
+## Document Watermark Transparency & Table Background Normalization (November 2026)
+
+### Problem & User Request
+- *User report*: `"partial water mark hided behid the top table, Fix them"` (with screenshots showing the watermark cut off at the border of the upper table).
+- *Root Cause Analysis*:
+  - When watermarks are layered behind document content (`z-index: 0`), any table, row (`<tr>`), cell (`<td>`, `<th>`), card wrapper (`.bank-details-box`, `.totals-bank-grid`, `.grand-total-row`, `[data-col="true"]`), or section container with an opaque solid white background (`background: #ffffff`, `rgb(255, 255, 255)`, `background-color: white`, or `#f8fafc`) completely covers the portion of the watermark directly beneath it.
+  - In standard document templates and canvas table insertion defaults, `tableRowBgColor` had defaulted to `#ffffff` and `<tr>`/`<td>` tags were emitted with inline styles `style="background-color: rgb(255, 255, 255);"` or `#ffffff`.
+  - While line items tables often had transparent row backgrounds, upper tables (such as Header grids, Bank Details, Totals cards, and Signatory boxes) had solid white backgrounds, resulting in the top half of the watermark (logo, circular emblem, upper text) being obscured while the bottom half was visible through the lower line-item table.
+
+### Solution & Engineering Implementation
+1. **Scoped Transparency Rules in Document Canvas (`RichDocumentEditor.tsx`)**:
+   - In `scopedCss`, injected high-specificity rules targeting `[data-canvas-paper]`:
+     - Forces `background-color: transparent !important; background: transparent !important;` on `.swipe-invoice-sheet`, `[data-canvas-root]`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `td`, `th`, `[data-block="table"]`, `[data-block="totals"]`, `[data-block="line-items"]`, `[data-block="columns"]`, `[data-col="true"]`, `.totals-bank-grid`, `.bank-details-box`, `.bank-content-flex`, `.left-pane`, `.right-pane`, `.header-top-bar`, `.header-grid`, `.company-col`, `.customer-col`, `.invoice-meta-col`, `.grand-total-row`, `.calc-row`, `.footer-sign-row`, `.footer-sign-box`, and `.footer-left-notes`.
+     - Automatically overrides any inline styles with `rgb(255, 255, 255)`, `#ffffff`, `white`, `#f8fafc`, or `rgb(250, 250, 250)` unless marked with `data-custom-bg="true"` (leaving standalone `img` elements like QR codes and image uploaders intact).
+   - In `RichDocumentEditor.tsx`, updated `tableRowBgColor` state default from `#ffffff` to `'transparent'`.
+   - In table cell fill tool (`cellBgMenuOpen`), when the user sets an intentional custom non-white color, sets `data-custom-bg="true"`; when setting `'transparent'` or `#ffffff`, removes `data-custom-bg`.
+
+2. **Template Rendering Container & Print Normalization (`InvoicePreviewModal.tsx`)**:
+   - Updated `extraA4Css` in `InvoicePreviewModal.tsx` to set `background-color: transparent !important;` on `.invoice-template-render-container` and all tables, rows, cells, and containers inside it.
+   - Updated `handlePrint` print window stylesheets (`printWin.document.write`) so that `.sheet`, `table`, `th`, `td`, and `.total-box` have `background: transparent !important;`.
+
+3. **HTML Sanitization Pipeline (`src/lib/clientPdfDownload.ts` & `server/services/documentEngine.js`)**:
+   - Enhanced `sanitizeDocumentHtml`:
+     - Converts opaque white and off-white backgrounds (`#ffffff`, `white`, `rgb(255, 255, 255)`, `#f8fafc`, `rgb(250, 250, 250)`) on `<table\b`, `<(td|th)\b`, and `<tr\b` into `background-color: transparent` unless `data-custom-bg="true"` is present.
+     - Preserves user-defined custom colored accents (`data-custom-bg="true"`) and QR code backgrounds.
+
+4. **Server PDF Print Override Styles (`server/services/documentEngine.js`)**:
+   - Updated `pdfPrintCss` in `documentEngine.js` with matching transparent rules for `.swipe-invoice-sheet`, tables, rows, cells, totals cards, and wrappers so downloaded PDFs reflect the full, uninterrupted watermark.
+
+5. **Default Template CSS Update (`src/lib/defaultInvoiceTemplate.ts`)**:
+   - Updated `SWIPE_GRID_TEMPLATE_CSS`:
+     - `.swipe-invoice-sheet` background set to `transparent`.
+     - `.items-grid-table th` background set to `transparent`.
+     - `.grand-total-row` background set to `transparent`.
+
+6. **Database Stored Template Normalization**:
+   - Cleaned existing templates in `document_templates` table (`Standard Tax Invoice new 1`, `Standard Tax Invoice`, `Default Invoice for orders`, `Clean Grid Tax Invoice`), updating inline `background-color: rgb(255, 255, 255)` to `transparent`.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_transparency.test.ts` passed (3/3 tests), validating `sanitizeDocumentHtml` conversions and CSS rules.
+  - `tests/watermark_customization.test.ts` passed (16/16 tests).
+  - `tests/module_document_settings.test.js` passed (4/4 tests).
+  - Overall test suite passed 23/23 tests.
+- Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).
+
+
+## [2026-11-24] Document Watermark Relocation to Document Settings & Vertical Placement Options (Mid 50%, Top 10%, 20%, 30%)
+
+### Problem & User Request
+- *User report*:
+  1. `"Move water mark option inside document settings> not in the template"`
+  2. `"instead of top center and center. Place them at mid and give option set top  : 10% or 20% or 30% as and option"`
+
+### Root Cause & User Intent
+- Watermarks previously had an entry point in the Template Editor sidebar (`WATERMARK` component tile in `RichDocumentEditor.tsx`), which gave the confusing impression that watermarks were a template block. Watermark settings logically belong to the module's Document Settings (alongside Margins, Page Size, Header/Footer, File Naming).
+- For positioning, the previous binary options (`center` and `top-center`) were rigid and did not offer predictable vertical offsets. The user requested watermarks to be positioned horizontally at mid (`left: 50%`) with selectable vertical offset options: **Mid (50%)**, **Top: 10%**, **Top: 20%**, and **Top: 30%**.
+
+### Solution & Engineering Implementation
+1. **Document Settings Modal (`DocumentSettingsModal.tsx`)**:
+   - Promoted Watermark to a dedicated primary tab: `Tab 2: Watermark` with `Stamp` icon (`activeTab === 'watermark'`).
+   - Integrated tab search routing: searching for `"watermark"` activates the Watermark tab directly.
+   - Refactored Placement options into a 4-button selector:
+     - `Mid (50%)` (`watermarkPosition: 'mid'`)
+     - `Top: 10%` (`watermarkPosition: '10%'`)
+     - `Top: 20%` (`watermarkPosition: '20%'`)
+     - `Top: 30%` (`watermarkPosition: '30%'`)
+   - Maintained all existing watermark controls (Type, Text presets/custom, Image/Logo, Width %, Height %, Opacity %, Rotation) and live mini sheet preview.
+
+2. **Template Editor Simplification (`RichDocumentEditor.tsx`)**:
+   - Removed the `WATERMARK` tile from the Components sidebar palette.
+   - Removed `handleInsertComponentTile('WATERMARK')` handler and `watermarkModalOpen` state.
+   - Removed `<WatermarkEditorModal ... />` markup and its import.
+   - Preserved `<DocumentWatermarkDisplay config={editorWatermarkConfig} />` behind the template canvas so that whatever watermark is configured in Document Settings displays faithfully behind the document blocks in real-time.
+   - Added `module_document_settings_updated` event listener to immediately re-sync `editorWatermarkConfig` without page reload when document settings are saved.
+
+3. **Watermark Helper & Server Engine Alignment (`src/lib/watermarkHelper.tsx` & `server/services/documentEngine.js`)**:
+   - Extended `WatermarkPosition` type and resolution logic to support `'mid'`, `'10%'`, `'20%'`, `'30%'` (with backwards compatibility mapping `'top-center'`/`'top'` to `'20%'` and `'center'` to `'mid'`).
+   - Standardized `getWatermarkPlacementStyles` and `generateServerWatermarkHtml`:
+     - Horizontal position: `left: 50%` with `transform: translate(-50%, -50%) rotate(${rotation}deg)`.
+     - Vertical position: `top: 50%` (for `'mid'`), `top: 10%`, `top: 20%`, `top: 30%`.
+   - Updated `saveModuleDocumentSettings` to dispatch `module_document_settings_updated` CustomEvent on `window`.
+
+4. **Watermark Studio Modal (`WatermarkEditorModal.tsx`)**:
+   - Updated placement controls to match the exact 4-button options: `Mid (50%)`, `Top: 10%`, `Top: 20%`, `Top: 30%`.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_customization.test.ts` (16/16 tests passed).
+  - `tests/watermark_transparency.test.ts` (3/3 tests passed).
+  - `tests/module_document_settings.test.js` (4/4 tests passed).
+  - Full suite passed 23/23 tests.
+
+
+## [2026-11-24] Document Watermark True Transparency Overlays & Background Bleed Fix
+
+### Problem & User Report
+- *User report*: `"Water mark not coming like transparent but loading in the background, Fix this."`
+- *Symptoms & Root Cause*:
+  1. In the Invoice Preview Modal (`InvoicePreviewModal.tsx`), the template render container (`.invoice-template-render-container`) was rendered at `z-index: 10`, while the watermark was trapped behind it at `z-index: 0`.
+  2. The scoped template CSS replacement of `body { background-color: #ffffff; }` resulted in `.invoice-template-body-wrap { background-color: #ffffff; }`, creating an opaque solid white overlay that completely obscured the watermark underneath.
+  3. Image watermarks uploaded with solid white background canvases (such as JPEGs or non-clipped PNGs) lacked blending, resulting in solid background boxes instead of transparent text/logo marks.
+  4. The layout API endpoint (`GET /api/v1/layouts`) queried `page_layouts` without `ORDER BY updated_at DESC LIMIT 1`, causing older default rows to be returned rather than newly customized settings.
+
+### Solution & Engineering Implementation
+1. **True Transparent Blend Mode (`mix-blend-mode: multiply`)**:
+   - Updated `DocumentWatermarkDisplay` ([watermarkHelper.tsx](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/watermarkHelper.tsx)) and `generateWatermarkHtml` / `generateServerWatermarkHtml` ([documentEngine.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)):
+     - Added `mixBlendMode: 'multiply'` and `pointerEvents: 'none'`.
+     - In multiply blend mode, all white/light pixels in watermark images or stamps become 100% transparent ($1.0 \times \text{Backdrop} = \text{Backdrop}$), while dark text, numbers, and lines on the invoice remain crisp and legible ($0 \times \text{Watermark} = 0$).
+2. **Elevated Floating Z-Index (`z-index: 15`)**:
+   - Elevated watermark layer from `z-index: 0` to `z-index: 15`.
+   - Floats above template containers (`z-index: 10`) while `pointer-events: none` ensures zero interference with user clicks, text selection, and form interactions.
+3. **Template Body Wrap Sanitization (`InvoicePreviewModal.tsx`)**:
+   - Added `.invoice-template-body-wrap` to the high-specificity transparent CSS rules in `extraA4Css`.
+   - Sanitized regex replace of `body { ... }` to strip any `background-color` and force `background: transparent !important;`.
+4. **Layout Query Sorting (`server/routes/layouts.js`)**:
+   - Added `ORDER BY updated_at DESC LIMIT 1` on `SELECT * FROM page_layouts` to ensure the most recently saved document settings and watermark branding are consistently fetched.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest tests:
+  - `tests/watermark_customization.test.ts` (16/16 tests passed).
+  - `tests/watermark_transparency.test.ts` (3/3 tests passed).
+  - `tests/module_document_settings.test.js` (4/4 tests passed).
+  - Full suite passed 23/23 tests.
+- Backend API verified healthy on port 3000 (`/api/v1/health` 200 OK).
+
+
+## [2026-11-24] Invoice Preview Line Items Restoration, Sheet Wrapper Reparenting & Watermark Server Parity
+
+### Problem & User Report
+- *User Screenshot 1*: Template canvas in `RichDocumentEditor.tsx` showed the line items table placed below the Bank Details, Notes, and Signature row. Watermark ("AK MILLET SNACKS - சுவையோடு ஆரோக்கியம்") was visible in the editor canvas.
+- *User Screenshot 2*: Invoice Preview Modal (`InvoicePreviewModal.tsx`) for `INV-2026-001` displayed the header and totals & bank details, but the entire lower half of the page was a blank white box — the line items table, notes, signatures, and watermark were all missing or clipped.
+- *Root Causes*:
+  1. **Premature Sheet Wrapper Closure in PostgreSQL**: In template `a3333333-3333-3333-3333-333333333333` ("Default Invoice for orders"), `<div class="swipe-invoice-sheet">` was closed with `</div>` before `<table class="items-grid-table">`. Because `.swipe-invoice-sheet` in CSS has `min-height: 1123px !important;` and `.footer-sign-row` has `margin-top: auto !important;`, the entire sheet expanded to fill 1123px, leaving a ~700px empty gap where the table was missing, and the table itself was placed outside the sheet beyond 1123px, where it was clipped by `overflow: hidden`.
+  2. **Editor Block Reparenting & Rogue Attributes**: In `RichDocumentEditor.tsx`, dragging blocks had appended the table as a sibling to `.swipe-invoice-sheet` and marked the sheet with `data-block="text"`, preventing drop candidate unwrapping.
+  3. **Watermark Missing in Template Preview Route**: `POST /api/v1/templates/:id/preview` in `server/routes/templates.js` compiled the template without querying `DOCUMENT_SETTINGS` from `page_layouts` or injecting `generateServerWatermarkHtml`, unlike `server/routes/documents.js`.
+  4. **Client-Side State Synchronization Delay**: `InvoicePreviewModal.tsx` initialized `docSettings` with `showWatermark: false` and relied solely on an asynchronous network fetch that required `companyId`.
+
+### Solution & Engineering Implementation
+1. **Template Structure Healing & Repair**:
+   - Repaired template `a3333333-3333-3333-3333-333333333333` in PostgreSQL: moved `<table class="items-grid-table">` back into its proper position inside `<div class="swipe-invoice-sheet">` between `header-grid` and `totals-bank-grid`.
+   - Removed rogue `data-block="text"` on `<div class="swipe-invoice-sheet">`.
+   - Added auto-healing logic in `compileTemplateHtml` (`server/services/documentEngine.js`) to automatically detect and reparent any items table placed outside `.swipe-invoice-sheet` before `totals-bank-grid`.
+2. **Editor Clean HTML Normalization (`RichDocumentEditor.tsx`)**:
+   - In `getCleanHtml`, if `.swipe-invoice-sheet` is present, any sibling blocks placed outside `.swipe-invoice-sheet` are automatically reparented inside the sheet before `totals-bank-grid` or `footer-sign-row`, and `data-block` is removed from `.swipe-invoice-sheet`.
+3. **Template Preview Watermark Parity (`server/routes/templates.js`)**:
+   - Updated `POST /api/v1/templates/:id/preview` to fetch `DOCUMENT_SETTINGS` for the module from `page_layouts` and inject `generateServerWatermarkHtml(moduleDocSettings.branding)` into `renderedHtml` if watermark is enabled.
+4. **Instant Preview Watermark State Sync (`InvoicePreviewModal.tsx`)**:
+   - Initialized `docSettings` state directly from `loadModuleDocumentSettings(moduleKey)` to eliminate first-render blank watermark flicker.
+   - Added `module_document_settings_updated` event listener to immediately re-sync watermark styling and placement without requiring a page refresh.
+   - Updated layout fetch to execute whenever `token` is available, without blocking on optional `companyId`.
+   - Guarded `<DocumentWatermarkDisplay>` to avoid duplicate rendering when server-injected watermark markup (`data-watermark=`) is already present.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) passed with zero errors.
+- Vitest suite `tests/watermark_customization.test.ts` passed (16/16 tests).
+- Verified `/api/v1/templates/a3333333-3333-3333-3333-333333333333/preview` with invoice `INV-2026-001`: Watermark, Header, Line Items Table, Totals & Bank Details, and Signatures all render in correct order and with proper transparency.
+
+
+## [2026-11-24] Default Watermark Disablement & Plain Template Editor Canvas Enforcement
+
+### Problem & User Request
+- *User instructions*:
+  1. `"By default there should not be any water mark."`
+  2. `"In template editor there should not have any water mark, it should be plain"`
+
+### Solution & Engineering Implementation
+1. **Plain Template Editor Canvas (`RichDocumentEditor.tsx`)**:
+   - Removed `<DocumentWatermarkDisplay config={editorWatermarkConfig} />` from the canvas paper wrapper.
+   - Removed `editorWatermarkConfig` state, `syncWatermark` effect, and all watermark helper imports.
+   - The template designer canvas is now completely plain and uncluttered, showing only document blocks and line items.
+2. **Default Watermark Disablement Across System**:
+   - Ensured default `showWatermark` is strictly `false` across all layers:
+     - `DEFAULT_WATERMARK_CONFIG` in `src/lib/watermarkHelper.tsx` (`showWatermark: false`).
+     - `getDefaultSettingsForModule` in `src/components/common/DocumentSettingsModal.tsx` (`showWatermark: false`).
+     - `getDefaultLayoutForEntity` in `server/routes/layouts.js` (`showWatermark: false`).
+   - Updated existing `page_layouts` records in PostgreSQL so `settings.branding.showWatermark` is `false` by default.
+   - Watermarks now only activate when the user explicitly enables them in Document Settings > Watermark tab.
+
+### Verification
+- `npm run build` (`tsc -b && vite build`) succeeded with 0 errors.
+- Vitest test suite `tests/watermark_customization.test.ts` passed 16/16 tests.
+- Template editor verified plain with zero watermark rendering.
+
+
+## [2026-11-24] UPI ID Verification in Payment Settings & Dynamic Bill Payment QR Generation on Invoices
+
+### Problem & User Request
+- *User instructions*:
+  1. `"have an option to enter UPI ID in the payment options along with bank details."`
+  2. `"verify the upi id before saving."`
+  3. `"Once saved, When generating invoice, genereate QR to pay the bill along with bank details for that amount."`
+- *Observations from User Screenshots*:
+  - User template editor (`RichDocumentEditor.tsx`) displayed bank detail tokens (`${company.bank_account_no}`, `${company.bank_ifsc}`, `${company.bank_gpay}`).
+  - User invoice preview modal (`InvoicePreviewModal.tsx`) for `INV-2026-001` (Amount: ₹1260.00) displayed bank details (Indian Bank, Karunakaran Srinivasan, Account # 788368647, IFSC IDIB000R053, Branch RAJAKILPAKKAM, Gpay 9841788855), but the payment QR code was completely missing.
+
+### Solution & Engineering Implementation
+
+1. **UPI Helper & NPCI Payment URI Standard (`server/lib/upiHelper.js` & `src/lib/qrCodeHelper.ts`)**:
+   - Implemented strict NPCI UPI ID format validation: `/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/`.
+   - Added recognized Payment Service Provider (PSP) handle dictionary:
+     - `@upi` (NPCI BHIM)
+     - `@okhdfcbank`, `@okaxis`, `@okicici`, `@oksbi` (Google Pay)
+     - `@ybl`, `@ibl`, `@axl` (PhonePe)
+     - `@paytm` (Paytm)
+     - Bank-direct handles: `@sbi`, `@hdfcbank`, `@icici`, `@axisbank`, `@barodampay`, `@pnb`, `@canarabank`, `@idfcbank`, `@kotak`, etc.
+   - Built `buildUpiUri({ upiId, payeeName, amount, invoiceNumber, currency = 'INR' })`:
+     - Standard: `upi://pay?pa={upiId}&pn={payeeName}&cu=INR&am={amount}&tn={note}`
+     - **Critical NPCI Standard Fix**: Standard `URLSearchParams` percent-encodes `@` as `%40` in `pa=`, causing mobile UPI apps (GPay, PhonePe, Paytm) to fail resolving the VPA. Formatted URI maintains raw literal `pa=${upiId}` while safely encoding `pn` and `tn`.
+     - Automatically rounds amounts to two decimal places (e.g. `1260.00`).
+   - Implemented `generatePaymentQrCode(upiUri)` using `qrcode` module to produce crisp base64 data URLs.
+
+2. **Backend Validation (`server/routes/companies.js`)**:
+   - In `PUT /api/v1/companies/current` and `PATCH /api/v1/companies/current/settings`:
+     - Scans `payment_methods` array.
+     - Validates any non-empty `upi_id` using `validateUpiId`.
+     - Rejects malformed UPI IDs immediately with HTTP 400 (`code: 'INVALID_UPI_ID'`).
+
+3. **Settings UI Enhancement (`src/components/views/SettingsView.tsx`)**:
+   - Added dedicated UPI ID input field to both `BANK` and `UPI` payment method modal forms.
+   - Added live validation feedback badge (`✓ Verified (Google Pay - HDFC)`, `✓ Verified (NPCI BHIM)`, or `⚠ Format check needed`).
+   - Added inline "Verify" button and quick-append handle chips (`@upi`, `@okhdfcbank`, `@okaxis`, `@paytm`, `@ybl`).
+   - Enforced client-side save blocking in `handleSavePaymentMethodModalForm` if the UPI ID fails syntax validation.
+
+4. **Dynamic Bill Payment QR Generation Across Endpoints**:
+   - **Template Preview Route (`server/routes/templates.js`)**:
+     - `POST /api/v1/templates/:id/preview` resolves invoice total (`previewDocAmount`) and number (`previewDocNumber`).
+     - Extracts primary configured company payment method (`upi_id` or `gpay_number`).
+     - Generates dynamic bill payment QR code containing `am=${previewDocAmount}` and `tn=Bill ${previewDocNumber}`.
+     - Ensures company's configured bank details take precedence over static template sample data.
+   - **Document Generation Route (`server/routes/documents.js`)**:
+     - `POST /api/v1/documents/generate` dynamically compiles the QR code for exact `invoiceAmount` and `docNum`.
+     - Injects `payment_qr_url` and `bank_upi_id` into the rendering context.
+   - **Invoice Snapshot Engine (`server/routes/invoices.js`)**:
+     - When creating or updating invoices, calculates exact grand total and generates an embedded dynamic QR code in the snapshot.
+
+5. **Document Engine & Template Synchronization (`server/services/documentEngine.js` & `src/lib/defaultInvoiceTemplate.ts`)**:
+   - Added `${company.bank_upi_id}` token resolution.
+   - Synchronized reciprocal defaults: if only `bank_upi_id` is set, `bank_gpay` mirrors it (and vice-versa).
+   - If `payment_qr_url` is present, the template engine unhides `.bank-qr-col` (removing `display: none !important`), updates `src=""` with the generated QR code, and adds an explicit "SCAN TO PAY" label.
+   - Updated template `a3333333-3333-3333-3333-333333333333` in PostgreSQL to display `UPI / GPay : ${company.bank_upi_id || company.bank_gpay}`.
+
+### Verification
+- **Automated Tests**:
+  - `tests/upi_verification_and_dynamic_qr.test.ts` (14/14 tests passed):
+    - Client & server validation parity.
+    - NPCI URI formatting with literal `@` and exact 2-decimal amount.
+    - Dynamic QR data URL generation.
+    - Company settings 400 rejection on invalid UPI ID.
+    - Dynamic bill QR preview endpoint rendering.
+  - `tests/payment_methods_settings.test.js` (3/3 tests passed).
+- **TypeScript & Build**:
+  - `npm run build` executed with 0 errors.
+- **Live Server Test**:
+  - Saved company bank method with `9841788855@upi`.
+  - Previewed `INV-2026-001` (Amount: ₹1260.00). Verified bank details, UPI ID, and dynamic QR code generated with exact `am=1260.00&tn=Bill%20INV-2026-001`.
+
+
+## [2026-11-24] Bank Details Single Vertical Stack with Dynamic Payment QR Code & Merge Fields
+
+### Problem & User Request
+- *User report & reference image*:
+  1. `"If i have banki details along with upi id in then my bank details section should come this way. [image: Bank Details single vertical column with 78px Payment QR on the right]"`
+  2. `"also add QR along with bank details in the predefined sections bank sections."`
+  3. `"also Give me a merge field of adding the payment QR for the amount."`
+- *Observations from Prior State*:
+  - Bank details were displayed in an awkward 2-column grid (`display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px;`) splitting Bank and Account Holder across two columns, missing the UPI ID and Account Type rows, and hiding the dynamic Payment QR code with `display: none`.
+  - Predefined template sections lacked a standalone Bank Details & QR block and merge field tokens for dynamic payment QR codes were not documented or exposed in the editor module picker.
+
+### Solution & Engineering Implementation
+
+1. **Single Vertical Stack Bank Layout & Dynamic Payment QR (`src/lib/defaultInvoiceTemplate.ts`)**:
+   - Replaced legacy 2-column subgrid with a clean vertical flex stack:
+     ```css
+     .bank-subgrid { display: flex; flex-direction: column; gap: 2.5px; font-size: 10px; }
+     .bank-entry { display: flex; align-items: baseline; gap: 4px; }
+     .b-lbl { font-weight: 600; color: #1e293b; min-width: 95px; }
+     .b-val { color: #334155; }
+     ```
+   - Standardized order of bank attributes:
+     - `Bank: ${company.bank_name}`
+     - `Account Holder: ${company.bank_account_holder}`
+     - `Account #: ${company.bank_account_no}`
+     - `IFSC Code: ${company.bank_ifsc}`
+     - `Branch: ${company.bank_branch}`
+     - `UPI ID: ${company.bank_upi_id}`
+     - `${company.bank_account_type}` (e.g. *Current Account*)
+     - `Gpay : ${company.bank_gpay}`
+   - Placed dynamic bill payment QR code (`.bank-qr-col`) on the right side of the vertical stack with fixed dimensions (`width: 78px; height: 78px; object-fit: contain;`).
+
+2. **Predefined Sections in Template Editor (`src/components/views/RichDocumentEditor.tsx`)**:
+   - **`TOTALS_BLOCK` ("Totals & Bank Details")**: Updated split layout block to render the single vertical bank stack with right-aligned 78px payment QR alongside GST breakdown and grand total.
+   - **`BANK_DETAILS_QR` ("Bank Details & Payment QR")**: Added dedicated predefined section under Block Library to insert the exact bank details vertical stack with dynamic bill amount QR code anywhere in a template.
+   - Updated `bankCardHtml` in column block insertion helper to maintain identical layout parity.
+
+3. **Merge Fields for Dynamic Bill Payment QR (`RichDocumentEditor.tsx`)**:
+   - Added merge tokens to the Merge Fields picker in the Template Editor:
+     - `${company.payment_qr_code}` / `${document.payment_qr_code}`: Renders dynamic bill amount payment QR code image (`[QR Code Image]`).
+     - `${company.payment_qr_url}` / `${document.payment_qr_url}`: Raw Data URL string (`data:image/png;base64,...` or SVG) for custom image tags or custom CSS background styling.
+     - `${company.bank_upi_id}`: Company's verified UPI ID / VPA.
+     - `${company.bank_account_type}`: Company's bank account type (e.g. *Current Account*, *Savings Account*).
+     - `${company.bank_gpay}`: Dedicated GPay number or UPI handle.
+
+4. **Document Engine Auto-Repair & Fallback QR Generation (`server/services/documentEngine.js`)**:
+   - Added `generateQrSvgSync` using `QRCode.create` for 100% synchronous fallback generation of UPI payment QR SVGs if `payment_qr_url` was not pre-computed by the caller.
+   - In `compileTemplateHtml`:
+     - Automatically replaces legacy `.bank-subgrid` containing `grid-template-columns` with the modern flex-column vertical stack.
+     - Detects and injects missing `bank-upi-row` and `bank-type-row` into existing templates when present in context.
+     - Automatically unhides `.bank-qr-col` (removes `display: none` and hiding `onerror`) when a payment QR code is available.
+
+5. **Invoice Preview Modal Hardening (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - Added CSS sanitization in `fetchTemplatePreview` to replace `grid-template-columns` in `.bank-subgrid` with flex column layout.
+   - Stripped `display: none` and hiding `onerror` from `.bank-qr-col`.
+   - Updated fallback JSX and print HTML to render `Current Account` line cleanly.
+
+6. **Database Stored Templates & Company Settings Migration (`scripts/update_bank_details_db.js`)**:
+   - Executed against both remote PostgreSQL (`db.prisma.io`) and local PGlite databases.
+   - Updated `company_settings` for company `11111111-1111-1111-1111-111111111111` and `82aa7c25-e382-46e1-b6ac-7d748520923a` with verified `Central Bank of India`, account `4174825560`, IFSC `CBIN0283692`, UPI ID `202611prtvvsy4lwa9npstqrsbrp@cbin`, `Current Account`, and `9025978855`.
+   - Updated all `document_templates` records to replace legacy 2-column styles and inject UPI / Account Type / 78px QR code.
+
+### Verification
+- **Automated Tests**:
+  - `tests/upi_verification_and_dynamic_qr.test.ts` (10/10 tests passed).
+  - `tests/payment_methods_settings.test.js` (9/9 tests passed).
+  - All 19 tests passed.
+- **TypeScript & Build**:
+  - `npm run build` compiled with 0 errors in 2.75s.
+- **Live Preview Endpoint Verification**:
+  - `POST /api/v1/templates/default/preview` tested with invoice `INV-2026-001` (₹1260.00):
+    - Status: 200 OK.
+    - Verified single vertical column layout (zero `grid-template-columns`).
+    - Verified Bank: Central Bank of India, Account Holder: AK MILLET SNACKS, Account #: 4174825560, IFSC Code: CBIN0283692, Branch: TAMBARAM ,SELIAYUR, UPI ID: 202611prtvvsy4lwa9npstqrsbrp@cbin, Current Account, Gpay : 9025978855.
+    - Verified dynamic 78px QR code rendered with exact amount ₹1260.00 (`am=1260.00&tn=Bill%20INV-2026-001`).
+
+
+## [2026-11-24] UPI ID Redundancy Elimination in Preview and PDF When Payment QR Is Generated
+
+### Problem & User Request
+- *User instruction*: `"When we have upiid we are generating QR, then no need to show the UPI ID value in the preview and PDF"`
+- *Context*: Because the dynamic payment QR code encodes the verified UPI ID along with the invoice amount and note (`upi://pay?pa=...`), displaying the long technical UPI ID string (`202611prtvvsy4lwa9npstqrsbrp@cbin`) inside the bank details list is redundant and clutters the vertical bank stack.
+
+### Solution & Engineering Implementation
+1. **Document Compilation Engine (`server/services/documentEngine.js`)**:
+   - In `compileTemplateHtml`, when `hasQr` is true (either pre-computed `qrUrl` or dynamically generated UPI QR SVG):
+     - Strips any `<div class="bank-entry bank-upi-row">...</div>`.
+     - Strips any `<div class="bank-entry"><span>UPI ID:</span>...</div>`.
+     - Strips any `<p><strong>UPI ID:</strong>...</p>` and `<div><strong>UPI ID:</strong>...</div>`.
+     - Only injects `bank-upi-row` if `upiVal` exists AND `!hasQr`.
+2. **Template Predefined Sections & Defaults (`src/lib/defaultInvoiceTemplate.ts` & `src/components/views/RichDocumentEditor.tsx`)**:
+   - Removed the `UPI ID:` line from `SWIPE_GRID_TEMPLATE_HTML`.
+   - Removed the `UPI ID:` line from `BANK_DETAILS_QR`, `TOTALS_BLOCK`, and `bankCardHtml` in `RichDocumentEditor.tsx`.
+3. **Invoice Preview Modal Parity (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - In `fetchTemplatePreview`, added sanitization to strip `bank-upi-row` and `UPI ID:` entries whenever `hasQrInPreview` is true.
+   - In JSX fallback and print window fallback, conditioned rendering on `{bankUpiId && !(generatedQrUrl || rawQrUrl) && ...}`.
+4. **Database Stored Template Cleanup (`scripts/update_bank_details_db.js`)**:
+   - Ran migration script against remote PostgreSQL (`db.prisma.io`) and local PGlite (`./data/postgres`) to strip `bank-upi-row` from all stored templates.
+
+### Verification
+- `tests/upi_verification_and_dynamic_qr.test.ts` (10/10 passed) verifying QR is rendered and raw UPI ID is suppressed.
+- `npm run build` compiled with 0 errors.
+
+
+## [2026-11-24] Alternative Row Color (Zebra Striping) Preservation in Preview and PDF
+
+### Problem & User Request
+- *User instruction*: `"Alternative row color not applied in the PDF and preview. Fix this"`
+- *Context*: When alternating row color (zebra striping) was enabled on tables or line-items blocks (e.g. `lineItemsZebra`, `data-zebra="true"`, `data-alt-bg="#f5f5f5"` or `#f8fafc`), alternating rows appeared completely plain/white in the invoice preview modal (`InvoicePreviewModal.tsx`), client PDF downloads (`clientPdfDownload.ts`), and server Puppeteer PDF exports (`documentEngine.js`).
+
+### Root Causes
+1. **Watermark Transparency CSS Overrides**:
+   - In `pdfPrintCss` (`server/services/documentEngine.js`) and `extraA4Css` (`src/components/common/InvoicePreviewModal.tsx` and `RichDocumentEditor.tsx`), watermark visibility rules enforced:
+     ```css
+     tr:not([data-custom-bg="true"]), td:not([data-custom-bg="true"]) { background-color: transparent !important; }
+     *:not(img)...[style*="background-color: #f8fafc"]:not([data-custom-bg="true"]) { background-color: transparent !important; }
+     ```
+   - Because alternating table rows lacked `data-custom-bg="true"` and `data-alt-row="true"`, they were matched by `tr:not([data-custom-bg="true"])` and forcibly reset to `transparent !important`.
+2. **HTML Sanitizers Stripping `#f8fafc`**:
+   - `sanitizeDocumentHtml` (in both `server/services/documentEngine.js` and `src/lib/clientPdfDownload.ts`) unconditionally converted any `background-color: #f8fafc` on elements without `data-custom-bg="true"` to `transparent`.
+3. **Template Compilation Zebra Attribute Resolution**:
+   - In `server/services/documentEngine.js`, `resolveZebraConfigBeforeOffset` searched only the immediate `<table>` tag for `data-zebra="true"` and failed when `data-zebra="true"` was placed on the parent `<div data-block="line-items">` container.
+   - When compiling repeating lines in `renderRepeatingLines`, alternating rows (`idx % 2 === 1`) were rendered without `data-alt-row="true"` or `data-custom-bg="true"` attributes, causing downstream CSS and sanitizers to strip their background colors.
+4. **RichDocumentEditor Table Customization**:
+   - In `handleApplyTableSettings`, regular tables configured with alternate row colors did not set `data-alt-row="true"` or `data-custom-bg="true"` on rows and cells, nor did they set `data-zebra="true"` on the table element.
+
+### Solution & Engineering Implementation
+1. **Server Document Engine (`server/services/documentEngine.js`)**:
+   - **Parent Container Zebra Detection**: Updated `resolveZebraConfigBeforeOffset` to check both the `<table>` element and the enclosing `<div data-block="line-items">` / `<div data-zebra="true">` parent wrapper for `data-zebra="true"`, `data-alt-bg`, and `data-row-bg`.
+   - **Repeating Lines Stamping**: In `renderRepeatingLines`, alternating rows (`idx % 2 === 1`) and their child `<td>` elements now receive `data-alt-row="true"`, `data-custom-bg="true"`, and `-webkit-print-color-adjust: exact; print-color-adjust: exact;`.
+   - **Sanitizer Protection**: In `sanitizeDocumentHtml`, excluded `tr` and `td` elements and elements with `data-alt-row="true"` from the aggressive `#f8fafc` transparency reset.
+   - **PDF Print CSS Refinement**: In `pdfPrintCss`, excluded `tr:not([data-alt-row="true"])` and `td:not([data-alt-row="true"])` from transparent resets, and added explicit print preservation:
+     ```css
+     tr[data-alt-row="true"],
+     td[data-alt-row="true"],
+     table[data-zebra="true"] tbody tr:nth-child(even) {
+       -webkit-print-color-adjust: exact !important;
+       print-color-adjust: exact !important;
+     }
+     ```
+2. **Client PDF Downloader (`src/lib/clientPdfDownload.ts`)**:
+   - Updated client-side `sanitizeDocumentHtml` to preserve `data-alt-row="true"` and `data-custom-bg="true"` on `tr` and `td/th`, and stopped wiping `#f8fafc` on alternating table rows.
+3. **Invoice Preview Modal (`src/components/common/InvoicePreviewModal.tsx`)**:
+   - Excluded `:not([data-alt-row="true"])` from transparency resets in `extraA4Css`.
+   - Added `-webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;` for `tr[data-alt-row="true"]` and `table[data-zebra="true"] tbody tr:nth-child(even)`.
+4. **Rich Document Editor (`src/components/views/RichDocumentEditor.tsx`)**:
+   - Updated `scopedCss` for canvas paper to exclude `[data-alt-row="true"]` from transparency wipes.
+   - Updated `handleApplyTableSettings` for both existing tables and insert mode: sets `data-zebra`, `data-alt-bg`, and `data-row-bg` on the table, and stamps `data-alt-row="true"` and `data-custom-bg="true"` on alternating `<tr>` and child `<td>` cells.
+5. **Automated Vitest Test Suite (`tests/alternative_row_color.test.ts`)**:
+   - Verified template compilation generates alternating row colors (`#f5f5f5`, `#f1f5f9`), `data-alt-row="true"`, and `data-custom-bg="true"`.
+   - Verified parent `<div data-block="line-items">` zebra configuration resolution.
+   - Verified client and server `sanitizeDocumentHtml` retain alternating row backgrounds while preserving transparent white backgrounds for watermarks.
+   - Verified `prepareHtmlForPdf` injects exact print color adjustment.
+
+### Verification
+- `npx vitest run tests/alternative_row_color.test.ts tests/watermark_transparency.test.ts tests/upi_verification_and_dynamic_qr.test.ts`: 18/18 tests passed.
+- `npm run build`: built clean in 2.81s with 0 errors.
+
+
+## [2026-11-24] UPI ID Mention Rule for Payment QR Display & Editor Persistence Fix
+
+### Problem & User Request
+- *User instruction*: `"after editing template and saving QR not coming. Can we have rule like, If UPIID is mentioned in the content we need to show rhe QR or no QR will be shown"`
+- *Root Cause for QR Not Coming After Save*:
+  1. In `RichDocumentEditor.tsx`, predefined snippets contained `onerror="this.parentElement.style.display='none'"`. In editor mode, `src="${company.payment_qr_url}"` is uncompiled template syntax. When the browser failed to load this raw string, the inline `onerror` fired in the live DOM and permanently set `style="display: none;"` on the parent wrapper.
+  2. When the user saved the template, `editableRef.current.innerHTML` was saved to the database with `display: none;`.
+  3. `compileTemplateHtml` only checked `class="bank-qr-col"` to unhide QR wrappers. When templates lacked this specific class name, the `display: none;` was never removed, hiding the QR code in preview and PDF.
+
+### Solution & Engineering Implementation
+1. **Rule Enforcement: UPI ID Mention Controls QR Generation & Display**:
+   - In `compileTemplateHtml` (`server/services/documentEngine.js`):
+     ```javascript
+     const hasUpiTokenInContent = /\$\{(?:company\.)?(?:bank_)?(?:upi(?:_id)?|gpay)\}/i.test(html) ||
+                                  /\b(?:UPI(?:\s*ID)?|Gpay|Google\s*Pay)\b/i.test(html) ||
+                                  /bank-upi-row/i.test(html);
+     const hasQrTokenInContent = /\$\{(?:company\.|document\.)?(?:payment_qr|payment_qr_code|payment_qr_url|qr_code_url)\}/i.test(html) ||
+                                 /class=["'][^"']*(?:bank-qr-col|payment-qr-img|payment-qr-code)[^"']*["']/i.test(html) ||
+                                 /alt=["']Scan to Pay["']/i.test(html);
+     const shouldShowQr = Boolean(hasUpiTokenInContent || hasQrTokenInContent);
+     ```
+   - **When UPI ID (or QR token) is mentioned**:
+     - Dynamic payment QR code is generated for the exact bill amount using the company's verified UPI ID.
+     - Any `display: none` and `onerror` on the QR element or its parent container is stripped.
+     - If the template mentioned UPI ID without an existing QR element, the QR code column is automatically injected alongside the bank details.
+     - The raw technical UPI ID string value is suppressed in preview/PDF to keep the invoice layout clean.
+   - **When UPI ID is NOT mentioned**:
+     - No QR code is generated or shown.
+     - Any leftover QR container is stripped from the rendered output.
+2. **Editor Cleanup & Snippets (`src/components/views/RichDocumentEditor.tsx`)**:
+   - Removed all `onerror="this.parentElement.style.display='none'"` attributes from `TOTALS_BLOCK`, `BANK_DETAILS_QR`, `getLineItemsSnippet`, and `defaultInvoiceTemplate.ts`.
+   - Updated `getCleanHtml`: automatically unhides any QR container and removes any `onerror` before saving or writing to history.
+   - Restored `UPI ID: ${company.bank_upi_id}` to Bank Details predefined sections so adding bank details automatically activates the payment QR code.
+3. **Database Migration & Template Healing (`scripts/update_bank_details_db.js`)**:
+   - Stripped `display: none` and `onerror` from all stored templates across both remote PostgreSQL and local PGlite.
+   - Re-injected `UPI ID: ${company.bank_upi_id}` into templates that contain bank details.
+
+### Verification
+- `tests/upi_verification_and_dynamic_qr.test.ts` (11/11 passed, including new test for UPI mention vs non-mention rule).
+- `tests/alternative_row_color.test.ts` (5/5 passed).
+- `tests/watermark_transparency.test.ts` (3/3 passed).
+- All 19 tests passed cleanly.
+- `npm run build` compiled with 0 errors in 2.73s.
+
+---
+
+## 44. Template Save Persistence & Synchronous Editor DOM Flush
+
+### Problem
+When editing a template in `TemplateBuilderView` and clicking "Save Template" or "Preview", the parent component saved whatever was in `editorData.content_html`. Because user typing or block insertions were debounced by 250ms (`debouncedOnChange`), clicking "Save Template" immediately could persist stale HTML without the latest canvas changes. Furthermore, inline `onerror` attribute removal regex was prematurely stopping at single quotes (`[^"']*?`), leaving malformed fragments like `none'"` in HTML.
+
+### Solution
+1. **Imperative Editor Handle (`RichDocumentEditorHandle`)**:
+   - `RichDocumentEditor` accepts `editorRef` and exposes `flushSync()`: cancels any pending debounce timers, extracts pristine HTML directly from `editableRef.current` via `getCleanHtml()`, and synchronously returns `{ html, css }`.
+   - `TemplateBuilderView` queries `editorRef.current?.flushSync()` on click of "Save Template" and "Preview", ensuring that the exact visual canvas state is passed directly to the save payload.
+2. **Canvas DOM Preparation (`prepareHtmlForCanvas`)**:
+   - Sanitizes `initialHtml` before assigning to `editableRef.current.innerHTML` on mount and external updates, stripping any rogue `onerror` scripts and unhiding payment QR containers.
+   - Fixed attribute removal regex across `documentEngine.js`, `InvoicePreviewModal.tsx`, `RichDocumentEditor.tsx`, and `update_bank_details_db.js` using `/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi`.
+3. **Fallback QR Injection**:
+   - In `compileTemplateHtml`, expanded QR injection to support templates with `.bank-content-flex`, `Bank Details` text containers, and `.bank-upi-row`.
+
+---
+
+## 45. Invoice Creation UI/UX Refinement — Dropdown Arrows, Save Buttons & Quick View Icon
+
+### Overview
+Addresses user feedback on visual polish and UX clarity in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx):
+
+1. **Custom Dropdown Arrows Alignment**:
+   - Native unstyled `<select>` inputs pushed OS dropdown chevrons against the extreme right border edge without padding.
+   - Standardized all 14 `<select>` dropdowns across the invoice creation workflow (Sales Person, Invoice Type, Category Filter, Payment Method, Deposit Bank Account, Payment Mode, Authorized Signature, Customer Type, and Product drawer fields).
+   - Wrapped each select in a relative flex container with `appearance-none`, `pr-8`, and an aligned Lucide `<ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />`.
+
+2. **Save Button Literal Entity Fix**:
+   - Fixed `'Save Invoice &rarr;'` rendering literal `&rarr;` text in the header and footer action bars because HTML entities inside JavaScript string literals are not parsed by JSX.
+   - Standardized buttons to use Unicode arrow string `'Save Invoice \u2192'` and updated accompanying layout assertions in [`create_invoice_layout.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/create_invoice_layout.test.ts) and [`edit_invoice_full_page.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/edit_invoice_full_page.test.ts).
+
+3. **Product Line Items Quick View Action Redesign**:
+   - Removed the confusing `ExternalLink` (`↗`) icon and redundant `[ Quickview ]` text button that cluttered each table row.
+   - Introduced a dedicated, sleek Quick View icon button using Lucide `<Eye className="h-3.5 w-3.5" />` positioned beside the product name.
+   - Added interactive hover states, `aria-label="Quick View"`, tooltip `title="Quick View product glance"`, and active highlight state when the floating glance popover is open.
+
+---
+
+## 46. Mobile Settings Responsive Layout & Shell Navigation Drawer
+
+### Problem
+1. **Settings View Zero-Height Collapse on Mobile**:
+   - On viewports `< 1024px` (`< lg`), `SettingsView.tsx` stacked the left navigation panel (`<nav>`) and the right content area (`<div>`) inside a `flex-col` container.
+   - Because `<nav>` had `h-full` and `shrink-0`, it consumed 100% of the viewport height (e.g. 740px), starving the content container to `height: 0px` pushed below the viewport (`top: 844px`) and hidden by `overflow-hidden`.
+   - On mobile phones, users were stuck on the navigation list with no settings form visible upon tapping any setting category.
+2. **Desktop Sidebar Incursion on Mobile**:
+   - In `App.tsx`, the 64px persistent sidebar rail consumed valuable mobile screen width without providing a mobile-friendly slide-over drawer or hamburger menu button.
+3. **Universal Select Dropdown Arrow Alignment**:
+   - WebKit and Chromium rendered default OS select chevrons flush against the right boundary on any `<select>` element without custom styling.
+
+### Solution
+1. **Master-Detail Responsive Controller in `SettingsView.tsx`**:
+   - Introduced `mobileView: 'menu' | 'content'` state with hash-aware initialization (direct deep links like `#/settings/appearance` initialize in `content` mode).
+   - On mobile screens (`< lg`), `<nav>` is visible when `mobileView === 'menu'` and hidden (`hidden lg:flex`) when `mobileView === 'content'`.
+   - Content containers (`modules`, `templates`, `logo`, and standard settings forms) are visible when `mobileView === 'content'` and hidden when `mobileView === 'menu'`.
+   - Clicking any settings category triggers `selectSection(id)`, switching `mobileView` to `'content'` and auto-scrolling the viewport to top.
+   - Pinned a responsive `← All Settings` button in the sticky header for mobile viewports, allowing users to return to the full category menu with one tap.
+2. **Mobile App Navigation Drawer (`SidebarDrawer`)**:
+   - Integrated `SidebarDrawer` with Radix Dialog in `src/App.tsx`.
+   - Wrapped the desktop `<Sidebar>` with `hidden md:flex`, freeing 100% of the screen width for mobile users.
+   - Added a clean mobile hamburger button (`<Menu className="h-5 w-5" />`) in the top application header to open the slide-out navigation drawer.
+3. **Universal CSS Dropdown Styling in `src/index.css`**:
+   - Defined universal SVG chevron dropdown rules for all unstyled `select:not([multiple]):not([size]):not(.appearance-none)` elements with standard `padding-right: 2.25rem` and centered background position `right 0.65rem center` (with light and dark mode SVG support).
+
+
+
+
+
+---
+
+## 47. Fallback QR Code Representation for Templates and Document Previews
+
+### Problem
+1. **Broken Image Icon on Template Canvas**:
+   - In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), the template builder canvas directly loaded raw HTML snippets containing `<img src="${company.payment_qr_url}" alt="Scan to Pay" />`.
+   - The browser attempted an HTTP GET to literal path `http://localhost:5174/${company.payment_qr_url}`, failing with 404 and displaying the browser's broken-image box.
+2. **Uncompiled Template Variables in Previews**:
+   - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), if an invoice snapshot had an unpopulated `payment_qr_url` or preview sample data had empty values, image elements with empty `src=""` or `${company.payment_qr_url}` rendered broken-image placeholders.
+
+### Solution
+1. **Crisp Scannable Sample QR Code Asset**:
+   - Generated standard payment QR code assets at [`public/sample-payment-qr.png`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/sample-payment-qr.png) and [`public/placeholder-qr.png`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/placeholder-qr.png) encoding `upi://pay?pa=payments@upi&pn=Scan%20to%20Pay&cu=INR`.
+   - Exported `SAMPLE_QR_PLACEHOLDER_URL` and base64 SVG fallback in [`src/lib/qrCodeHelper.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/qrCodeHelper.ts).
+2. **Two-Way Canvas Token Preservation in Rich Document Editor**:
+   - `prepareHtmlForCanvas()` replaces `${company.payment_qr_url}`, `${document.payment_qr_code}`, and empty QR image `src` with `/sample-payment-qr.png` and attaches `data-qr-token="${company.payment_qr_url}"`.
+   - `getCleanHtml()` cleanly restores the pristine `${company.payment_qr_url}` token from `data-qr-token` prior to saving to the database.
+3. **Universal Preview and Engine Safety Net**:
+   - In [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), substituted any uncompiled or empty QR tokens with `/sample-payment-qr.png`.
+   - In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), ensured `finalQrUrl` defaults to `/sample-payment-qr.png` whenever `shouldShowQr` is true and dynamic SVG generation is not configured, preventing empty `src=""`.
+
+---
+
+## 48. Page Layout Content Width Customization — Multi-Preset & Custom Slider Architecture
+
+### Overview
+Addresses user feedback on expanding the Page Layout Content Width preference beyond the original binary choices (`full` and `contained`). Users now have six thoughtfully crafted width presets plus a fully interactive pixel-precise Custom Width slider.
+
+### Presets & Capabilities
+1. **Compact Boxed (`compact`)**:
+   - `max-width: 1024px` (`64rem`).
+   - Narrower, distraction-free reading/entry container, ideal for standard laptop screens, single-column forms, or compact viewports.
+2. **Standard Contained (`contained`)**:
+   - `max-width: 1280px` (`80rem`).
+   - Balanced, comfortable boxed layout with centered margins on wide screens. Classic traditional desktop reading width.
+3. **Wide Desktop (`wide`)**:
+   - `max-width: 1440px` (`90rem`).
+   - Spacious layout providing generous room for multi-column invoices, item tables, and side-by-side cards.
+4. **Large Desktop (`extra-wide`)**:
+   - `max-width: 1600px` (`100rem`).
+   - Optimized for high-resolution 1080p and 1440p displays, reducing excessive dead margins without extreme stretching.
+5. **Ultra-Wide (`ultrawide`)**:
+   - `max-width: 1800px` (`112.5rem`).
+   - Tailored for 2K, 4K, and 21:9 curved ultrawide monitors so massive data grids remain comfortably accessible without edge loss.
+6. **Expanded (100% Fluid) (`full`)**:
+   - `max-width: 100% !important; width: 100% !important;`
+   - Expands all views across the full available screen width without restriction.
+7. **Custom Width (`custom`)**:
+   - Dial in an exact pixel width (800px to 3200px) with an interactive slider, numeric input, and quick jump buttons (`1100px`, `1366px`, `1440px`, `1600px`, `1720px`, `1920px`, `2160px`).
+   - Utilizes CSS custom property `--app-content-custom-width` dynamically set on document root.
+
+### Implementation Details
+- **CSS Rules in [`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css)**:
+  - Scoped rules matching `[data-content-width="..."]` targeting `main .max-w-4xl.mx-auto`, `main .max-w-5xl`, `main .max-w-6xl`, `main .max-w-7xl`, `.content-width-responsive`, and `main > div.space-y-4`.
+  - Automatically isolates modal dialogs rendered outside `main` so modal overlays retain their natural dimensions.
+- **Settings UI in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx)**:
+  - **Preferences Tab**: Roomy visual grid of option cards with title, badge (e.g. `1024px`, `1440px`), description, checkmark, and a visual width preview bar, with live slider controls for Custom mode.
+  - **Appearance Tab**: Compact segmented pill buttons with embedded badges under Page Layout & Corner Rounding, with live expandable fine-tuning slider.
+- **Backend Sync in [`server/routes/layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js)**:
+  - Persists `contentWidthMode` and `customContentWidth` within tenant `extra_settings` JSONB in `company_theme_settings`.
+- **Application Shell in [`src/App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx)**:
+  - Manages `contentWidthMode` and `customContentWidth` with `localStorage` fallback and synchronization to `data-content-width` and `--app-content-custom-width`.
+
+---
+
+## 49. Invoice Detail View — Two-Tier Header Layout Redesign
+
+### Problem
+In [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), the single-row top banner placed `Back to Invoices`, invoice metadata (`INV-2026-0001`, status badge, customer name, place of supply), the template selector, and four action buttons (`Preview`, `Edit Invoice`, `Download Invoice`, `Email Invoice`) on one horizontal `flex` row. On typical desktop viewports with the sidebar open, `Place of Supply` wrapped awkwardly onto two lines and the primary `Email Invoice` CTA dropped alone onto a second row underneath the template dropdown.
+
+### Solution (Two-Tier Hierarchy)
+1. **Tier 1 (Utility & Action Bar)**:
+   - Left: Compact `Back to Invoices` button (`h-8`).
+   - Right: Grouped, uniform `h-8` action buttons with concise labels: `Edit`, `Preview`, `Download PDF`, and primary CTA `Email Invoice`.
+2. **Tier 2 (Identity & Template Strip)**:
+   - Left: Invoice number (`INV-2026-0001`), readable title-cased status badge (e.g., `PARTIALLY_PAID` → `Partially Paid`), and full uncramped `Billed to ... • Place of Supply: ...` metadata.
+   - Right: Standardized `h-8` Template selector using `appearance-none`, `pr-6`, and an aligned Lucide `<ChevronDown />` icon.
+
+---
+
+## 50. Line Items Table — Granular Per-Side Outer Border Controls (Top, Right, Bottom, Left)
+
+### Overview
+Extended the Line Items table border engine in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) so users can customize not only whether an outer border is enabled as a whole, but toggle each individual outer edge (**Top**, **Right**, **Bottom**, **Left**) independently (e.g., `border-top: none` while preserving `left`, `right`, and `bottom`).
+
+### Implementation Details
+1. **Per-Side Border Calculation (`buildLineItemsTableBorders`)**:
+   - Added optional `showOuterTop`, `showOuterRight`, `showOuterBottom`, and `showOuterLeft` properties to `LineItemsBorderStyleOpts` (defaulting to `showOuterBorder` for full backward compatibility).
+   - Emits per-side strings (`tableBorderTopCss`, `tableBorderRightCss`, `tableBorderBottomCss`, `tableBorderLeftCss`, `tableOuterBorderStyleStr`) and persists `data-outer-top`, `data-outer-right`, `data-outer-bottom`, and `data-outer-left` attributes on both `<table>` and `[data-line-items-cards="true"]`.
+   - `resolveBorderPresetFromFlags` automatically resolves partial outer-side selections to `'custom'`.
+2. **Template Editor Modal & Canvas Synchronization**:
+   - Added an **Outer Sides** toggle strip (`Top`, `Right`, `Bottom`, `Left`) directly beneath the border line toggles in the Line Items modal alongside the Live Interactive Preview.
+   - Updated `openLineItemSettingsForElement` to restore saved `data-outer-*` attributes or inline CSS borders when reopening an existing line-items table.
+3. **Preview & PDF Fidelity Parity**:
+   - Added scoped `[data-outer-top="false"]`, `[data-outer-right="false"]`, `[data-outer-bottom="false"]`, and `[data-outer-left="false"]` CSS overrides across [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), and [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx).
+
+---
+
+## 51. Fix `data-qr-token` Attribute Leak Breaking Bank Details Layout in Template Editor
+
+### Root Cause
+In [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), `prepareHtmlForCanvas()` previously matched `(["'][^>]*?>)` as capture group `$2` and replaced it with `$1/sample-payment-qr.png$2 data-qr-token="${company.payment_qr_url}"`. Because `$2` included the closing `>` of the `<img>` element, `data-qr-token="${company.payment_qr_url}"` was injected **outside** the `<img>` tag as literal visible HTML text inside `.bank-qr-col`. That unbroken ~40-character text string widened the `flex-shrink: 0` QR column to ~280px, crushing the adjacent `flex: 1; min-width: 0` Bank Details text column down to ~95px and causing tokens like `${company.bank_account_holder}` to break mid-word across multiple lines.
+
+### Fix
+1. **Corrected Attribute Insertion in `prepareHtmlForCanvas()`**:
+   - Updated the regex to match only the closing quote `(["'])` around `src="..."` so `data-qr-token="..."` is inserted strictly **inside** the `<img ...>` tag before `/>` (preserving the exact original token `$3`).
+2. **Self-Healing Cleanup for Saved Templates**:
+   - Added sanitization in `prepareHtmlForCanvas()`, `getCleanHtml()` ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx)), `compileTemplateHtml()` ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) to automatically strip any previously leaked `data-qr-token="..."` text nodes emitted after `<img>` tags, immediately restoring the clean side-by-side Bank Details layout.
+
+---
+
+## 52. Default Spacing Margins for Bank Details (Left 10px) and Totals Section (Right 10px)
+
+### Overview
+Added clean default horizontal breathing room (`10px`) around the **Bank Details** card (`margin-left: 10px`) and **Totals** summary block (`margin-right: 10px`) across template snippets, editor canvas, previews, and PDF outputs so text stays comfortably readable away from the page edges (especially in `0px` margin templates).
+
+### Implementation Details
+1. **Editor Snippets & Canvas ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Updated `bankCardHtml` inside `getLineItemsSnippet`, `TOTALS_BLOCK`, and `BANK_DETAILS_QR` to include `margin-left: 10px` on Bank Details and `margin-right: 10px` on the Totals column (with `calc(...)` max-width guards to prevent horizontal overflow).
+   - Added `[data-canvas-paper]` CSS fallback rules for existing templates without explicit `margin-left` / `margin-right`.
+2. **Default Template & Preview/PDF Parity**:
+   - Updated [`defaultInvoiceTemplate.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/defaultInvoiceTemplate.ts) (`.bank-details-box` `margin-left: 10px` and `.calc-row` / `.grand-total-row` `padding-right: 24px`).
+   - Synchronized parity CSS rules in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx).
+
+---
+
+## 53. Fix Missing Watermark in Downloaded Invoice PDFs (`html2canvas-pro` & PDF Parity)
+
+### Root Cause
+When downloading invoices via [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) (which captures `documentSheetRef.current` with `renderElementToPdfBlob`) or via HTML snapshot capture (`renderHtmlSnapshotToPdfBlob` in [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts)), watermark overlays positioned via `left: 50%; top: <pct>%; transform: translate(-50%, -50%) rotate(<deg>)` were completely dropped/clipped by `html2canvas-pro` due to percentage-based `translate(-50%, -50%)` transforms on `position: absolute` elements. Additionally, `prepareHtmlForClientPdfCapture` and `prepareHtmlForPdf` lacked `position: relative` on `body`, `prepareHtmlForClientPdfCapture` lacked the watermark background-transparency rules, and `renderStructuredPdfKitFallback` did not render watermark overlays.
+
+### Fix
+1. **Canvas Watermark Normalization (`normalizeWatermarksForCanvasCapture`) in [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts)**:
+   - Converts `translate(-50%, -50%)` positioning on `[data-document-watermark="true"]`, `[data-watermark]`, and `.watermark-overlay` elements into explicit pixel `left`, `top`, `width`, `height`, and pure `rotate(...)` transforms right before `html2canvas` runs, sets explicit `<svg>` pixel attributes, computes exact `object-fit: contain` dimensions on watermark `<img>` tags, and restores all original inline attributes/styles in `finally`.
+   - Hooked into both `renderElementToPdfBlob` and `renderHtmlSnapshotToPdfBlob`.
+2. **Client & Server PDF Parity ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js))**:
+   - Added `position: relative !important` to `body` in both `prepareHtmlForClientPdfCapture` and `prepareHtmlForPdf`.
+   - Added watermark background-transparency CSS rules to `prepareHtmlForClientPdfCapture` matching `prepareHtmlForPdf`.
+   - Aligned `data-document-watermark=` duplication guard in `POST /api/v1/documents/generate` with `/templates/:id/preview`.
+   - Added image and text watermark drawing across buffered pages inside `renderStructuredPdfKitFallback` in [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+
+---
+
+## 54. Scope Line-Item Outer Border PDF Overrides to Prevent Top Border Leakage
+
+### Root Cause
+In [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), `table[data-outer-border="true"]` used unscoped descendant selectors (`table[data-outer-border="true"] thead th`, `td:first-child`, `td:last-child`) that matched outer layout tables as well as nested line-items tables and forced `border: 1.5px solid #94a3b8` / `border-top: 1px solid #94a3b8` even on custom per-side tables or tables with inline `border-top: none`. Additionally, [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) lacked per-side `data-outer-top="false"` overrides, and `[data-outer-top="false"]` did not clear `thead`, `thead tr:first-child`, or first `tbody` rows when `<thead>` is absent.
+
+### Fix
+1. **Strict Line-Item Scoping & Direct-Child Selectors**:
+   - Scoped `[data-outer-border="true"]` and `[data-border-style]` fallback borders strictly to `table[data-line-items="true"]` (excluding `data-border-style="custom"` so custom per-side inline styles are never overwritten) with direct-child (`> thead > tr`, `> tbody > tr`) selectors so outer layout tables never bleed borders into nested tables.
+2. **Authoritative Empty Top Border Resets**:
+   - Extended `[data-outer-top="false"]` rules across all five preview/PDF stylesheets to explicitly reset `border-top: none !important` on `table`, `> thead`, `> thead > tr:first-child`, `thead th`, `> tbody:first-child > tr:first-child > td/th`, and tables carrying inline `style*="border-top: none"` / `border-top: 0`.
+
+---
+
+## 55. Preserve Line-Item Field & Header Alignments Across Edits and Modal Re-Opens
+
+### Root Cause
+User-configured column/field alignments on line-item tables or card rows could reset back to `DEFAULT_LINE_ITEM_COLUMNS` when modifying another setting (such as density, borders, or totals) in the Line Items modal or clicking the Line Items component tile:
+1. `openLineItemSettingsForElement` in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) only inspected `th.style.textAlign`, skipped tables if `ths.length !== templateTds.length` or in `without-table` card mode, and ignored `<td>` canvas alignments as well as inner `<p>`/`<div>` alignments created by the canvas text-alignment toolbar.
+2. `handleInsertComponentTile('LINE_ITEMS')` checked `if (targetCell)` unconditionally and opened the modal with `editingLineItemTableElRef.current = null` without reading the existing line-items component, wiping column alignments back to React default state whenever cursor selection was inside a line-items cell.
+
+### Fix
+1. **Column Alignment Extraction (`extractLineItemColumnsFromElement` & `resolveElementTextAlign`)**:
+   - Added pure exported helpers in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) and optional `headerAlign` / `cellAlign` fields on `LineItemColumnConfig`.
+   - Reads alignment from `data-col-id`, tokens, labels, direct inline styles, HTML `align` attributes, utility classes, and nested `<p>`/`<div>`/`<span>` elements across both `<table>` headers/body cells and `[data-line-items-cards="true"]` card layouts, while keeping disabled columns' previous alignments intact.
+2. **Lossless Snippet Generation, Canvas Sync & Tile Re-Open**:
+   - Updated `getLineItemsSnippet` to emit `data-col-id` on `<th>`, `<td>`, and card spans and honor `headerAlign`/`cellAlign` separately (mirrored in the modal preview and switcher).
+   - Updated `setTableCellAlign` to sync inner block alignment alongside cell `text-align`.
+   - Updated `handleInsertComponentTile('LINE_ITEMS')` so clicking the Line Items tile while selection is inside an existing line-items table/block calls `openLineItemSettingsForElement` instead of resetting state.
+
+---
+
+## 56. Expanded Product UI Font Size Scale (`13.5px` to `19px`)
+
+### Overview
+Expanded the global App UI Font Size Scale in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css) and [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) from 4 coarse presets (`13.5px`–`17.5px`) to 12 smooth `0.5px` steps spanning `13.5px` to `19px` while maintaining backward compatibility for saved `compact`, `normal`, `comfortable`, and `large` presets and keeping document template/preview containers strictly isolated:
+- `compact` (`13.5px`), `snug` (`14px`), `standard` (`14.5px`), `normal` / Balanced (`15px`), `medium` (`15.5px`), `comfortable` (`16px`), `relaxed` (`16.5px`), `spacious` (`17px`), `large` (`17.5px`), `xl` (`18px`), `2xl` (`18.5px`), and `max` (`19px`).
+
+---
+
+## 57. Standardized Supported Product Fonts with Verdana Default
+
+### Overview
+Replaced the previous product-wide UI font list (removing `plus-jakarta`, `outfit`, `poppins`, `montserrat`, and `system-ui` from product settings) with the 10 curated product fonts and switched the default product font to **Verdana** (`verdana`) while leaving document template editor & print preview font options isolated:
+- **Supported Product Fonts**: `Inter` (`inter`), `Roboto` (`roboto`), `Verdana` (`verdana`, Default), `Segoe UI` (`segoe-ui`), `IBM Plex Sans` (`ibm-plex-sans`), `Source Sans 3` (`source-sans-3`), `Open Sans` (`open-sans`), `Noto Sans` (`noto-sans`), `Lato` (`lato`), and `Arial` (`arial`).
+- **Assets & Enforcement**: Added Google Fonts links (`IBM Plex Sans`, `Source Sans 3`, `Noto Sans`) in [`index.html`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), updated `[data-font="..."]` rules in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js), and added [`V036__default_product_font_verdana.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V036__default_product_font_verdana.sql) to default new and legacy uncustomized tenants to `verdana`.
+
+---
+
+## 58. Curated 30 Template Editor Fonts & Offline/PDF Font Embedding
+
+### Overview
+Restricted `EDITOR_FONT_GROUPS` in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) to the exact 30 fonts across 4 categories (**Sans-serif (15)**: Inter, Roboto, Verdana, Arial, Helvetica, Segoe UI, Open Sans, Lato, Source Sans 3, IBM Plex Sans, Noto Sans, Aptos, Calibri, Tahoma, Trebuchet MS; **Serif (8)**: Georgia, Times New Roman, Cambria, Garamond, Merriweather, Lora, Playfair Display, Libre Baskerville; **Display (4)**: Poppins, Montserrat, Manrope, Raleway; **Monospace (3)**: Courier New, IBM Plex Mono, Roboto Mono) and downloaded static TrueType assets locally so templates render consistently in the live editor, previews, client PDF captures, Puppeteer/Headless Chrome PDFs, and PDFKit fallback:
+- **Local Webfont Bundle (`public/fonts/templates/*.ttf` + [`template-fonts.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/public/fonts/template-fonts.css))**: Bundled 63 static TTF weights for all Google Fonts plus metric-compatible open equivalents (`Carlito` aliased as `Calibri`, `Caladea` aliased as `Cambria`, `EB Garamond` aliased as `Garamond`, `Arimo`, `Tinos`, `Courier Prime`), loaded via [`index.html`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/index.html), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), and [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts) (which also awaits `document.fonts.ready` before rasterization).
+- **Server PDF Parity ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**: `buildEmbeddedTemplateFontCss` embeds base64 `@font-face` rules directly inside `prepareHtmlForPdf` for any fonts referenced in the template HTML/CSS (offline-safe in Puppeteer and headless Chrome), and `resolvePdfKitFontsForHtml` registers matching `.ttf` Regular/Bold fonts on PDFKit inside `renderStructuredPdfKitFallback`.
+
+---
+
+## 59. Consolidate Preferences into Appearance & Themes Under General Settings
+
+### Overview
+Simplified Settings navigation and billing defaults in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), and [`V037__default_customer_empty.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V037__default_customer_empty.sql):
+1. **Default Customer Locked to Empty**: Removed the `Invoice Default Customer Configuration` (`EMPTY` vs `COUNTER_LOGIN`) UI selector from Settings and added [`V037__default_customer_empty.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V037__default_customer_empty.sql) to set existing `default_customer_mode` records to `EMPTY`.
+2. **Preferences Consolidated into Appearance & Themes**: Moved custom width numeric fine-tuning (`800–3200px`) and quick preset buttons (`1100px`–`2160px`) into **Card 3: Page Layout & Corner Rounding** inside `Appearance & Themes`, removed the standalone `Preferences` tab, and mapped `#/settings/preferences` / `#/preferences` routes to `appearance`.
+3. **General Settings Ordering**: Removed the separate `Appearance & Themes` sidebar group and placed `Appearance & Themes` as the **first option** under `General Settings`.
+
+---
+
+## 60. Re-Balanced Product UI Font-Weight Hierarchy (`layro.css`)
+
+### Root Cause
+Field `<label>` elements, data table body cells (`<td>`), sidebar navigation items, and general UI copy carried Tailwind `font-medium` (`500`) or `font-semibold` (`600`), causing text across the product to appear overly dark and heavy — especially on 2-weight fonts (`Verdana`, `Arial`, `Lato`) where `500`/`600` snapped to `700` Bold or synthetic bolding, and on bundled fonts lacking an explicit `500` file.
+
+### Fix
+Added `[data-app-shell]`-scoped weight normalization rules in [`layro.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/styles/layro.css) (while strictly excluding `[data-canvas-paper]`, `[contenteditable]`, and all template/invoice preview containers):
+- Disabled synthetic faux-bold (`font-synthesis-weight: none`).
+- Normalized general `.font-medium`, form `<label>`s, and table `tbody td` `.font-semibold` content to crisp `400` regular weight, and softened non-heading/non-button `.font-semibold` text on 2-weight/system fonts (`verdana`, `arial`, `segoe-ui`, `lato`), keeping true bold weights reserved for headings (`h1`–`h6`), `th`, `strong`/`b`, buttons, and `.font-bold`.
+
+
+
+
+
+
+
+---
+
+## 61. Fix Image Resize & Image-with-Text Column Width Adjustment Across Editor, Preview & PDF
+
+### Root Cause
+Resizing images or dragging the column splitter on `[data-block="image-text"]` components appeared broken because:
+1. Both `sanitizeDocumentHtml` (`syncDomContent`) and the `[data-canvas-paper]` stylesheet in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) forcibly locked every `[data-block="image-text"] > div:first-of-type`, `img`, and `:last-of-type` to `54px x 54px` (`!important`) and `calc(100% - 66px) !important` — immediately overriding corner-drag (`handleStartResize`), column-splitter drags (`handleStartColumnSplitter`), custom pixel widths, and percentage presets.
+2. `handleStartColumnSplitter`, `handleSetColumnRatio`, `applyImageWidthPreset`, and the Image Settings modal didn't mark `[data-block="image-text"]` with `data-custom-resized="true"`, didn't subtract flex `gap` on the text column, and didn't sync the inner image/overlay rect when dragging columns.
+3. Mirror `54px !important` locks existed in [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), and [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js).
+
+### Fix
+1. **Shared `syncImageTextColumnLayout` & Resize-Aware Sanitizer ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Marks resized `[data-block="image-text"]` rows with `data-custom-resized="true"` and `[data-image-col]` / `img` with `data-custom-width`, freeing height (`height: auto; max-height: none;`) and subtracting the `12px` flex gap cleanly on the sibling text column (`calc(100% - <width> - 12px)`).
+   - Preserves user-resized dimensions across `sanitizeDocumentHtml`, corner-handle drag (`handleStartResize`), column splitter drag (`handleStartColumnSplitter`), `handleSetColumnRatio`, `Col 25%` / `Col 33%` buttons, custom px input, `1:1 Square`, and Image Settings modal edits, while keeping `imageOverlayRect` synced live.
+2. **Preview & PDF Parity ([`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Scoped the `54px !important` default rules strictly to `.company-logo-*` and `:not([data-custom-resized="true"])` so custom resized image widths and column ratios render identically in Preview and downloaded PDFs.
+
+---
+
+## 62. Document Sequences Enforcement Across Record Creation & Settings UI
+
+### Root Cause
+1. Backend creation endpoints (`invoices.js`, `quotations.js`, `orders.js`, `payments.js`, `credit_notes.js`, `expenses.js`) ignored `document_sequences` completely and computed document numbers via `SELECT COUNT(*) + 1` with hardcoded prefixes (`INV-`, `QUO-`, `ORD-`, `PAY-`, `CN-`, `DN-`, `EXP-`).
+2. `SettingsView.tsx` had no **Next Sequence #** input field, omitted `CREDIT_NOTE` from the type selector, and switching document types kept the prior type's `prefix` / `nextNumber` in state; `App.tsx` reset `seqForm` back to `INVOICE` after saving another type.
+3. `CreateInvoiceView.tsx` hardcoded `Invoice-1` in the create header instead of fetching `/api/v1/companies/:companyId/sequences` and did not support explicit manual overrides cleanly; `DocumentSettingsModal.tsx` also showed hardcoded fallback prefix/`0001`.
+4. `customRecords.js` and `CustomRecordsView.tsx` did not auto-populate `AUTO_NUMBER` custom fields or render them as auto-generated read-only sequence fields in the record creator.
+
+### Resolution
+1. **Atomic Sequence Allocator ([`documentSequence.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentSequence.js))**:
+   - Added `allocateDocumentNumber` and `formatSequenceNumber` to atomically increment `document_sequences.next_number` for configured `(company_id, document_type)` rules, fast-forwarding safely past existing colliding numbers if a counter was reset behind existing records, honoring verified unique manual overrides (`409 DUPLICATE_DOCUMENT_NUMBER` on collision), and falling back collision-safely when no sequence rule exists yet.
+2. **All Record Creation Routes**:
+   - Wired `allocateDocumentNumber` into [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js) (`INVOICE` + upfront `RECEIPT`), [`quotations.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/quotations.js) (`QUOTATION` + convert-to-invoice `INVOICE`), [`orders.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/orders.js) (`ORDER`), [`payments.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/payments.js) (`RECEIPT` webhook + direct payment), [`credit_notes.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/credit_notes.js) (`CREDIT_NOTE` + `DN-` debit fallback), [`expenses.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/expenses.js) (collision-safe fallback), and [`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js) (`PUT /sequences` validation & reactivation).
+   - Updated [`customRecords.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customRecords.js) so `AUTO_NUMBER` custom fields are exempt from manual required validation on create and auto-populated from `custom_modules.auto_number_*` counters.
+3. **Frontend Synchronization**:
+   - Updated [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) and [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) to edit `Next Sequence #`, load saved settings when switching `Document Type`, show clickable configured sequence badges, include `CREDIT_NOTE`, and retain the active type on save.
+   - Updated [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`DocumentSettingsModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/DocumentSettingsModal.tsx), and [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx) to preview live sequences accurately.
+
+---
+
+## 63. Line-Item Column Field Mapping & `${lines.selling_price}` Support
+
+### Overview
+Enables mapping any line-item field token (including `${lines.selling_price}` instead of `${lines.unit_price}` for `Rate (₹)`) directly inside the Line Items Column configurator in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) and resolves `${lines.selling_price}` consistently across template preview, invoice preview, and PDF export.
+
+### Changes
+1. **Interactive Field Mapping Selector ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Exported `LINE_ITEM_FIELD_OPTIONS` (covering `item_number`, `product_name`, `description`, `hsn_code`, `quantity`, `uom`, `unit_price`, `selling_price`, `discount`, `tax_rate`, `tax_amount`, and `line_total`) and replaced the static `{col.token}` badge in **Reorder Columns & Header Titles** with an interactive `<select>` mapping control.
+   - Added `resolveLineItemTokenKey` and `formatLineItemColumnCellHtml` so table cells, itemized cards, and modal live previews format and emit the selected `col.token` (`₹${lines.selling_price}`, etc.) rather than ignoring custom mappings based on `col.id`.
+   - Updated `extractLineItemColumnsFromElement` to extract and preserve the actual `${lines.*}` / `${items.*}` token present in existing table/card HTML across modal reopens.
+2. **Backend & Preview Resolution ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`taxEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Added `${lines.selling_price}` (`items.selling_price`, `Invoiced Items.Selling Price`) token resolution and `selling_price` preservation across `calculateInvoiceTaxes`, template sample lines, `/templates/:id/preview`, `InvoicePreviewModal`, and `renderLineBlock` PDF compilation (falling back cleanly to `unit_price` when older records lack an explicit `sellingPrice` field).
+
+---
+
+## 64. Org-Level GST Calculation & Total Section Rendering
+
+### Behavior
+- Organization GST enablement is determined from `company_gst_profiles.registration_type !== 'UNREGISTERED'`.
+- **When GST is enabled on the org**: GST is calculated on line/subtotal amounts (`CGST + SGST` for intra-state or `IGST` for inter-state) across tax calculation, invoice/quotation creation & editing, `InvoicePreviewModal`, `/api/v1/templates/:id/preview`, and `/api/v1/documents/generate`. In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) (`compileTemplateHtml`), if `document.tax_total` is omitted while line items have `tax_rate` / `tax_amount`, tax and grand total are derived automatically and GST rows are rendered in the Total section.
+- **When GST is disabled (`UNREGISTERED`) on the org**: [`calculateInvoiceTaxes`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js), [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js), [`quotations.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/quotations.js), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) zero all GST amounts, exclude GST from grand totals, and hide/strip GST breakdown rows (`CGST`, `SGST`, `IGST`, `Taxes (GST)`) and `Taxable` labels from the Total section.
+
+---
+
+## 65. Tax-Inclusive Product Pricing (`with Tax` / `is_tax_inclusive`)
+
+### Root Cause
+1. [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) maintained `priceInclusive` (`with Tax` vs `without Tax`) purely in transient React state — it was never stored in `products`, sent to `/api/v1/products`, or reloaded on edit.
+2. [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), and the fallback tax derivation inside [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) always multiplied `total * taxPercent / 100` on top of the price even when the product was priced with GST included.
+
+### Resolution
+1. **Schema & Product API ([`V038__add_product_tax_inclusive.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V038__add_product_tax_inclusive.sql), [`products.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/products.js))**:
+   - Added `products.is_tax_inclusive` (`boolean NOT NULL DEFAULT false`) and exposed it on `GET /api/v1/products`, `POST /api/v1/products`, `PATCH/PUT /api/v1/products/:id`, and `POST /api/v1/products/calculate-price`.
+2. **Authoritative Tax & Document Compilation ([`taxEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js), [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js), [`quotations.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/quotations.js), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Added `resolveItemsTaxInclusivity` in `taxEngine.js` so invoice/quotation calculations inherit `products.is_tax_inclusive` automatically when not overridden per item.
+   - For tax-inclusive line items, GST is extracted from the selling price (`taxableValue = net / (1 + rate/100)`, `taxAmount = net - taxableValue`) so `grandTotal` stays equal to the inclusive selling price (never adding extra GST on top).
+3. **Frontend Sync ([`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Saved/reloaded `is_tax_inclusive` on products, added per-line `Incl. X% GST` / `with Tax` toggles on invoice/quotation items and drawers, and updated live total calculations so inclusive items back out taxable value and CGST/SGST/IGST without inflating the grand total.
+
+---
+
+## 66. Invoice Detail Line-Item Ledger Normalization & Inline GST % Control
+
+### Root Cause
+1. [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) read only snake_case item properties (`item.description`, `item.item_name`, `item.unit_price`, `item.discount`, `item.taxable_amount`, `item.tax_amount`, `item.total`), ignoring the camelCase properties persisted by `taxEngine.js` (`productName`, `hsnSac`, `unitPrice`, `discountPercent`, `taxRate`, `taxableValue`, `totalTax`, `lineTotal`, `isTaxInclusive`), causing rows to display `"Catalog Item"` and `₹0.00`.
+2. [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) bound PostgreSQL numeric `tax_rate` strings like `"5.00"` directly to `<select>` options (`"5"`), causing visual option mismatches when editing products, and `CreateInvoiceView` lacked an inline `GST (%)` column on bill line items.
+
+### Resolution
+1. Added `normalizeLedgerItem` inside [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) across the **Line Items & GST Output Ledger**, inline preview table, and printable fallback HTML so item names, HSN codes, unit prices, discounts, tax rates, taxable amounts, GST taxes, totals, and `Incl. GST` pills display accurately, and replaced the cramped horizontal table `<tfoot>` row with a stacked PDF-style **Total Section** (`Total Items / Qty` & `Amount in words` on the left; `Subtotal (Taxable)`, `Extra Discount`, `CGST` + `SGST` / `IGST`, `Round Off`, and `Grand Total` on the right).
+2. Normalized `tax_rate` select values via `Number(...)` in [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), and added a `GST (%)` selector column on invoice line items in `CreateInvoiceView`.
+
+---
+
+## 67. Line-Item Discount Percentage Formatting Fix
+
+### Root Cause
+- Both [`formatLineDiscount`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) checked `discountAmount` (`₹36.30`) before `discountPercent` (`22`), causing `InvoicePreviewModal` to send `discount: "₹36.30"` to `/preview` and `formatLineDiscount` to append `%` onto the currency string (`₹36.30%`).
+
+### Resolution
+- Updated `formatLineDiscount`, [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx) to prioritize `discountPercent` (`discount_percent`) first and derive percentage from `discountAmount / (rate * qty)` when needed, outputting clean percentages like `22%` instead of `₹36.30%`.
+
+---
+
+## 68. Preserve Line Item `taxRate` on Invoice Edit (`parseInvoiceItems`)
+
+### Root Cause
+- [`parseInvoiceItems`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) checked `it.taxPercent ?? it.tax_percent ?? it.tax_rate ?? it.gst_rate`, omitting camelCase `it.taxRate` stored by `taxEngine.js`, which reset saved item GST rates to `0` when opening an invoice in Edit mode.
+
+### Resolution
+- Added `it.taxRate` to `parseInvoiceItems` in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and normalized `handleEditQuotation` in [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx) so saved item GST percentages and tax inclusivity remain intact across edits.
+
+---
+
+## 69. Invoice PDF Totals Section (Option 1: CGST/SGST & Conditional Already Paid)
+
+### Overview
+Standardized the **Totals** section across [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx).
+
+### Implemented Behavior
+1. **Context Fields**: Added `gross_total` (gross item amount before discount), `amount_paid` / `already_paid`, `balance_due`, and `net_amount` (`amount_payable = Math.max(0, grand_total - amount_paid)`), with `amount_in_words` tracking `net_amount`.
+2. **When Organization GST is Enabled**: Renders `.right-pane` (and new editor totals blocks) in Option 1 order:
+   - `Grand Total` (pre-discount gross items total)
+   - `Discount` (`- ₹...`, hidden when `<= 0`)
+   - `Taxable Total` (`subtotal`)
+   - `CGST` and `SGST` (or `IGST` for inter-state)
+   - `Round Off` (hidden when `0`)
+   - `Already Paid` (`- ₹...`, hidden when empty or `<= 0`)
+   - `Net Amount` (remaining payable total)
+3. **When Organization GST is Disabled (`UNREGISTERED`)**: Omits `Taxable Total`, `CGST`, `SGST`, and `IGST`, showing `Subtotal`, `Discount` (if `> 0`), `Round Off` (if non-zero), `Already Paid` (if `> 0`), and `Net Amount`.
+
+---
+
+## 70. Standalone `Totals Section` Pre-Designed Block
+
+### Summary
+- Added **`Totals Section`** (`TOTALS_ONLY`) as a separate pre-designed section option in **Insert Pre-Designed Document Section** inside [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+- Both **`Totals Section`** (`TOTALS_ONLY`) and **`Totals & Bank Details`** (`TOTALS_BLOCK`) share `option1TotalsRowsHtml` rendering Option 1 rows (`Grand Total`, `Discount`, `Taxable Total`, `CGST`, `SGST`, `Already Paid`, `Net Amount`, and `Amount in words`).
+- Updated [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) so `Taxable Total` is also stripped when compiling standalone custom `[data-block="totals"]` blocks for `UNREGISTERED` (non-GST) organizations.
+
+---
+
+## 71. Always Include Discount in Total Sections Across Views & PDF Engine
+
+### Root Cause
+1. In [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), zero discounts were suppressed while `"0.00"` PostgreSQL strings bypassed fallback summation in `||` expressions (`templates.js`, `documents.js`, `InvoicePreviewModal.tsx`).
+2. [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) omitted line-item discounts from their Total Summary cards when `extra_discount` was `0`.
+
+### Resolution
+- Updated `documentEngine.js` to derive line-item discounts when `discount_total` is `0` and keep the `Discount` row rendered (`- ₹...` or `₹0.00`) in `.right-pane` while keeping `Already Paid` hidden when empty/`0`.
+- Fixed `"0.00"` truthy fallbacks in [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), and `InvoicePreviewModal.tsx`.
+- Aligned Total cards in `InvoiceDetailView.tsx` and `CreateInvoiceView.tsx` to display `Grand Total`, `Discount`, `Taxable Total` (when GST-registered), tax split, and `Net Amount`.
+
+---
+
+## 72. POS Billing Terminal & Company Settings On/Off Toggle
+
+### Overview
+Implemented a compact, keyboard-accessible **POS Billing Terminal** ([`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx)) paired with a per-company On/Off visibility toggle in **Company Settings**.
+
+### Architecture
+1. **Company Settings Toggle ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+   - Stored `pos_billing_enabled` (boolean, default `true`) in `company_settings` via `GET /api/v1/companies/:companyId/settings` and `PUT`/`PATCH /api/v1/companies/:companyId/settings`.
+   - Added an accessible `role="switch"` toggle under **Settings → Company Details → Counter & POS Billing** that persists immediately and shows or hides the **POS Billing** button on [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx).
+2. **POS Billing Terminal ([`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx))**:
+   - Accessible at `#/invoices/pos` and `#/pos` with keyboard shortcuts (`/` search, `Enter` barcode/SKU quick-add, `F8` complete sale, `Esc` dismiss/clear), category chips, compact product cards, Hold/Resume bill parking, Walk-in/customer selector, Option 1 Totals breakdown (including Discount & Cash change calculator / dynamic UPI QR), and post-sale 80mm / 58mm thermal receipt printing or full PDF preview.
+
+---
+
+## 73. One-Click GST Filing & Compliance Exports Configuration
+
+### Summary
+Added per-company configuration and structured GST compliance export endpoints for **One-Click GST Filing & Compliance Exports**:
+1. **Company Settings (`gst_compliance_config`)**: Stored in `company_settings` via [`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js) and configurable in [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) with an On/Off toggle switch, Filing Frequency (`MONTHLY` / `QUARTERLY`), Default Format (`GSTN_JSON` / `CSV`), CA Email, and per-schedule checkboxes (`B2B`, `B2C`, `Credit Notes`, `HSN Table 12`, `E-Invoice JSON`, `E-Waybill JSON`).
+2. **Compliance Export Payloads ([`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js))**: Upgraded `POST /api/v1/data/export` to support date/return-period filtering and generate `GSTR1_GSTN_JSON`, `GSTR3B_SUMMARY`, `HSN_SUMMARY` (with CGST/SGST/IGST split), `EINVOICE_JSON` (NIC v1.1), `EWAYBILL_JSON` (NIC v1.0.0420), and `ONE_CLICK_FILING_PACK`.
+3. **Reports Workspace ([`ReportsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ReportsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**: Wired company `gstComplianceConfig` into **Reports → GSTR-1 & HSN Returns**, exposing the One-Click Filing Pack and configured export buttons (or a Settings enable prompt when disabled).
+
+---
+
+## 74. Form Modules Navigation Ordering, System Add-Back & Custom Module Permanent Delete
+
+### Summary
+Implemented per-company form module reordering, system module removal/add-back, and permanent custom module deletion synced across PostgreSQL, Settings, Customize Navigation, and the left sidebar:
+1. **Backend Persistence ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js), [`customModules.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customModules.js))**:
+   - Stored `module_navigation_config: { order: string[], hidden: string[] }` inside `company_settings` via `GET`, `PUT`, and `PATCH /api/v1/companies/:companyId/settings`.
+   - Scoped the form modules list strictly to the 9 system form modules (`customers`, `products`, `invoices`, `quotations`, `payments`, `expenses`, `inventory`, `accounts`, `orders`) plus company custom modules (`custom:<api_name>`). Fixed shell items (`overview`/Dashboard, `reports`/Reports, `workflows`/Workflows, `communications`/Communications) remain permanently in their sidebar groups and are stripped from `module_navigation_config`.
+   - Enhanced `DELETE /api/v1/custom-modules/:idOrApiName?force=true` to permanently cascade-delete custom modules (fields, layouts, and records) and strip `custom:<api_name>` from `module_navigation_config`.
+2. **Shared Catalog & Organizer UI ([`modulesConfig.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/modulesConfig.ts), [`ModuleOrderOrganizer.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ModuleOrderOrganizer.tsx))**:
+   - Supports HTML5 drag-and-drop and Up/Down arrow reordering across both system form modules and active custom modules.
+   - **System Form Modules** offer **Remove** (hide) and a **Removed System Modules — Add Back** pool; **Custom Modules** offer an explicit confirmation flow for **Permanent Delete**.
+3. **App & Settings Integration ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`SidebarCustomizerModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/SidebarCustomizerModal.tsx), [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx))**:
+   - Dynamic sidebar rendering keeps **Workspace** (`Dashboard`, `Reports`) and **Automation & Messaging** (`Workflows`, `Communications`) fixed while rendering visible system and custom form modules in their configured order.
+   - Removed hardcoded client-only fallback custom modules (`Vendor Contracts`, `Delivery Challans`) from [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx) so only real PostgreSQL custom modules are listed, included all 9 system form modules (`quotations`, `expenses`, `inventory` added to `SYSTEM_MODULES_CATALOG`), fixed `ACTIVE`/`INACTIVE` status toggles (`PATCH /api/v1/custom-modules/:id` with error handling + sidebar sync), and exposed direct `Delete` actions on custom module rows.
+
+---
+
+## 75. Data Administration Hub (CSV Import with Auto Field Mapping, Export & Audit Log)
+
+### Summary
+Added a dedicated **Data Administration** section inside Settings unifying CSV import, module/financial exports, and the company audit log:
+1. **CSV & XLSX Parser + Smart Field Auto-Mapper ([`csvImport.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/csvImport.ts))**:
+   - Supports both CSV (`parseCsvText`, RFC-4180) and Excel `.xlsx` / `.xls` workbooks (`parseSpreadsheetBuffer`, `parseSpreadsheetFile` via `xlsx` / SheetJS with multi-sheet switching and downloadable sample `.csv` & `.xlsx` templates).
+   - Auto-maps column headers to target module fields (including granular Customer Billing & Shipping address components: Street/Line 1/Line 2, City, State, Pin/Postal Code, and Country backed by `V040__customer_address_countries.sql`), identifies **Mandatory \*** fields vs. **System Pre-Populated** fields (`AUTO_NUMBER`, codes, defaults), and blocks import until all mandatory fields are mapped.
+2. **Backend Import, Export & Audit Integration ([`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js), [`customRecords.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customRecords.js))**:
+   - Upgraded `POST /api/v1/data/import/dry-run` and `POST /api/v1/data/import/execute` to support `CUSTOMERS`, `PRODUCTS`, `EXPENSES`, and `ACCOUNTS` with three-level ID allocation (`org_record_id` + `public_id`) and `DATA_IMPORT` audit logging; custom module imports route to `POST /api/v1/modules/:moduleApiName/import-jobs`.
+   - Added `CUSTOMERS_CSV`, `PRODUCTS_CSV`, `EXPENSES_CSV`, `ACCOUNTS_CSV`, and `CUSTOM_MODULE:<api_name>` exports in `POST /api/v1/data/export` supporting `CSV`, `XLSX` (base64 Excel workbook stored as `EXCEL` in `export_jobs`), and `JSON` with `DATA_EXPORT` audit logging.
+3. **Settings → Data Administration Workspace ([`DataAdministrationSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/DataAdministrationSection.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+   - Houses three unified tabs (**Import Data**, **Export Data**, **Audit Log**) under **Settings → Data Administration** (`#/settings/data_import`, `#/settings/data_export`, `#/settings/audit`).
+
+---
+
+## 76. Full Security Audit & Platform Hardening
+
+### Summary
+Completed a full defensive security hardening pass across authentication, RBAC, multi-tenant isolation, XSS sanitization, CORS/headers, rate limiting, and webhook verification:
+1. **Authentication & Password Security ([`V041__fix_seed_user_bcrypt_hashes.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V041__fix_seed_user_bcrypt_hashes.sql), [`auth.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/auth.js), [`auth.js` middleware](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/middleware/auth.js), [`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
+   - Replaced placeholder seed password hashes via `V041` and removed the `'Password123!'` fallback check from `POST /api/v1/auth/login` so all logins strictly verify bcrypt hashes.
+   - Increased bcrypt work factor to `12`, replaced the predictable `'TempPassword123!'` invite password in `companies.js` with `crypto.randomBytes(24)` + verified role ownership, and removed URL query-string token authentication (`?token=` / `?auth_token=`).
+2. **Security Middleware, Rate Limiting & Info Disclosure Protection ([`security.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/middleware/security.js), [`app.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/app.js), [`connection.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/connection.js))**:
+   - Added security HTTP headers (`CSP`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `HSTS` in prod), disabled `X-Powered-By`, enforced allowlisted `CORS` origins (allowing true same-origin requests matching `x-forwarded-host`/`host`, `VERCEL_URL`/`VERCEL_BRANCH_URL`/`VERCEL_PROJECT_PRODUCTION_URL`, `APP_URL`/`CORS_ALLOWED_ORIGINS`, and loopback hosts for local proxy/dev), reduced max JSON body size to `15mb`, and blocked exposed sensitive paths (`/.env*`, `/.git*`, `/GEMINI.md`, `/server/*`, `*.sql`, `*.pem`, `*.key`).
+   - Added IP rate limiting on `/api/v1/auth/*` (25 req/15m), `/api/v1/forms/public` (40 req/15m), and `/api/v1/*` (300 req/min); gated `/api/v1/openapi.json` and `/api/v1/version` behind admin auth in production; minimized `/api/v1/health` and 5xx error output in production.
+3. **RBAC, Tenant Isolation & Webhooks ([`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js), [`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js), [`forms.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/forms.js), [`payments.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/payments.js))**:
+   - Fixed cross-tenant query parameter IDOR on `/api/v1/customization-transfers`, required `company:manage` on settings updates, data imports/backups/metrics, and transfers, and `reports:view` on data exports.
+   - Hardened `/api/v1/payments/webhook` to require `x-gateway-signature` with `crypto.timingSafeEqual` HMAC-SHA256 verification.
+4. **XSS Sanitization ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`BarcodeDisplay.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/BarcodeDisplay.tsx), [`csvImport.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/csvImport.ts))**:
+   - Scrubbed `<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, inline `on*=` attributes, and `javascript:`/`vbscript:` URIs in document sanitizers and escaped barcode print templates.
+
+---
+
+## 77. Data Administration Recycle Bin & Module Bulk Delete
+
+### Summary
+Implemented a unified soft-delete Recycle Bin under **Settings → Data Administration → Recycle Bin** and enabled multi-select bulk deletion across list views while removing archived tabs from list views:
+1. **Soft-Delete Schema & Service ([`V042__recycle_bin_soft_delete.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V042__recycle_bin_soft_delete.sql), [`recycleBin.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/recycleBin.js))**:
+   - Added `deleted_at` and `deleted_by_user_id` columns (with partial indexes) across `customers`, `vendors`, `products`, `invoices`, `quotations`, `credit_notes`, `orders`, `payments`, `expenses`, `accounts`, `stock_movements`, `tasks`, and `custom_records`, backfilling previously archived rows into Recycle Bin.
+   - Provided shared `listRecycleBinItems`, `restoreRecycleBinItems`, `permanentDeleteRecycleBinItems`, and `softDeleteRecordsByIds` helpers supporting All Data, Module-wise, Date Range, Search, and Selected scopes.
+2. **Soft Delete Routing & Global Visibility Isolation ([`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js), system & custom routes, [`reports.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/reports.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js))**:
+   - Added `GET /api/v1/data/recycle-bin`, `POST /api/v1/data/recycle-bin/restore`, `POST /api/v1/data/recycle-bin/permanent-delete`, and `DELETE /api/v1/data/recycle-bin` (`company:manage` RBAC required).
+   - Updated single `DELETE` and `POST /bulk-delete` endpoints across system and custom modules to move records to Recycle Bin (`deleted_at = now()`) and filtered `deleted_at IS NULL` from list, detail, search, export, report, and document queries.
+3. **Recycle Bin UI & List View Bulk Delete ([`RecycleBinPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/RecycleBinPanel.tsx), [`DataAdministrationSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/DataAdministrationSection.tsx), module views)**:
+   - Built **Recycle Bin** UI in Data Administration with module-wise count pills, date-range selector + quick presets, live searchable table, bulk selection checkboxes, Restore (`Single`, `Selected`, `Matching`), and Permanent Delete (`Single`, `Selected`, `Matching`, `Empty Recycle Bin / All Data`).
+   - Removed Archived filter tabs/Kanban views from list views ([`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx), [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx), [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx)) and added `Delete Selected` bulk actions with confirmation dialogs across module list views ([`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`OrdersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/OrdersView.tsx), [`PaymentsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/PaymentsView.tsx), [`ExpensesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ExpensesView.tsx), [`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx), [`VendorsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/VendorsView.tsx), [`TasksView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TasksView.tsx)).
+
+---
+
+## 78. List View Pagination, Page Indicator & Records-Per-Page Controls
+
+### Summary
+Added consistent pagination navigation, active page/range indicators, and configurable per-page record limits across module list views:
+1. **Shared Pagination Utility & Bar ([`ListPaginationBar.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ListPaginationBar.tsx), [`pagination.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/pagination.tsx))**:
+   - Implemented `PAGE_SIZE_OPTIONS = [10, 25, 50, 100, 200]`, pure `slicePageItems`, and `usePagination(items, storageKey, defaultPageSize = 25)` persisting selected page sizes per view (`page_size_<storageKey>`) in `localStorage` and clamping active page bounds cleanly when filters change.
+   - Added `<ListPaginationBar />` displaying `"Showing X–Y of Z <entityLabel>"`, `"Page P of N"`, `"Records per page"` `<select>`, and Previous / Page / Next controls.
+2. **Module List Views & Expanded Fetch Limits**:
+   - Wired `usePagination`, `<ListPaginationBar />` (for table and card/icon views while preserving grouped Kanban boards), and page-scoped `Select All` header toggles in [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx), [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx), [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`OrdersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/OrdersView.tsx), [`PaymentsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/PaymentsView.tsx), [`ExpensesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ExpensesView.tsx), [`AccountsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/AccountsView.tsx), [`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx) (Stock Summary + Movements tabs), [`VendorsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/VendorsView.tsx), [`TasksView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TasksView.tsx), and [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx).
+   - Updated list API requests on endpoints defaulting to `LIMIT 50` (`customers`, `products`, `customRecords`, `payments`, `expenses`, `vendors`, `tasks`, `inventory/movements`) to request `limit=1000` so records 51+ remain accessible across sorting, search, saved views, and multi-page navigation.
+3. **Verification ([`pagination_controls.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pagination_controls.test.js))**:
+   - Verified `slicePageItems` page slicing/clamping, `<ListPaginationBar />` markup (`Page X of Y`, range counts, all `PAGE_SIZE_OPTIONS`, Previous/Next buttons), and backend `?limit=1000` / `?limit=25&offset=25` handling against PGlite.
+
+---
+
+## 79. Compact Customers Header & Clickable Stat Filter Bar
+
+### Summary
+Reduced the vertical footprint of the Customers & Clients header and converted passive KPI cards into interactive quick-filter controls in [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx):
+1. **Removed Redundant Subtitle & Tall KPI Cards**:
+   - Removed the subtitle *"Retail buyers, wholesale commercial clients, contact directory, and GST compliance profiles."* and eliminated the separate 3-card KPI row (`space-y-6` tightened to `space-y-3`).
+2. **Unified Clickable Stat Links + Search Bar**:
+   - Added `typeFilter` (`'ALL' | 'RETAIL' | 'WHOLESALE'`) wired into `displayedCustomers` and rendered inline clickable stat links (`All Directory`, `Retail Walk-in`, `Wholesale Commercial`) with live count badges alongside the search box so stats act as 1-click directory filters without sacrificing table height.
+
+---
+
+## 80. Total Section Alignment: Grand Total, Discount, Taxable Total & Extra Discount
+
+### Summary
+Aligned all invoice Total sections, template merge tokens, and route payloads so **Grand Total**, **Discount**, **Taxable Total**, and **Extra Discount** are consistently available and accurately reconciled across template tokens, PDFs, previews, and invoice UIs:
+1. **Merge Tokens & Alias Resolution ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [`templates.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/templates.js))**:
+   - Exposed `${document.gross_total}`, `${document.discount_total}`, `${document.taxable_total}`, `${document.extra_discount}`, `${document.round_off}`, `${document.already_paid}`, and `${document.net_amount}` in `documentTokens` alongside matching aliases (`invoices.taxable_total`, `invoices.extra_discount`, `invoices.item_discount_total`, `Invoices.*`).
+   - Updated `.right-pane` Totals rendering in `compileTemplateHtml` to separate item-level `Discount` from invoice-level `Extra Discount` (eliminating double-counting when `extra_discount > 0`) and render `Extra Discount` in both GST and non-GST totals blocks.
+2. **Editor & UI Totals Cards ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Added `Extra Discount` row across `TOTALS_ONLY`, `TOTALS_BLOCK`, preview fallback, and detail totals ledger, with `Discount` consistently representing item-level discounts and `Extra Discount` representing the post-taxable flat deduction.
+
+---
+
+## 81. Generic Self-Hosted OIDC / OAuth 2.1 + PKCE Hybrid SSO Integration
+
+### Summary
+Added generic **OpenID Connect (OIDC) Authorization Code + PKCE (S256)** Single Sign-On in hybrid mode alongside existing bcrypt email/password authentication so any self-hosted open-source IAM server (**Keycloak**, **Authentik**, **Zitadel**, or **Logto**) can be plugged in via environment variables without losing existing multi-tenant RBAC:
+1. **Database Schema ([`V043__oidc_identity_and_pkce.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V043__oidc_identity_and_pkce.sql))**:
+   - Added `user_identities` (`(provider_issuer, external_subject)` binding with `amr_claims` and `last_login_at`), `oidc_auth_states` (short-lived single-use CSRF `state`, `nonce`, and PKCE `code_verifier`), and `oidc_exchange_codes` (SHA-256 hashed 60-second one-time exchange codes).
+2. **Discovery, PKCE & JWKS Verification ([`oidcService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/oidcService.js), [`auth.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/auth.js), [`app.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/app.js))**:
+   - Implemented `GET /api/v1/auth/oidc/config`, `GET /api/v1/auth/oidc/login` (PKCE S256 redirect), `GET /api/v1/auth/oidc/callback` (atomic state consumption, token exchange, Node native JWK asymmetric RS/ES/PS signature verification rejecting `alg=none`, `iss`/`aud`/`exp`/`nonce` validation, optional `OIDC_REQUIRE_MFA` `amr` enforcement, verified-email linking or isolated workspace auto-provisioning), and `POST /api/v1/auth/oidc/exchange` (consumes `sso_code` and mints standard SHA-256 `sessions` Bearer token + `AUTH_OIDC_LOGIN` audit log).
+3. **Hybrid Login & Admin Visibility ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`LandingAndAuthView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/LandingAndAuthView.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx), [`.env.example`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.env.example))**:
+   - Added `?sso_code` one-time exchange handling, `"Continue with <Provider>"` SSO button on the sign-in screen when enabled, and an **All Users & Roles** status card displaying the live Callback URI and security policy flags.
+4. **Tests ([`oidc_sso.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/oidc_sso.test.js))**:
+   - Verified OIDC PKCE flow, JWKS verification, state & exchange code replay rejection, unverified email rejection, MFA `amr` enforcement, isolated tenant auto-provisioning, existing role preservation, and hybrid password login.
+
+
+---
+
+## 82. Invoice Already-Paid Reversal & Payment Allocation Revert
+
+### Summary
+Added full backend and UI support to delete or reverse accidentally recorded `Already Paid` amounts on invoices so users can undo mistaken payments, recalculate `balance_due = grand_total`, and restore invoice status (`PAID`/`PARTIALLY_PAID` -> `ISSUED`):
+1. **Invoice Payment Reversal Endpoints & Partial Edit Balance Sync ([`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+   - Added `POST /api/v1/invoices/:id/reverse-payment` and `DELETE /api/v1/invoices/:id/amount-paid` (`handleReverseInvoicePayment`, authorized for `owner` / `payments:record` / `invoices:issue`): soft-deletes dedicated invoice payment receipts to the Recycle Bin, detaches allocations belonging to multi-invoice split receipts (returning `allocated_amount` to `payments.unallocated_amount`), resets `amount_paid = 0`, restores `balance_due = grand_total`, reverts `PAID`/`PARTIALLY_PAID` back to `ISSUED`, refreshes `issue_snapshot.financials`, and logs an `INVOICE_PAYMENT_REVERSED` audit event.
+   - Updated `GET /api/v1/invoices/:id` to include live non-deleted linked `payments` rows (`allocated_amount`, `payment_number`, `payment_mode`, `is_direct_link`).
+   - Updated `PATCH /api/v1/invoices/:id` partial updates so setting `amountPaid` without resending `items` recalculates `balance_due` and derives `status` (`PAID` / `PARTIALLY_PAID` / `ISSUED`) unless explicit `status` is supplied.
+2. **Payment Deletion Invoice Reversal Fix ([`payments.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/payments.js))**:
+   - Extracted `applyInvoicePaidDelta` and `revertDeletedPaymentImpact` so both `DELETE /api/v1/payments/:id` and `POST /api/v1/payments/bulk-delete` consistently revert linked invoices across both `payment_allocations` and direct `payments.invoice_id` links.
+3. **Invoice Detail & Editor Reversal Controls ([`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Added confirmation-guarded **Reverse / Delete** actions on the Overview **Already Paid** row, the **Amount Paid** KPI card, and the **Payment Settlements & Receipts** tab (displaying real linked receipts with per-receipt Delete buttons plus a `Reverse Already Paid` button for direct/full reversals).
+   - Added a `Clear` shortcut beside `Amount Paid` in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) when editing or creating an invoice.
+4. **Tests ([`invoice_payment_reversal.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_payment_reversal.test.js))**:
+   - Covered direct payment reversal, dedicated receipt soft-delete, multi-invoice split allocation detachment (`unallocated_amount` restoration without affecting sibling invoices), payment deletion cascade, `PATCH` partial `amountPaid` recalculation, and RBAC rejection for `viewer`.
+
+---
+
+## 82. Full-Row Drop Target Resolution for Line Items & Multi-Column Sections
+
+### Summary
+Fixed a drag-and-drop mismatch in [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx) where dropping **Line Items** (or other full-row sections) on top of an existing flex or table-based multi-column section while the full-row horizontal indicator was visible could insert the component into the section's left column/cell and split the section:
+1. **Shared Section Promotion Helpers ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx#L2185-L2250))**:
+   - Exported `getSheetContentContainer`, `isFlexOrGridContainer`, and `resolveFullRowDropTarget` to walk inner flex children (`.header-grid`, `.totals-bank-grid`, `[data-block="columns"]`, `[data-block="totals"]`, `display: flex`) and table cells (`td`/`th`/`table`) up to the enclosing top-level section row inside the sheet wrapper.
+2. **Drag-Over & Modal/Drop Symmetry ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Marked `LINE_ITEMS` as full-row (`isFullRowOnly`) during drag-over so it cannot accidentally split an existing section left/right and promotes `dropTargetInfo.targetEl` + indicator bounds to the full outer section.
+   - Updated `handleSaveLineItemsModal`, `handleSaveColumnsModal`, and `handleCanvasDrop` so full-row `'before'`/`'after'` drops only target inner table cells or columns when `position === 'inside'`, otherwise inserting full-width (`100%`) directly above or below the resolved section container.
+3. **Verification ([`line_items_drop_placement.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/line_items_drop_placement.test.ts))**:
+   - Verified `resolveFullRowDropTarget` promotes flex children and table cells cleanly to their top-level section containers inside `.swipe-invoice-sheet`.
+
+
+---
+
+## 83. Tax-Inclusive Totals Summary Layout & GST-After-Discount Engine
+
+### Summary
+Added a **Tax-Inclusive Totals Summary** layout and **GST After Discount** calculation mode for MRP / tax-inclusive retail billing (allowing users to hide fractional per-row `5%` GST splits via template Column Customization while keeping a compliant post-discount GST breakdown in the Totals section):
+1. **Post-Discount GST Calculation ([`taxEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+   - Updated `calculateInvoiceTaxes` and client calculation so `extraDiscount` on taxable invoices (including tax-inclusive `isTaxInclusive` items) is prorated proportionally **before** computing `taxableValue`, `cgstTotal`, `sgstTotal`, and `igstTotal` (CGST Act Section 15(3) compliance), preserving pre-extra-discount behavior only when all items carry `0%` tax.
+   - Returned `hasTaxInclusiveItems` and `grossTotalInclGst` from `calculateInvoiceTaxes` and persisted them inside `issue_snapshot.financials` in [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js).
+2. **Template Merge Token & Totals Rendering ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx))**:
+   - Exposed `${document.gross_total_incl_gst}` and auto-activated the inclusive `.right-pane` layout whenever `data-totals-mode="inclusive"` or tax-inclusive lines are present: **Total Amount** -> **Discount** -> grouped **GST Breakup (Post-Discount)** (`Taxable Total` + `CGST`/`SGST` or `IGST`) -> `Round Off` (when non-zero) -> `Invoice Total` + `Already Paid` + `Total / Balance Due` (or single `Total` when unpaid).
+   - Added **Incl. GST -> Split Summary** (`inclusive-summary`) as a third format in the Line Items Customizer Modal and added **Tax-Inclusive Totals Summary** (`TOTALS_INCLUSIVE`) in the Insert Section modal of [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+3. **Aligned Invoice Screens ([`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Rendered the matching inclusive post-discount Totals summary across invoice creation, invoice overview ledger, and fallback preview modals for invoices with tax-inclusive items.
+4. **Tests ([`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js))**:
+   - Added unit and template compilation tests verifying intra/inter-state `5%` inclusive GST-after-discount calculation, zero penny drift, `${document.gross_total_incl_gst}` token exposure, and paid/unpaid Inclusive Totals HTML compilation.
+
+
+---
+
+## 84. Option to Show Total Section Without GST Breakup
+
+### Summary
+Added an explicit option across templates, invoice previews, detail ledger, and PDF generation to hide the GST section (`Taxable Total`, `CGST`, `SGST`, `IGST`) inside the Totals block while preserving all underlying GST data for GSTR-1 filing:
+1. **Template Compilation Override ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Added `totals_mode: 'no-gst'` resolution (`ctx.document.totals_mode`, `ctx.company.totals_mode`, `data-totals-mode="no-gst"`, `data-totals-format="standard-discount"`, or `data-gst-mode="without-gst"`), rendering only **Total Amount** (`grossTotalInclGst` when tax-inclusive) -> **Discount** -> `Round Off` -> `Invoice Total` / `Already Paid` -> **Total** / **Total / Balance Due** inside `.right-pane`, and stripping `.gst-breakup-box` + GST rows in custom templates without `.right-pane` while keeping payable `grand_total` unchanged.
+2. **Template Editor & Invoice UI Controls ([`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**:
+   - Updated the `Total -> Discount -> Total (No GST)` Line Items format and added a standalone **Totals Without GST Section** (`TOTALS_NO_GST`) option in the Insert Section modal of [`RichDocumentEditor.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/RichDocumentEditor.tsx).
+   - Added a **Hide GST in Totals** / **Show total without GST section** checkbox in [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) and [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), wired to live preview HTML, fallback summary cards, and PDF export (`totals_mode: 'no-gst'`).
+3. **Tests ([`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js))**:
+   - Added tests covering `totals_mode: 'no-gst'` and `data-totals-mode="no-gst"` omission of `Taxable Total` / `CGST` / `SGST` / `GST Breakup` while preserving inclusive totals (`₹1050.00`, `- ₹50.00`, `- ₹400.00`, `₹600.00` and `₹430.00`, `- ₹43.00`, `₹387.00`).
+
+
+---
+
+## 85. Customization Transfer Cloning Fix (`template_image_assets`, `document_sequences`, `company_settings`)
+
+### Summary
+Fixed schema mismatches in [`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js) `cloneCustomizations()` that caused `POST /api/v1/customization-transfers/accept` to fail with `column "asset_name" of relation "template_image_assets" does not exist`:
+1. **`template_image_assets` Cloning & URL Rewriting ([`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js))**:
+   - Aligned insert columns to match `V033__add_template_image_assets.sql` (`id`, `company_id`, `original_filename`, `mime_type`, `byte_size`, `image_data`) using `img_<16-hex>` IDs instead of non-existent columns (`asset_name`, `asset_type`, `file_size_bytes`, `storage_path`, `data_url`, `created_by`).
+   - Cloned `template_image_assets` before `document_templates` and `document_template_versions` and rewrote `/api/v1/templates/images/:id` references across cloned HTML/CSS via `rewriteTemplateAssetUrls()`.
+2. **`document_sequences`, `page_layouts`, `company_theme_settings`, and `company_settings` Alignment**:
+   - Updated `document_sequences` cloning to use the actual `V003` columns (`document_type`, `prefix`, `next_number`, `padding_width`, `period_key`, `active`, `updated_at`) and conflict key `(company_id, document_type, period_key)` with `next_number` reset to `1`.
+   - Added `ON CONFLICT (company_id, entity_type, layout_type) DO UPDATE` for `page_layouts`, `|| {}` fallback for `company_theme_settings.extra_settings`, and nullish coalescing (`?? {}`) for `company_settings.setting_value` so falsy values like `false` do not become `NULL`.
+3. **Regression Tests ([`customization_transfer.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customization_transfer.test.ts))**:
+   - Extended tests with embedded base64 template image extraction/cloning + URL rewriting, `document_sequences` cloning, and boolean `false` `company_settings` cloning.
+
+
+---
+
+## 86. Free Multi-Provider Email Delivery (`nodemailer`), Open/Click Tracking & Bounce Analytics
+
+### Summary
+Implemented real outbound email delivery and full engagement/bounce analytics across KanakkuPro using open-source `nodemailer` (MIT) and provider webhooks:
+1. **Database Migration ([`V044__email_delivery_and_tracking.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V044__email_delivery_and_tracking.sql))**:
+   - Expanded `message_dispatches` status constraint (`QUEUED`, `SENT`, `DELIVERED`, `OPENED`, `CLICKED`, `READ`, `SOFT_BOUNCED`, `HARD_BOUNCED`, `BOUNCED`, `FAILED`) and added `provider`, `from_email`, `body_html`, `tracking_token`, `open_count`, `click_count`, `sent_at`, `delivered_at`, `first_opened_at`, `last_opened_at`, `first_clicked_at`, `last_clicked_at`, `last_clicked_url`, `bounce_type`, `bounce_reason`, `bounced_at`.
+   - Added `email_tracking_events` table for granular per-dispatch timelines (`SENT`, `DELIVERED`, `OPENED`, `CLICKED`, `SOFT_BOUNCED`, `HARD_BOUNCED`, `FAILED`, `COMPLAINED`, `UNSUBSCRIBED`).
+2. **Platform-Default + Optional Tenant Override ([`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js))**:
+   - **Platform Default (`PLATFORM_DEFAULT`, active automatically for every organization)**: Uses server-level credentials configured once in `.env` / Vercel (`MAIL_FROM`, `EMAIL_PROVIDER`, `SMTP_PASS` or `BREVO_API_KEY` / `RESEND_API_KEY`) so end users require zero email setup, sending as `"<Org Name> via Kanakku Pro" <kanakkupro@gmail.com>` with `Reply-To` routed to the organization's contact email.
+   - **Custom Organization Override (`CUSTOM`)**: Optional per-company `company_settings` override (`GET/PUT/DELETE /api/v1/communications/email-settings`) that strictly isolates tenant secrets from platform env secrets.
+   - Supports **Gmail SMTP (`nodemailer`)**, **Brevo Free API**, **Resend API**, and **Custom SMTP**, plus self-hosted Open/Click tracking (`/track/open/:token`, `/track/click/:token`), SMTP error classification (`HARD_BOUNCED` / `SOFT_BOUNCED` / `FAILED`, distinguishing HTTP `4xx` API/IP-auth errors as `FAILED`), and Brevo/Resend webhook normalization.
+3. **Routes Wired ([`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js), [`customizationTransfers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customizationTransfers.js), [`workflows.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/workflows.js))**:
+   - Added `/track/open/:token`, `/track/click/:token` (with strict `http:`/`https:` validation), `/stats`, `/dispatches/:id/events`, `/email-settings`, `/email-settings/test`, and upgraded `/callback`, `/send`, queue processing, customization transfer invites/resends, and workflow `SEND_COMMUNICATION` emails.
+4. **UI Settings & Stats ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`CommunicationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CommunicationsView.tsx), [`CopyCustomizationsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/CopyCustomizationsSection.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx))**:
+   - Added **Settings → Email & SMTP Delivery** with credential masking, live test sending, webhook URL copy, and free setup guides for Gmail App Passwords / Brevo (`kanakkupro@gmail.com`).
+   - Added Opened, Clicked, Delivered, Soft Bounce, Hard Bounce, and Not Delivered analytics cards, filters, row engagement badges, and event timelines in `CommunicationsView`.
+
+---
+
+## 87. PDF Download Parity Fix (PDFKit Fallback Alignment & Client Iframe Capture)
+
+### Summary
+Fixed visual parity mismatches between the in-product invoice preview and downloaded PDFs across both client-side snapshot capture and the server-side `pdfkit-fallback` renderer:
+1. **Asset Separation & Text Spacing in PDFKit Fallback ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Rewrote `extractInlineAssetsForPdfKit()` to separate `qrBuffer` (Payment QR in `.bank-qr-col` / `.bank-details`) and exclude `data-watermark` / `.watermark-overlay` images so QR codes never replace the top-left company logo and watermarks never duplicate as signatures.
+   - Updated `decodeHtmlEntitiesClean()` and `pushTextLines()` to preserve whitespace across closing inline HTML tags (`</span>`, `</td>`, etc.), eliminating concatenated labels like `Total AmountRs. 430.00` and `Taxable Total:Rs. 368.57`.
+2. **Structured Fallback Layout Parity ([`renderStructuredPdfKitFallback`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Rendered `qrBuffer` inside the right side of the `Bank Details:` rounded card with automatic height/width calculation, expanded `bankLines` / `totalsLines` / `signatoryLines` classification (`Current Account`, `Total Amount`, `GST Breakup`, `Taxable Total`, `CGST`, `SGST`, `Authorized By`, etc.), and kept `Amount in words:` inside the right-hand totals pane.
+   - Defaulted line-items table headers to light bordered `#f1f5f9` / `#cbd5e1` styling matching standard invoice templates unless an explicit dark header (`#334155` / `#1e293b` / `#0f172a`) is present in compiled HTML.
+3. **Isolated Client PDF Capture & List Download Consistency ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts), [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx))**:
+   - Updated `renderHtmlSnapshotToPdfBlob()` to isolate compiled HTML inside an off-screen `srcdoc` `<iframe>` before calling `html2canvas-pro` (preventing parent Tailwind v4 `oklch`/`oklab` CSS rules from breaking client HTML-to-PDF capture), with graceful fallback to the existing `hostDiv` path.
+   - Updated `handleDownloadInvoiceDirectly()` in `InvoicesView.tsx` to pass the selected/default `templateId` and `company.gst_enabled` consistently with the Preview modal.
+4. **Regression Tests ([`pdf_render_parity.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**:
+   - Added asset extraction and fallback layout parity tests verifying QR isolation inside Bank Details, watermark exclusion from logo/signature slots, light bordered table styling, spacing around `Rs.`, and proper classification of `Current Account`, `GST Breakup`, `Taxable Total`, `CGST`, `SGST`, and `Amount in words`.
+
+---
+
+## 88. Organization Switcher Org ID Visibility & Safe Organization Deletion
+
+### Summary
+Added full Org ID visibility, clipboard copy, and confirmed permanent deletion to the top-bar Organization Switcher so duplicate or unwanted organizations can be safely identified and removed:
+1. **Delete Organization Endpoint ([`companies.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/companies.js))**:
+   - Added `DELETE /api/v1/companies/:companyId` with UUID validation, active membership check, and target-organization permission verification (`company:manage` or `Owner`/`Admin` role assigned specifically to `:companyId`).
+   - Enforces a last-organization guard (`400 LAST_ORGANIZATION_CANNOT_DELETE`) so a user cannot delete their only remaining active organization.
+   - Runs in a transaction that removes `products` and `product_categories` before cascading `companies` deletion (preventing `ON DELETE RESTRICT` between `products.category_id` and `product_categories`), automatically re-points active sessions to a remaining organization when deleting the active tenant, records `COMPANY_DELETE` in `audit_logs`, and returns updated `companies`, `activeCompany`, and `permissions`.
+2. **Header Organization Switcher & Confirmation Dialog ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+   - Replaced the native `<select>` overlay with a custom dropdown showing the short Org ID badge (`id.slice(0, 8)`) on the header trigger, full `ID: <uuid>` + Copy button per organization row, and a `Trash2` delete trigger when multiple organizations exist.
+   - Wired [`ConfirmDialog`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/dialog.tsx) showing the exact organization name and full Org ID and requiring `"DELETE"` text confirmation before deleting.
+3. **Regression Tests ([`company_delete.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/company_delete.test.ts))**:
+   - Verified invalid UUIDs, cross-tenant denial, last-org protection, per-target-org `Viewer` permission checks, cascade deletion with product categories, and automatic session switching when deleting the active organization.
+
+---
+
+## 89. Default "with Tax" Pricing Mode on Product Creation Forms
+
+### Summary
+Set `"with Tax"` (tax-inclusive selling price) as the default selection across all product creation flows for GST-registered organizations:
+- **Products View ([`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx))**: Defaulted `priceInclusive` state, `openCreateProduct()` new-product initializer, and post-save form reset to `true` (`with Tax`). Editing existing products still reflects the saved `p.is_tax_inclusive` value, and non-GST organizations continue saving `isTaxInclusive: false`.
+- **Quick-Add Product Drawer in Invoice Creation ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**: Defaulted `newItemForm.isTaxInclusive` initial state and post-save reset to `true` (`with Tax`).
+
+---
+
+## 90. Informative Duplicate Product Alert on Invoice Line Items
+
+### Summary
+Added duplicate-product detection and an informative alert workflow when adding items in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx):
+- **Duplicate Matching (`findDuplicateInvoiceItem`)**: Checks existing invoice rows by `productId` and case-insensitive trimmed `productName` inside `addItemFromProduct()`.
+- **Informative Alert Modal + Row Highlighting**: Instead of adding a duplicate line item, opens a `role="alertdialog"` modal displaying the existing invoice **Row #**, **Current Qty & Unit**, **Unit Price**, **Line Total**, and **Discount**, highlights the matching table row in amber for 3.2s, dispatches an amber warning toast via [`notifyWarning()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/notify.ts) (styled in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx)), and lets the user choose **"Keep Existing Row"** or **"Increase Qty"**.
+- **Dropdown Status Indicator**: Product suggestions already present on the invoice show an `"In Invoice"` badge while remaining clickable to surface the alert.
+- **Unit Tests ([`duplicate_invoice_product_alert.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/duplicate_invoice_product_alert.test.ts))**: Covered matching by `productId`, case-insensitive trimmed name fallback, and distinct products.
+
+---
+
+## 91. Customer Search Across Name, Mobile & Company Name on Invoice Pages
+
+### Summary
+Updated customer search on both the invoice creation/edit customer picker and the invoices list view + backend search APIs to match **customer name**, **mobile**, and **company name** (`legal_name` / `customer_legal_name`):
+1. **Shared Search Helper ([`customerSearch.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/customerSearch.ts))**:
+   - Added `matchesCustomerQuery(record, rawQuery)` matching `display_name`/`name`/`customer_name`, `legal_name`/`company_name`/`customer_legal_name`, `phone`/`customer_phone`/`mobile` (both literal substring and digits-only normalized match), `gstin`, and `customer_code`.
+2. **Invoice Views ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx))**:
+   - Updated `CreateInvoiceView` with debounced dynamic server-side search (`GET /api/v1/customers?search=...&status=ALL&limit=100` with `AbortController`), merging live server results across all contacts with local `matchesCustomerQuery()` matches while displaying a `"Searching all contacts..."` status and `legal_name` sub-label.
+   - Updated `InvoicesView` global search (`250ms` debounced dynamic reload via `/api/v1/invoices?search=`) and `Customer` column filter to use `matchesCustomerQuery`.
+3. **Backend APIs ([`customers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customers.js), [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+   - Expanded `GET /api/v1/customers?search=` and `GET /api/v1/invoices?search=` SQL filters to match `legal_name`, `display_name`, `email`, `gstin`, `customer_code`, and normalized phone digits (`regexp_replace`), clamped pagination limits (`1..500`), and included `customer_legal_name` in invoice list results.
+4. **Tests ([`invoice_customer_search.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_customer_search.test.ts))**: Verified frontend utility matching and PGlite backend queries by name, formatted/unformatted mobile, email, GSTIN, company name, and records beyond the initial 50-row page.
+
+
+
+
+
+
+
+---
+
+## 92. Default Invoice Due Date to 1 Day After Invoice Date
+
+### Summary
+Updated [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) so newly created invoices default **Due Date** to **1 day after Invoice Date** instead of +15 days:
+- Added [`addDaysToIsoDate()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx#L91-L99) and local date helper [`getTodayLocalIsoDate()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx#L101-L107) so date arithmetic handles month, year, and leap-year boundaries cleanly without UTC drift.
+- Updated `dueDate` initialization to `addDaysToIsoDate(baseInvoiceDate, 1)` when `!initialInvoice?.due_date`.
+- Added automatic sync when `Invoice Date` changes in create mode (while `!dueDateEdited`), added `+1 Day` as the first Due Date preset, and added unit tests in [`invoice_due_date_default.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_due_date_default.test.ts).
