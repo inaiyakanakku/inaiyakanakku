@@ -37,6 +37,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface PaymentAllocation {
   id: string;
@@ -159,11 +160,13 @@ export function PaymentsView({
     }
   };
 
-  const openPaymentDetail = (id: string) => {
+  const openPaymentDetail = (id: string, replaceHistory = false) => {
     fetchPaymentDetails(id);
     if (typeof window !== 'undefined') {
       const targetHash = `#/payments/${id}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'payments', paymentId: id }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'payments', paymentId: id }, '', targetHash);
       }
     }
@@ -171,12 +174,9 @@ export function PaymentsView({
 
   const closePaymentDetail = () => {
     setSelectedPayment(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/payments/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'payments' }, '', '#/payments');
-      }
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'payments' }, '', '#/payments');
     }
   };
 
@@ -190,12 +190,9 @@ export function PaymentsView({
 
   const closeCreatePayment = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/payments/new') || window.location.hash.includes('/payments/create'))) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'payments' }, '', '#/payments');
-      }
+    setSelectedPayment(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'payments' }, '', '#/payments');
     }
   };
 
@@ -259,12 +256,17 @@ export function PaymentsView({
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_payments');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return PAYMENT_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'payments',
+    columns: PAYMENT_COLUMNS,
+    entityType: 'PAYMENTS',
+    token,
   });
 
   // Form State
@@ -570,7 +572,13 @@ export function PaymentsView({
 
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
-        closeCreatePayment();
+        setIsCreating(false);
+        if (json?.data?.id) {
+          setSelectedPayment(json.data);
+          openPaymentDetail(json.data.id, true);
+        } else {
+          closeCreatePayment();
+        }
         setNewCustomerName('');
         setNewAmount('');
         setNewReference('');
@@ -1287,7 +1295,11 @@ export function PaymentsView({
           onViewModeChange={handleViewModeChange}
           columns={PAYMENT_COLUMNS}
           visibleColumns={visibleColumns}
+          columnOrder={columnOrder}
           onVisibleColumnsChange={handleColumnsChange}
+          onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+          entityType="PAYMENTS"
+          token={token}
         />
       </div>
 
@@ -1311,22 +1323,29 @@ export function PaymentsView({
                       aria-label="Select all payments"
                     />
                   </th>
-                  {visibleColumns.includes('payment_number') && <th className="p-3 text-left">Payment #</th>}
-                  {visibleColumns.includes('customer_name') && <th className="p-3 text-left">Customer</th>}
-                  {visibleColumns.includes('invoice_number') && <th className="p-3 text-left">Invoice Ref</th>}
-                  {visibleColumns.includes('amount') && <th className="p-3 text-right">Amount (₹)</th>}
-                  {visibleColumns.includes('unallocated_amount') && <th className="p-3 text-right">Advance (₹)</th>}
-                  {visibleColumns.includes('payment_method') && <th className="p-3 text-left">Method</th>}
-                  {visibleColumns.includes('reference_number') && <th className="p-3 text-left">Ref / UTR #</th>}
-                  {visibleColumns.includes('payment_date') && <th className="p-3 text-left">Date</th>}
-                  {visibleColumns.includes('status') && <th className="p-3 text-left">Status</th>}
-                  {visibleColumns.includes('actions') && <th className="p-3 text-right">Actions</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      payment_number: { label: 'Payment #', className: 'p-3 text-left' },
+                      customer_name: { label: 'Customer', className: 'p-3 text-left' },
+                      invoice_number: { label: 'Invoice Ref', className: 'p-3 text-left' },
+                      amount: { label: 'Amount (₹)', className: 'p-3 text-right' },
+                      unallocated_amount: { label: 'Advance (₹)', className: 'p-3 text-right' },
+                      payment_method: { label: 'Method', className: 'p-3 text-left' },
+                      reference_number: { label: 'Ref / UTR #', className: 'p-3 text-left' },
+                      payment_date: { label: 'Date', className: 'p-3 text-left' },
+                      status: { label: 'Status', className: 'p-3 text-left' },
+                      actions: { label: 'Actions', className: 'p-3 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {payments.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="p-8 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="p-8 text-center text-muted-foreground">
                       No payments found. Click "Record Payment" to record a collection.
                     </td>
                   </tr>
@@ -1349,75 +1368,91 @@ export function PaymentsView({
                           aria-label={`Select payment ${p.payment_number}`}
                         />
                       </td>
-                      {visibleColumns.includes('payment_number') && (
-                        <td className="p-3 font-mono font-medium text-violet-700 dark:text-violet-400">
-                          {p.payment_number}
-                        </td>
-                      )}
-                      {visibleColumns.includes('customer_name') && (
-                        <td className="p-3 font-medium text-foreground">{p.customer_name}</td>
-                      )}
-                      {visibleColumns.includes('invoice_number') && (
-                        <td className="p-3 font-mono text-muted-foreground">
-                          {p.invoice_number || (p.allocations && p.allocations.length > 0 ? `${p.allocations.length} Invoices` : 'Advance')}
-                        </td>
-                      )}
-                      {visibleColumns.includes('amount') && (
-                        <td className="p-3 text-right font-mono font-semibold text-foreground">
-                          ₹{parseFloat(p.amount as any).toFixed(2)}
-                        </td>
-                      )}
-                      {visibleColumns.includes('unallocated_amount') && (
-                        <td className="p-3 text-right font-mono text-blue-600 dark:text-blue-400 font-medium">
-                          {parseFloat(p.unallocated_amount as any || 0) > 0 ? `₹${parseFloat(p.unallocated_amount as any).toFixed(2)}` : '—'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('payment_method') && (
-                        <td className="p-3">
-                          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground">
-                            {p.payment_method}
-                          </span>
-                        </td>
-                      )}
-                      {visibleColumns.includes('reference_number') && (
-                        <td className="p-3 font-mono text-muted-foreground">{p.reference_number || '—'}</td>
-                      )}
-                      {visibleColumns.includes('payment_date') && (
-                        <td className="p-3 text-muted-foreground">{p.payment_date}</td>
-                      )}
-                      {visibleColumns.includes('status') && (
-                        <td className="p-3">{getStatusBadge(p.status)}</td>
-                      )}
-                      {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end">
-                            <RowActionMenu
-                              onView={() => openPaymentDetail(p.id)}
-                              viewLabel="View Payment Details"
-                              onDelete={() => handleDeletePayment(p.id)}
-                              deleteLabel="Delete / Void Payment"
-                              deleteConfirmMessage={`Are you sure you want to void payment #${p.payment_number}? This will restore invoice balances.`}
-                              extraItems={
-                                p.status === 'COMPLETED'
-                                  ? [
-                                      {
-                                        id: 'refund',
-                                        label: 'Process Refund',
-                                        icon: <RotateCcw className="h-3.5 w-3.5 text-rose-500" />,
-                                        onClick: () => {
-                                          setRefundingPayment(p);
-                                          setRefundAmount(String(p.amount));
-                                          setRefundReason('');
-                                          setRefundError('');
-                                        },
-                                      },
-                                    ]
-                                  : []
-                              }
-                            />
-                          </div>
-                        </td>
-                      )}
+                      {orderedVisibleColumns.map((colKey) => {
+                        switch (colKey) {
+                          case 'payment_number':
+                            return (
+                              <td key={colKey} className="p-3 font-mono font-medium text-violet-700 dark:text-violet-400">
+                                {p.payment_number}
+                              </td>
+                            );
+                          case 'customer_name':
+                            return (
+                              <td key={colKey} className="p-3 font-medium text-foreground">{p.customer_name}</td>
+                            );
+                          case 'invoice_number':
+                            return (
+                              <td key={colKey} className="p-3 font-mono text-muted-foreground">
+                                {p.invoice_number || (p.allocations && p.allocations.length > 0 ? `${p.allocations.length} Invoices` : 'Advance')}
+                              </td>
+                            );
+                          case 'amount':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono font-semibold text-foreground">
+                                ₹{parseFloat(p.amount as any).toFixed(2)}
+                              </td>
+                            );
+                          case 'unallocated_amount':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono text-blue-600 dark:text-blue-400 font-medium">
+                                {parseFloat(p.unallocated_amount as any || 0) > 0 ? `₹${parseFloat(p.unallocated_amount as any).toFixed(2)}` : '—'}
+                              </td>
+                            );
+                          case 'payment_method':
+                            return (
+                              <td key={colKey} className="p-3">
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-foreground">
+                                  {p.payment_method}
+                                </span>
+                              </td>
+                            );
+                          case 'reference_number':
+                            return (
+                              <td key={colKey} className="p-3 font-mono text-muted-foreground">{p.reference_number || '—'}</td>
+                            );
+                          case 'payment_date':
+                            return (
+                              <td key={colKey} className="p-3 text-muted-foreground">{p.payment_date}</td>
+                            );
+                          case 'status':
+                            return (
+                              <td key={colKey} className="p-3">{getStatusBadge(p.status)}</td>
+                            );
+                          case 'actions':
+                            return (
+                              <td key={colKey} className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end">
+                                  <RowActionMenu
+                                    onView={() => openPaymentDetail(p.id)}
+                                    viewLabel="View Payment Details"
+                                    onDelete={() => handleDeletePayment(p.id)}
+                                    deleteLabel="Delete / Void Payment"
+                                    deleteConfirmMessage={`Are you sure you want to void payment #${p.payment_number}? This will restore invoice balances.`}
+                                    extraItems={
+                                      p.status === 'COMPLETED'
+                                        ? [
+                                            {
+                                              id: 'refund',
+                                              label: 'Process Refund',
+                                              icon: <RotateCcw className="h-3.5 w-3.5 text-rose-500" />,
+                                              onClick: () => {
+                                                setRefundingPayment(p);
+                                                setRefundAmount(String(p.amount));
+                                                setRefundReason('');
+                                                setRefundError('');
+                                              },
+                                            },
+                                          ]
+                                        : []
+                                    }
+                                  />
+                                </div>
+                              </td>
+                            );
+                          default:
+                            return null;
+                        }
+                      })}
                     </tr>
                     );
                   })

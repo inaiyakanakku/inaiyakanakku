@@ -81,14 +81,16 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
   const [selectedVendor, setSelectedVendor] = useState<Vendor | null>(null);
   const [editingVendor, setEditingVendor] = useState<Vendor | null>(null);
 
-  const openVendorDetail = (vendor: Vendor) => {
+  const openVendorDetail = (vendor: Vendor, replaceHistory = false) => {
     setSelectedVendor(vendor);
     setEditingVendor(null);
     setShowModal(false);
     if (typeof window !== 'undefined') {
       const targetId = (vendor as any).org_record_id || (vendor as any).public_id || vendor.id;
       const targetHash = `#/vendors/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'vendors', vendorId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'vendors', vendorId: targetId }, '', targetHash);
       }
     }
@@ -97,12 +99,9 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
   const closeVendorDetail = () => {
     setSelectedVendor(null);
     setEditingVendor(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/vendors/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'vendors' }, '', '#/vendors');
-      }
+    setShowModal(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'vendors' }, '', '#/vendors');
     }
   };
 
@@ -410,6 +409,11 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
       setShowModal(false);
       setEditingVendor(null);
+      if (data?.data) {
+        openVendorDetail(data.data, true);
+      } else {
+        closeVendorDetail();
+      }
       setForm({
         vendorCode: '',
         displayName: '',

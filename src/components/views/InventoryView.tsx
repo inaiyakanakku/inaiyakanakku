@@ -32,6 +32,7 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface StockMovement {
   id: string;
@@ -269,12 +270,15 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_inventory');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return MOVEMENT_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'inventory',
+    columns: MOVEMENT_COLUMNS,
   });
 
   const handleViewModeChange = (mode: ViewMode) => {
@@ -968,7 +972,9 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
               onViewModeChange={handleViewModeChange}
               columns={MOVEMENT_COLUMNS}
               visibleColumns={visibleColumns}
+              columnOrder={columnOrder}
               onVisibleColumnsChange={handleColumnsChange}
+              onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
             />
           </div>
 
@@ -992,21 +998,28 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                           aria-label="Select all movements"
                         />
                       </th>
-                      {visibleColumns.includes('movement_number') && <th className="p-3 text-left">Movement #</th>}
-                      {visibleColumns.includes('product_name') && <th className="p-3 text-left">Product</th>}
-                      {visibleColumns.includes('movement_type') && <th className="p-3 text-left">Type</th>}
-                      {visibleColumns.includes('quantity') && <th className="p-3 text-right">Quantity</th>}
-                      {visibleColumns.includes('unit_cost') && <th className="p-3 text-right">Cost (₹)</th>}
-                      {visibleColumns.includes('reference_type') && <th className="p-3 text-left">Ref Type</th>}
-                      {visibleColumns.includes('reference_id') && <th className="p-3 text-left">Ref ID</th>}
-                      {visibleColumns.includes('created_at') && <th className="p-3 text-left">Date</th>}
-                      {visibleColumns.includes('actions') && <th className="p-3 text-right">Actions</th>}
+                      {orderedVisibleColumns.map((colKey) => {
+                        const headerMap: Record<string, { label: string; className?: string }> = {
+                          movement_number: { label: 'Movement #', className: 'p-3 text-left' },
+                          product_name: { label: 'Product', className: 'p-3 text-left' },
+                          movement_type: { label: 'Type', className: 'p-3 text-left' },
+                          quantity: { label: 'Quantity', className: 'p-3 text-right' },
+                          unit_cost: { label: 'Cost (₹)', className: 'p-3 text-right' },
+                          reference_type: { label: 'Ref Type', className: 'p-3 text-left' },
+                          reference_id: { label: 'Ref ID', className: 'p-3 text-left' },
+                          created_at: { label: 'Date', className: 'p-3 text-left' },
+                          actions: { label: 'Actions', className: 'p-3 text-right' },
+                        };
+                        const cfg = headerMap[colKey];
+                        if (!cfg) return null;
+                        return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {movements.length === 0 ? (
                       <tr>
-                        <td colSpan={10} className="p-8 text-center text-muted-foreground">
+                        <td colSpan={orderedVisibleColumns.length + 1} className="p-8 text-center text-muted-foreground">
                           No movements found.
                         </td>
                       </tr>
@@ -1029,49 +1042,64 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                               aria-label={`Select movement ${m.movement_number}`}
                             />
                           </td>
-                          {visibleColumns.includes('movement_number') && (
-                            <td className="p-3 font-mono font-medium text-amber-700 dark:text-amber-400">
-                              {m.movement_number}
-                            </td>
-                          )}
-                          {visibleColumns.includes('product_name') && (
-                            <td className="p-3 font-medium text-foreground">{m.product_name}</td>
-                          )}
-                          {visibleColumns.includes('movement_type') && (
-                            <td className="p-3">{getMovementBadge(m.movement_type)}</td>
-                          )}
-                          {visibleColumns.includes('quantity') && (
-                            <td className={`p-3 text-right font-mono font-bold ${parseFloat(m.quantity as any) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
-                              {parseFloat(m.quantity as any) >= 0 ? `+${m.quantity}` : m.quantity}
-                            </td>
-                          )}
-                          {visibleColumns.includes('unit_cost') && (
-                            <td className="p-3 text-right font-mono text-muted-foreground">
-                              ₹{parseFloat(m.unit_cost as any).toFixed(2)}
-                            </td>
-                          )}
-                          {visibleColumns.includes('reference_type') && (
-                            <td className="p-3 text-muted-foreground">{m.reference_type || '—'}</td>
-                          )}
-                          {visibleColumns.includes('reference_id') && (
-                            <td className="p-3 font-mono text-muted-foreground">{m.reference_id || '—'}</td>
-                          )}
-                          {visibleColumns.includes('created_at') && (
-                            <td className="p-3 text-muted-foreground">{new Date(m.created_at).toLocaleDateString()}</td>
-                          )}
-                          {visibleColumns.includes('actions') && (
-                            <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                              <div className="flex items-center justify-end">
-                                <RowActionMenu
-                                  onView={() => setSelectedMovement(m)}
-                                  viewLabel="View Movement Details"
-                                  onDelete={() => handleDeleteMovement(m.id)}
-                                  deleteLabel="Delete / Void Movement"
-                                  deleteConfirmMessage={`Are you sure you want to delete movement #${m.movement_number}?`}
-                                />
-                              </div>
-                            </td>
-                          )}
+                          {orderedVisibleColumns.map((colKey) => {
+                            switch (colKey) {
+                              case 'movement_number':
+                                return (
+                                  <td key={colKey} className="p-3 font-mono font-medium text-amber-700 dark:text-amber-400">
+                                    {m.movement_number}
+                                  </td>
+                                );
+                              case 'product_name':
+                                return (
+                                  <td key={colKey} className="p-3 font-medium text-foreground">{m.product_name}</td>
+                                );
+                              case 'movement_type':
+                                return (
+                                  <td key={colKey} className="p-3">{getMovementBadge(m.movement_type)}</td>
+                                );
+                              case 'quantity':
+                                return (
+                                  <td key={colKey} className={`p-3 text-right font-mono font-bold ${parseFloat(m.quantity as any) >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                                    {parseFloat(m.quantity as any) >= 0 ? `+${m.quantity}` : m.quantity}
+                                  </td>
+                                );
+                              case 'unit_cost':
+                                return (
+                                  <td key={colKey} className="p-3 text-right font-mono text-muted-foreground">
+                                    ₹{parseFloat(m.unit_cost as any).toFixed(2)}
+                                  </td>
+                                );
+                              case 'reference_type':
+                                return (
+                                  <td key={colKey} className="p-3 text-muted-foreground">{m.reference_type || '—'}</td>
+                                );
+                              case 'reference_id':
+                                return (
+                                  <td key={colKey} className="p-3 font-mono text-muted-foreground">{m.reference_id || '—'}</td>
+                                );
+                              case 'created_at':
+                                return (
+                                  <td key={colKey} className="p-3 text-muted-foreground">{new Date(m.created_at).toLocaleDateString()}</td>
+                                );
+                              case 'actions':
+                                return (
+                                  <td key={colKey} className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                    <div className="flex items-center justify-end">
+                                      <RowActionMenu
+                                        onView={() => setSelectedMovement(m)}
+                                        viewLabel="View Movement Details"
+                                        onDelete={() => handleDeleteMovement(m.id)}
+                                        deleteLabel="Delete / Void Movement"
+                                        deleteConfirmMessage={`Are you sure you want to delete movement #${m.movement_number}?`}
+                                      />
+                                    </div>
+                                  </td>
+                                );
+                              default:
+                                return null;
+                            }
+                          })}
                         </tr>
                         );
                       })

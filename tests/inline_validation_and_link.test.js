@@ -9,16 +9,19 @@ describe('Create Product as Link & Inline Validation Errors', () => {
   const accountsViewPath = path.resolve(__dirname, '../src/components/views/AccountsView.tsx');
   const inlineErrorPath = path.resolve(__dirname, '../src/components/ui/inline-error.tsx');
 
-  it('1. Create Product on invoice page is rendered as a link instead of a button', () => {
+  it('1. Create Product option is placed at the top of the product search dropdown', () => {
     const content = fs.readFileSync(createInvoicePath, 'utf8');
 
-    // Must be styled as a link with hover:underline and text-primary
-    expect(content).toContain('onClick={() => setProductDrawerOpen(true)}');
-    expect(content).toContain('hover:underline inline-flex items-center gap-1 cursor-pointer');
+    expect(content).toContain('{productDropdownOpen && (');
+    expect(content).toContain('setProductDrawerOpen(true)');
     expect(content).toContain('<span>Create Product</span>');
 
-    // Must NOT have the old button class for create product
-    expect(content).not.toContain('<Button type="button" size="sm" onClick={() => setProductDrawerOpen(true)} className="btn-save');
+    const dropdownIdx = content.indexOf('{productDropdownOpen && (');
+    const createProductIdx = content.indexOf('<span>Create Product</span>');
+    const productListIdx = content.indexOf('{filteredProducts.map((p) => {');
+    expect(dropdownIdx).toBeGreaterThan(-1);
+    expect(createProductIdx).toBeGreaterThan(dropdownIdx);
+    expect(productListIdx).toBeGreaterThan(createProductIdx);
   });
 
   it('2. InlineError component exists and has proper styling and accessibility role', () => {

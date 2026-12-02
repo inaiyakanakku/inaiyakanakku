@@ -46,6 +46,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 export interface QuotationItem {
   id: string;
@@ -171,22 +172,21 @@ export function QuotationsView({
 
   const closeCreateQuotation = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/quotations/new') || window.location.hash.includes('/quotations/create'))) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
-      }
+    setSelectedQuotation(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
     }
   };
 
-  const openQuotationDetail = (quo: Quotation) => {
+  const openQuotationDetail = (quo: Quotation, replaceHistory = false) => {
     setSelectedQuotation(quo);
     setIsCreating(false);
     if (typeof window !== 'undefined') {
       const targetId = (quo as any).org_record_id || (quo as any).public_id || quo.id;
       const targetHash = `#/quotations/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'quotations', quotationId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'quotations', quotationId: targetId }, '', targetHash);
       }
     }
@@ -205,12 +205,9 @@ export function QuotationsView({
 
   const closeQuotationDetail = () => {
     setSelectedQuotation(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/quotations/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
-      }
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
     }
   };
 
@@ -309,12 +306,17 @@ export function QuotationsView({
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_quotations');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return QUOTATION_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'quotations',
+    columns: QUOTATION_COLUMNS,
+    entityType: 'QUOTATIONS',
+    token,
   });
 
   const [isDocumentSettingsOpen, setIsDocumentSettingsOpen] = useState(false);
@@ -779,7 +781,11 @@ export function QuotationsView({
         throw new Error(data.error?.message || 'Failed to save quotation');
       }
 
-      closeCreateQuotation();
+      if (data?.data) {
+        openQuotationDetail(data.data, true);
+      } else {
+        closeCreateQuotation();
+      }
       const quoteNum = data.data?.quotation_number || '';
       const msg = quoteNum ? `Quotation ${quoteNum} saved successfully!` : 'Quotation saved successfully!';
       setSuccessMessage(msg);
@@ -1708,7 +1714,11 @@ export function QuotationsView({
           onViewModeChange={handleViewModeChange}
           columns={QUOTATION_COLUMNS}
           visibleColumns={visibleColumns}
+          columnOrder={columnOrder}
           onVisibleColumnsChange={handleColumnsChange}
+          onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+          entityType="QUOTATIONS"
+          token={token}
         />
       </div>
 
@@ -1732,16 +1742,24 @@ export function QuotationsView({
                       aria-label="Select all quotations"
                     />
                   </th>
-                  {visibleColumns.includes('quotation_number') && <th className="py-3 px-4 text-left">Quotation #</th>}
-                  {visibleColumns.includes('customer_name') && <th className="py-3 px-4 text-left">Customer</th>}
-                  {visibleColumns.includes('place_of_supply') && <th className="py-3 px-4 text-left">Place of Supply</th>}
-                  {visibleColumns.includes('issue_date') && <th className="py-3 px-4 text-left">Issue Date</th>}
-                  {visibleColumns.includes('expiry_date') && <th className="py-3 px-4 text-left">Valid Until</th>}
-                  {visibleColumns.includes('subtotal') && <th className="py-3 px-4 text-right">{isGstRegistered ? 'Taxable' : 'Subtotal'}</th>}
-                  {isGstRegistered && visibleColumns.includes('tax_total') && <th className="py-3 px-4 text-right">GST</th>}
-                  {visibleColumns.includes('grand_total') && <th className="py-3 px-4 text-right">Total (₹)</th>}
-                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
-                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    if (colKey === 'tax_total' && !isGstRegistered) return null;
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      quotation_number: { label: 'Quotation #', className: 'py-3 px-4 text-left' },
+                      customer_name: { label: 'Customer', className: 'py-3 px-4 text-left' },
+                      place_of_supply: { label: 'Place of Supply', className: 'py-3 px-4 text-left' },
+                      issue_date: { label: 'Issue Date', className: 'py-3 px-4 text-left' },
+                      expiry_date: { label: 'Valid Until', className: 'py-3 px-4 text-left' },
+                      subtotal: { label: isGstRegistered ? 'Taxable' : 'Subtotal', className: 'py-3 px-4 text-right' },
+                      tax_total: { label: 'GST', className: 'py-3 px-4 text-right' },
+                      grand_total: { label: 'Total (₹)', className: 'py-3 px-4 text-right' },
+                      status: { label: 'Status', className: 'py-3 px-4 text-center' },
+                      actions: { label: 'Actions', className: 'py-3 px-4 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/60">
@@ -1763,84 +1781,101 @@ export function QuotationsView({
                         aria-label={`Select quotation ${quo.quotation_number}`}
                       />
                     </td>
-                    {visibleColumns.includes('quotation_number') && (
-                      <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                        {quo.quotation_number}
-                      </td>
-                    )}
-                    {visibleColumns.includes('customer_name') && (
-                      <td className="py-3 px-4 font-semibold text-foreground">
-                        {quo.customer_name}
-                      </td>
-                    )}
-                    {visibleColumns.includes('place_of_supply') && (
-                      <td className="py-3 px-4 text-muted-foreground font-mono text-[11px]">
-                        {quo.place_of_supply || '33-Tamil Nadu'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('issue_date') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {new Date(quo.issue_date).toLocaleDateString('en-IN')}
-                      </td>
-                    )}
-                    {visibleColumns.includes('expiry_date') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('subtotal') && (
-                      <td className="py-3 px-4 text-right font-mono text-muted-foreground">
-                        ₹{Number(quo.subtotal).toFixed(2)}
-                      </td>
-                    )}
-                    {isGstRegistered && visibleColumns.includes('tax_total') && (
-                      <td className="py-3 px-4 text-right font-mono text-muted-foreground">
-                        ₹{Number(quo.tax_total).toFixed(2)}
-                      </td>
-                    )}
-                    {visibleColumns.includes('grand_total') && (
-                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
-                        ₹{Number(quo.grand_total).toFixed(2)}
-                      </td>
-                    )}
-                    {visibleColumns.includes('status') && (
-                      <td className="py-3 px-4 text-center">
-                        {getStatusBadge(quo.status)}
-                      </td>
-                    )}
-                    {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end">
-                          <RowActionMenu
-                            onView={() => openQuotationDetail(quo)}
-                            viewLabel="View Quotation"
-                            onEdit={() => openQuotationEdit(quo)}
-                            editLabel="Edit Quotation"
-                            onDelete={() => handleDeleteQuotation(quo)}
-                            deleteLabel="Delete Quotation"
-                            deleteConfirmMessage={`Are you sure you want to delete quotation #${quo.quotation_number}?`}
-                            extraItems={
-                              quo.status !== 'CONVERTED'
-                                ? [
-                                    {
-                                      id: 'convert',
-                                      label: 'Convert to Invoice',
-                                      icon: <Receipt className="h-3.5 w-3.5 text-purple-600" />,
-                                      onClick: () => handleConvertToInvoice(quo.id),
-                                    },
-                                  ]
-                                : []
-                            }
-                          />
-                        </div>
-                      </td>
-                    )}
+                    {orderedVisibleColumns.map((colKey) => {
+                      if (colKey === 'tax_total' && !isGstRegistered) return null;
+                      switch (colKey) {
+                        case 'quotation_number':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                              {quo.quotation_number}
+                            </td>
+                          );
+                        case 'customer_name':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-semibold text-foreground">
+                              {quo.customer_name}
+                            </td>
+                          );
+                        case 'place_of_supply':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground font-mono text-[11px]">
+                              {quo.place_of_supply || '33-Tamil Nadu'}
+                            </td>
+                          );
+                        case 'issue_date':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                              {new Date(quo.issue_date).toLocaleDateString('en-IN')}
+                            </td>
+                          );
+                        case 'expiry_date':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                              {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                          );
+                        case 'subtotal':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right font-mono text-muted-foreground">
+                              ₹{Number(quo.subtotal).toFixed(2)}
+                            </td>
+                          );
+                        case 'tax_total':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right font-mono text-muted-foreground">
+                              ₹{Number(quo.tax_total).toFixed(2)}
+                            </td>
+                          );
+                        case 'grand_total':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                              ₹{Number(quo.grand_total).toFixed(2)}
+                            </td>
+                          );
+                        case 'status':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-center">
+                              {getStatusBadge(quo.status)}
+                            </td>
+                          );
+                        case 'actions':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end">
+                                <RowActionMenu
+                                  onView={() => openQuotationDetail(quo)}
+                                  viewLabel="View Quotation"
+                                  onEdit={() => openQuotationEdit(quo)}
+                                  editLabel="Edit Quotation"
+                                  onDelete={() => handleDeleteQuotation(quo)}
+                                  deleteLabel="Delete Quotation"
+                                  deleteConfirmMessage={`Are you sure you want to delete quotation #${quo.quotation_number}?`}
+                                  extraItems={
+                                    quo.status !== 'CONVERTED'
+                                      ? [
+                                          {
+                                            id: 'convert',
+                                            label: 'Convert to Invoice',
+                                            icon: <Receipt className="h-3.5 w-3.5 text-purple-600" />,
+                                            onClick: () => handleConvertToInvoice(quo.id),
+                                          },
+                                        ]
+                                      : []
+                                  }
+                                />
+                              </div>
+                            </td>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
                   </tr>
                   );
                 })}
                 {quotations.length === 0 && !loading && (
                   <tr>
-                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
                       <div className="max-w-xs mx-auto space-y-2">
                         <FileSpreadsheet className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                         <p className="text-xs font-semibold text-foreground">No quotations found</p>

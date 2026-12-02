@@ -39,6 +39,7 @@ import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface Account {
   id: string;
@@ -98,14 +99,16 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
 
-  const openAccountDetail = (acc: Account) => {
+  const openAccountDetail = (acc: Account, replaceHistory = false) => {
     setSelectedAccount(acc);
     setIsCreating(false);
     setEditingAccount(null);
     if (typeof window !== 'undefined') {
       const targetId = (acc as any).org_record_id || (acc as any).public_id || acc.id;
       const targetHash = `#/accounts/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'accounts', accountId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'accounts', accountId: targetId }, '', targetHash);
       }
     }
@@ -125,12 +128,9 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   const closeAccountDetail = () => {
     setSelectedAccount(null);
     setEditingAccount(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/accounts/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'accounts' }, '', '#/accounts');
-      }
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'accounts' }, '', '#/accounts');
     }
   };
 
@@ -229,12 +229,15 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_accounts');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return ACCOUNT_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'accounts',
+    columns: ACCOUNT_COLUMNS,
   });
 
   // Form State
@@ -518,8 +521,11 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         throw new Error(json.error?.message || (isUpdating ? 'Failed to update general ledger account' : 'Failed to create general ledger account'));
       }
 
-      setIsCreating(false);
-      setEditingAccount(null);
+      if (json?.data) {
+        openAccountDetail(json.data, true);
+      } else {
+        closeAccountDetail();
+      }
       setNewCode('');
       setNewName('');
       setNewBalance('0.00');
@@ -702,7 +708,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setIsCreating(false)}
+                onClick={closeAccountDetail}
                 className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors flex items-center gap-1 text-xs font-semibold"
               >
                 <ArrowLeft className="h-4 w-4" />
@@ -742,7 +748,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => setIsCreating(false)}
+                onClick={closeAccountDetail}
                 disabled={submitting}
                 className="h-8 text-xs font-semibold"
               >
@@ -893,7 +899,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setIsCreating(false)}
+                onClick={closeAccountDetail}
                 disabled={submitting}
                 className="text-xs font-semibold"
               >
@@ -1068,7 +1074,9 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         onViewModeChange={handleViewModeChange}
         columns={ACCOUNT_COLUMNS}
         visibleColumns={visibleColumns}
+        columnOrder={columnOrder}
         onVisibleColumnsChange={setVisibleColumns}
+        onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
         totalCount={accounts.length}
       />
 
@@ -1092,15 +1100,22 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                       aria-label="Select all accounts"
                     />
                   </th>
-                  {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
-                  {visibleColumns.includes('account_code') && <th className="py-3 px-4">Account Code</th>}
-                  {visibleColumns.includes('account_name') && <th className="py-3 px-4">Account Title</th>}
-                  {visibleColumns.includes('account_type') && <th className="py-3 px-4">Type</th>}
-                  {visibleColumns.includes('classification') && <th className="py-3 px-4">Classification</th>}
-                  {visibleColumns.includes('balance') && <th className="py-3 px-4 text-right">Balance (₹)</th>}
-                  {visibleColumns.includes('currency') && <th className="py-3 px-4">Currency</th>}
-                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
-                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      image: { label: 'Photo', className: 'py-3 px-3 w-12 text-center' },
+                      account_code: { label: 'Account Code', className: 'py-3 px-4' },
+                      account_name: { label: 'Account Title', className: 'py-3 px-4' },
+                      account_type: { label: 'Type', className: 'py-3 px-4' },
+                      classification: { label: 'Classification', className: 'py-3 px-4' },
+                      balance: { label: 'Balance (₹)', className: 'py-3 px-4 text-right' },
+                      currency: { label: 'Currency', className: 'py-3 px-4' },
+                      status: { label: 'Status', className: 'py-3 px-4 text-center' },
+                      actions: { label: 'Actions', className: 'py-3 px-4 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
@@ -1117,105 +1132,120 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                         aria-label={`Select ${acc.account_name}`}
                       />
                     </td>
-                    {visibleColumns.includes('image') && (
-                      <td className="py-2.5 px-3 w-12 text-center">
-                        {acc.image_url ? (
-                          <img
-                            src={acc.image_url}
-                            alt={acc.account_name}
-                            className="w-8 h-8 rounded-lg object-contain border border-border mx-auto shrink-0 bg-card p-0.5 shadow-2xs"
-                          />
-                        ) : (
-                          <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
-                            {acc.account_code.slice(0, 2)}
-                          </div>
-                        )}
-                      </td>
-                    )}
-                    {visibleColumns.includes('account_code') && (
-                      <td className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
-                        {acc.account_code}
-                      </td>
-                    )}
-                    {visibleColumns.includes('account_name') && (
-                      <td className="py-3 px-4 font-semibold text-foreground">
-                        <div className="flex items-center gap-2.5">
-                          {!visibleColumns.includes('image') && (
-                            acc.image_url ? (
-                              <img
-                                src={acc.image_url}
-                                alt=""
-                                className="w-6 h-6 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
-                              />
-                            ) : (
-                              <div className="w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                {acc.account_code.slice(0, 2)}
+                    {orderedVisibleColumns.map((colKey) => {
+                      switch (colKey) {
+                        case 'image':
+                          return (
+                            <td key={colKey} className="py-2.5 px-3 w-12 text-center">
+                              {acc.image_url ? (
+                                <img
+                                  src={acc.image_url}
+                                  alt={acc.account_name}
+                                  className="w-8 h-8 rounded-lg object-contain border border-border mx-auto shrink-0 bg-card p-0.5 shadow-2xs"
+                                />
+                              ) : (
+                                <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
+                                  {acc.account_code.slice(0, 2)}
+                                </div>
+                              )}
+                            </td>
+                          );
+                        case 'account_code':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                              {acc.account_code}
+                            </td>
+                          );
+                        case 'account_name':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-semibold text-foreground">
+                              <div className="flex items-center gap-2.5">
+                                {!visibleColumns.includes('image') && (
+                                  acc.image_url ? (
+                                    <img
+                                      src={acc.image_url}
+                                      alt=""
+                                      className="w-6 h-6 rounded-md object-contain border border-border shrink-0 bg-card p-0.5"
+                                    />
+                                  ) : (
+                                    <div className="w-6 h-6 rounded-md bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                      {acc.account_code.slice(0, 2)}
+                                    </div>
+                                  )
+                                )}
+                                <span>{acc.account_name}</span>
                               </div>
-                            )
-                          )}
-                          <span>{acc.account_name}</span>
-                        </div>
-                      </td>
-                    )}
-                    {visibleColumns.includes('account_type') && (
-                      <td className="py-3 px-4">
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
-                            acc.account_type === 'ASSET'
-                              ? 'bg-blue-500/10 text-blue-600'
-                              : acc.account_type === 'LIABILITY'
-                              ? 'bg-rose-500/10 text-rose-600'
-                              : acc.account_type === 'REVENUE'
-                              ? 'bg-emerald-500/10 text-emerald-600'
-                              : 'bg-purple-500/10 text-purple-600'
-                          }`}
-                        >
-                          {acc.account_type}
-                        </span>
-                      </td>
-                    )}
-                    {visibleColumns.includes('classification') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {acc.classification}
-                      </td>
-                    )}
-                    {visibleColumns.includes('balance') && (
-                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
-                        ₹{Number(acc.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                    )}
-                    {visibleColumns.includes('currency') && (
-                      <td className="py-3 px-4 text-muted-foreground font-mono">
-                        {acc.currency}
-                      </td>
-                    )}
-                    {visibleColumns.includes('status') && (
-                      <td className="py-3 px-4 text-center">
-                        <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
-                          {acc.status}
-                        </span>
-                      </td>
-                    )}
-                    {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end">
-                          <RowActionMenu
-                            onView={() => openAccountDetail(acc)}
-                            viewLabel="View Account"
-                            onEdit={() => handleEditAccount(acc)}
-                            editLabel="Edit Account"
-                            onDelete={() => handleDeleteAccount(acc)}
-                            deleteLabel="Delete Account"
-                            deleteConfirmMessage={`Are you sure you want to delete account ${acc.account_name} (${acc.account_code})?`}
-                          />
-                        </div>
-                      </td>
-                    )}
+                            </td>
+                          );
+                        case 'account_type':
+                          return (
+                            <td key={colKey} className="py-3 px-4">
+                              <span
+                                className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  acc.account_type === 'ASSET'
+                                    ? 'bg-blue-500/10 text-blue-600'
+                                    : acc.account_type === 'LIABILITY'
+                                    ? 'bg-rose-500/10 text-rose-600'
+                                    : acc.account_type === 'REVENUE'
+                                    ? 'bg-emerald-500/10 text-emerald-600'
+                                    : 'bg-purple-500/10 text-purple-600'
+                                }`}
+                              >
+                                {acc.account_type}
+                              </span>
+                            </td>
+                          );
+                        case 'classification':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                              {acc.classification}
+                            </td>
+                          );
+                        case 'balance':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                              ₹{Number(acc.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          );
+                        case 'currency':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground font-mono">
+                              {acc.currency}
+                            </td>
+                          );
+                        case 'status':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-center">
+                              <span className="inline-block px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600">
+                                {acc.status}
+                              </span>
+                            </td>
+                          );
+                        case 'actions':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end">
+                                <RowActionMenu
+                                  onView={() => openAccountDetail(acc)}
+                                  viewLabel="View Account"
+                                  onEdit={() => handleEditAccount(acc)}
+                                  editLabel="Edit Account"
+                                  onDelete={() => handleDeleteAccount(acc)}
+                                  deleteLabel="Delete Account"
+                                  deleteConfirmMessage={`Are you sure you want to delete account ${acc.account_name} (${acc.account_code})?`}
+                                />
+                              </div>
+                            </td>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
                   </tr>
                 ))}
                 {accounts.length === 0 && !loading && (
                   <tr>
-                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
                       <div className="max-w-xs mx-auto space-y-2">
                         <Building2 className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                         <p className="text-xs font-semibold text-foreground">No accounts found</p>

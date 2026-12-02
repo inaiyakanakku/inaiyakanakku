@@ -7404,3 +7404,30 @@ Eliminated silent client PDF fallback regressions, Preview Modal loading/bottom-
   - Guarded `applyVerticalSpacingToBlock()` against line-item table descendants, scoped `handleSaveTableSettings()` to direct `thead`/`tbody`/`tr` rows while preserving nested component tables and `[data-block="line-items"]` cells, and set `data-filler-row="${includeFillerRow}"` independently of `minRows`/`minHeight`.
 - **[`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js)**: Merged `height` and `padding: 0 8px` into existing `style="..."` attributes on filler `<td>` elements without duplicate `style=` attributes, and dropped placeholder filler rows whenever `minRows`/`minHeight` are satisfied.
 - **[`table_nested_line_items_and_placeholders.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/table_nested_line_items_and_placeholders.test.ts)**: Added regression tests for `separateEmbeddedTables()` line-item cell padding preservation/healing and `compileTemplateHtml()` filler-row cleanup & single-`style=` compilation.
+
+---
+
+## 98. Navigation Redirects, Staged Invoice Product Entry, and Persistent List-View Columns
+
+### 1. Deterministic Navigation & Post-Create Detail Redirects Across All Modules
+- **`Back to <Module>` Always Targets List View**: Replaced `window.history.back()` close/back handlers across `InvoicesView.tsx`, `CustomersView.tsx`, `ProductsView.tsx`, `OrdersView.tsx`, `QuotationsView.tsx`, `PaymentsView.tsx`, `ExpensesView.tsx`, `AccountsView.tsx`, `TasksView.tsx`, `VendorsView.tsx`, `WorkflowsView.tsx`, and `CustomRecordsView.tsx` with direct state reset and `window.history.replaceState` back to each module's list hash (`#/<module>` or `#/records/<api>`). Added `onBackToList` on `CreateInvoiceView.tsx` so clicking **Back to Invoices** during create or edit always returns to `#/invoices` rather than detail or overview history.
+- **Create-to-Detail Redirects**: Creating a record across all modules now transitions directly into that record's detail view (`#/<module>/<id>` via `open*Detail(..., true)`, `setSelectedInvoice`, or `openDrawer(..., true)`) instead of bouncing back to the list view.
+
+### 2. Create Invoice Staged Product Selection, Sticky Bar & Dropdown Product Creation
+- **Staged Product Selection + `+ Add to Bill`** ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx)): Selecting a product from the search dropdown now stages `stagedProduct`, populates the search bar with its name, shows a `"Selected: ..."` indicator pill, and focuses the inline Qty input. Clicking **`+ Add to Bill`** (or pressing `Enter` in the Qty box) adds the item inline to the invoice bill and clears the staged selection.
+- **`+ Create Product` Moved Inside Dropdown**: Removed the standalone `+ Create Product` trigger outside the product dropdown and pinned `+ Create Product` to the top of the searchable dropdown (`productDropdownOpen`).
+- **Sticky Product Add Header**: Wrapped the `Products & Services` bar and search/quantity/`+ Add to Bill` controls in `sticky top-[52px] z-20` so adding products stays accessible even when scrolling long bills.
+
+### 3. Invoices List Banner Removal & Persistent List-View Column Ordering
+- **Banner Removed**: Removed the `"Get GSTR-1, Sales, P&L and 40+ Reports"` promotional banner from [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx).
+- **Persistent Column Order & Visibility** ([`listViewLayout.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/listViewLayout.ts), [`view-mode-bar.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/ui/view-mode-bar.tsx), [`layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js)):
+  - Added `is_saved: true/false` on `GET /api/v1/layouts` so frontend list views distinguish saved user `LIST_VIEW` layouts from factory defaults.
+  - Added shared `useListViewColumns`, `normalizeListLayoutToViewColumns`, `saveListViewLayout`, and `LIST_VIEW_LAYOUT_UPDATED_EVENT` syncing `ViewModeBar`, `InvoicesView`'s column config modal, `LayoutCustomizationView` (`Settings -> Page Layouts`), and `/api/v1/layouts` (`LIST_VIEW`).
+  - Replaced hardcoded `{visibleColumns.includes(...) && <th>/<td>}` column sequences with dynamic `orderedVisibleColumns.map(...)` rendering across `CustomersView`, `OrdersView`, `QuotationsView`, `PaymentsView`, `ExpensesView`, `AccountsView`, `WorkflowsView`, and `InventoryView` (alongside `InvoicesView` and `ProductsView`), guaranteeing customized column order and visibility persist both immediately and across browser refreshes.
+
+---
+
+## 99. Module Organization Kept Inside Module Settings Alone
+- **Removed Left Panel Customizer Trigger**: Removed the `"Order &amp; Remove Modules"` footer trigger (and its `SlidersHorizontal` icon opening `SidebarCustomizerModal`) from `sidebarFooterContent` in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx).
+- **Removed Organise Modules Section from Left Panel Customization**: Removed `<ModuleOrderOrganizer />` and its module-navigation props from [`SidebarCustomizerModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/SidebarCustomizerModal.tsx) (opened via Settings → Appearance & Theme → Left Navigation Panel → Live Panel Studio).
+- **Retained Inside Module Settings Only**: `<ModuleOrderOrganizer />` and the **Order & Remove Modules** tab remain exclusively inside [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx) under Module Settings.

@@ -38,6 +38,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface ExpenseCategory {
   id: string;
@@ -137,12 +138,9 @@ export function ExpensesView({
   const closeCreateExpense = () => {
     setIsCreating(false);
     setEditingExpenseId(null);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/expenses/new') || window.location.hash.includes('/expenses/create'))) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
-      }
+    setSelectedExpense(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
     }
   };
 
@@ -167,14 +165,16 @@ export function ExpensesView({
     }
   };
 
-  const openExpenseDetail = (exp: Expense) => {
+  const openExpenseDetail = (exp: Expense, replaceHistory = false) => {
     setSelectedExpense(exp);
     setIsCreating(false);
     setEditingExpenseId(null);
     if (typeof window !== 'undefined') {
       const targetId = (exp as any).org_record_id || (exp as any).public_id || exp.id;
       const targetHash = `#/expenses/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'expenses', expenseId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'expenses', expenseId: targetId }, '', targetHash);
       }
     }
@@ -182,12 +182,10 @@ export function ExpensesView({
 
   const closeExpenseDetail = () => {
     setSelectedExpense(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/expenses/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
-      }
+    setEditingExpenseId(null);
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'expenses' }, '', '#/expenses');
     }
   };
 
@@ -312,12 +310,17 @@ export function ExpensesView({
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_expenses');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return EXPENSE_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'expenses',
+    columns: EXPENSE_COLUMNS,
+    entityType: 'EXPENSES',
+    token,
   });
 
   const handleViewModeChange = (mode: ViewMode) => {
@@ -583,7 +586,11 @@ export function ExpensesView({
 
       if (res.ok) {
         const json = await res.json().catch(() => ({}));
-        closeCreateExpense();
+        if (json?.data) {
+          openExpenseDetail(json.data, true);
+        } else {
+          closeCreateExpense();
+        }
         setAmount('');
         setTaxAmount('0.00');
         setVendorName('');
@@ -1171,7 +1178,11 @@ export function ExpensesView({
           onViewModeChange={handleViewModeChange}
           columns={EXPENSE_COLUMNS}
           visibleColumns={visibleColumns}
+          columnOrder={columnOrder}
           onVisibleColumnsChange={handleColumnsChange}
+          onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+          entityType="EXPENSES"
+          token={token}
         />
       </div>
 
@@ -1195,22 +1206,29 @@ export function ExpensesView({
                       aria-label="Select all expenses"
                     />
                   </th>
-                  {visibleColumns.includes('expense_number') && <th className="p-3 text-left">Expense #</th>}
-                  {visibleColumns.includes('category_name') && <th className="p-3 text-left">Category</th>}
-                  {visibleColumns.includes('vendor_name') && <th className="p-3 text-left">Vendor</th>}
-                  {visibleColumns.includes('amount') && <th className="p-3 text-right">Pre-Tax (₹)</th>}
-                  {visibleColumns.includes('tax_amount') && <th className="p-3 text-right">Tax (₹)</th>}
-                  {visibleColumns.includes('total_amount') && <th className="p-3 text-right">Total (₹)</th>}
-                  {visibleColumns.includes('payment_method') && <th className="p-3 text-left">Method</th>}
-                  {visibleColumns.includes('expense_date') && <th className="p-3 text-left">Date</th>}
-                  {visibleColumns.includes('status') && <th className="p-3 text-left">Status</th>}
-                  {visibleColumns.includes('actions') && <th className="p-3 text-right">Actions</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      expense_number: { label: 'Expense #', className: 'p-3 text-left' },
+                      category_name: { label: 'Category', className: 'p-3 text-left' },
+                      vendor_name: { label: 'Vendor', className: 'p-3 text-left' },
+                      amount: { label: 'Pre-Tax (₹)', className: 'p-3 text-right' },
+                      tax_amount: { label: 'Tax (₹)', className: 'p-3 text-right' },
+                      total_amount: { label: 'Total (₹)', className: 'p-3 text-right' },
+                      payment_method: { label: 'Method', className: 'p-3 text-left' },
+                      expense_date: { label: 'Date', className: 'p-3 text-left' },
+                      status: { label: 'Status', className: 'p-3 text-left' },
+                      actions: { label: 'Actions', className: 'p-3 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {expenses.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="p-8 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="p-8 text-center text-muted-foreground">
                       No expenses found. Click "Record Expense" to add operating expenditures.
                     </td>
                   </tr>
@@ -1233,54 +1251,70 @@ export function ExpensesView({
                           aria-label={`Select expense ${e.expense_number}`}
                         />
                       </td>
-                      {visibleColumns.includes('expense_number') && (
-                        <td className="p-3 font-mono font-medium text-rose-700 dark:text-rose-400">
-                          {e.expense_number}
-                        </td>
-                      )}
-                      {visibleColumns.includes('category_name') && (
-                        <td className="p-3 font-medium text-foreground">{e.category_name}</td>
-                      )}
-                      {visibleColumns.includes('vendor_name') && (
-                        <td className="p-3 text-muted-foreground">{e.vendor_name || '—'}</td>
-                      )}
-                      {visibleColumns.includes('amount') && (
-                        <td className="p-3 text-right font-mono">₹{parseFloat(e.amount as any).toFixed(2)}</td>
-                      )}
-                      {visibleColumns.includes('tax_amount') && (
-                        <td className="p-3 text-right font-mono text-muted-foreground">₹{parseFloat(e.tax_amount as any).toFixed(2)}</td>
-                      )}
-                      {visibleColumns.includes('total_amount') && (
-                        <td className="p-3 text-right font-mono font-bold text-foreground">
-                          ₹{parseFloat(e.total_amount as any).toFixed(2)}
-                        </td>
-                      )}
-                      {visibleColumns.includes('payment_method') && (
-                        <td className="p-3 text-muted-foreground">{e.payment_method}</td>
-                      )}
-                      {visibleColumns.includes('expense_date') && (
-                        <td className="p-3 text-muted-foreground">{e.expense_date}</td>
-                      )}
-                      {visibleColumns.includes('status') && (
-                        <td className="p-3">
-                          <Badge className="bg-emerald-600 text-white font-mono text-[11px]">{e.status}</Badge>
-                        </td>
-                      )}
-                      {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end">
-                            <RowActionMenu
-                              onView={() => openExpenseDetail(e)}
-                              viewLabel="View Expense"
-                              onEdit={() => handleEditExpense(e)}
-                              editLabel="Edit Expense"
-                              onDelete={() => handleDeleteExpense(e)}
-                              deleteLabel="Delete Expense"
-                              deleteConfirmMessage={`Are you sure you want to delete expense ${e.expense_number || e.vendor_name}?`}
-                            />
-                          </div>
-                        </td>
-                      )}
+                      {orderedVisibleColumns.map((colKey) => {
+                        switch (colKey) {
+                          case 'expense_number':
+                            return (
+                              <td key={colKey} className="p-3 font-mono font-medium text-rose-700 dark:text-rose-400">
+                                {e.expense_number}
+                              </td>
+                            );
+                          case 'category_name':
+                            return (
+                              <td key={colKey} className="p-3 font-medium text-foreground">{e.category_name}</td>
+                            );
+                          case 'vendor_name':
+                            return (
+                              <td key={colKey} className="p-3 text-muted-foreground">{e.vendor_name || '—'}</td>
+                            );
+                          case 'amount':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono">₹{parseFloat(e.amount as any).toFixed(2)}</td>
+                            );
+                          case 'tax_amount':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono text-muted-foreground">₹{parseFloat(e.tax_amount as any).toFixed(2)}</td>
+                            );
+                          case 'total_amount':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono font-bold text-foreground">
+                                ₹{parseFloat(e.total_amount as any).toFixed(2)}
+                              </td>
+                            );
+                          case 'payment_method':
+                            return (
+                              <td key={colKey} className="p-3 text-muted-foreground">{e.payment_method}</td>
+                            );
+                          case 'expense_date':
+                            return (
+                              <td key={colKey} className="p-3 text-muted-foreground">{e.expense_date}</td>
+                            );
+                          case 'status':
+                            return (
+                              <td key={colKey} className="p-3">
+                                <Badge className="bg-emerald-600 text-white font-mono text-[11px]">{e.status}</Badge>
+                              </td>
+                            );
+                          case 'actions':
+                            return (
+                              <td key={colKey} className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end">
+                                  <RowActionMenu
+                                    onView={() => openExpenseDetail(e)}
+                                    viewLabel="View Expense"
+                                    onEdit={() => handleEditExpense(e)}
+                                    editLabel="Edit Expense"
+                                    onDelete={() => handleDeleteExpense(e)}
+                                    deleteLabel="Delete Expense"
+                                    deleteConfirmMessage={`Are you sure you want to delete expense ${e.expense_number || e.vendor_name}?`}
+                                  />
+                                </div>
+                              </td>
+                            );
+                          default:
+                            return null;
+                        }
+                      })}
                     </tr>
                     );
                   })

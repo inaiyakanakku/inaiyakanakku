@@ -191,6 +191,7 @@ interface CreateInvoiceViewProps {
   isGstRegistered?: boolean;
   initialInvoice?: any;
   onBack: () => void;
+  onBackToList?: () => void;
   onCreated?: (invoice: any) => void;
   onUpdated?: (invoice: any) => void;
 }
@@ -203,6 +204,7 @@ export function CreateInvoiceView({
   isGstRegistered,
   initialInvoice,
   onBack,
+  onBackToList,
   onCreated,
   onUpdated,
 }: CreateInvoiceViewProps) {
@@ -329,6 +331,7 @@ export function CreateInvoiceView({
   });
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [stagedProduct, setStagedProduct] = useState<any | null>(null);
   const [quickQty, setQuickQty] = useState<number | ''>(1);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
@@ -443,6 +446,7 @@ export function CreateInvoiceView({
   const invoiceDateContainerRef = useRef<HTMLDivElement>(null);
   const dueDateContainerRef = useRef<HTMLDivElement>(null);
   const productSearchInputRef = useRef<HTMLInputElement>(null);
+  const quickQtyInputRef = useRef<HTMLInputElement>(null);
   const itemsSectionRef = useRef<HTMLDivElement>(null);
 
   // Drawer validation refs
@@ -907,6 +911,16 @@ export function CreateInvoiceView({
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const selectProductForEntry = (prod: any) => {
+    setStagedProduct(prod);
+    setProductSearchQuery(prod.product_name || prod.name || '');
+    setProductDropdownOpen(false);
+    setTimeout(() => {
+      quickQtyInputRef.current?.focus();
+      quickQtyInputRef.current?.select();
+    }, 20);
+  };
+
   const addItemFromProduct = (prod: any) => {
     const duplicate = findDuplicateInvoiceItem(items, prod);
     if (duplicate) {
@@ -917,6 +931,7 @@ export function CreateInvoiceView({
       const existingTotal = Number(duplicate.item.total || 0);
 
       setProductSearchQuery('');
+      setStagedProduct(null);
       setProductDropdownOpen(false);
       setHighlightedItemId(duplicate.item.id);
       setDuplicateProductAlert({
@@ -962,7 +977,9 @@ export function CreateInvoiceView({
     };
     setItems((prev) => [...prev, newItem]);
     clearFieldError('items');
+    setStagedProduct(null);
     setProductSearchQuery('');
+    setQuickQty(1);
     setProductDropdownOpen(false);
   };
 
@@ -1233,7 +1250,7 @@ export function CreateInvoiceView({
       const data = await res.json();
       if (res.ok && data.data) {
         setProducts((prev) => [data.data, ...prev]);
-        addItemFromProduct(data.data);
+        selectProductForEntry(data.data);
         setProductDrawerOpen(false);
         setNewItemForm({
           itemType: 'Product',
@@ -1769,7 +1786,7 @@ export function CreateInvoiceView({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={onBack}
+            onClick={onBackToList || onBack}
             className="p-1.5 rounded-lg border border-border hover:bg-accent transition-colors text-foreground cursor-pointer"
             title="Back to Invoices"
           >
@@ -2170,154 +2187,210 @@ export function CreateInvoiceView({
 
         {/* Section 2: Products & Services Line Items Table */}
         <div ref={itemsSectionRef} className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
-          {/* Header */}
-          <div className="flex items-center gap-2 pb-2 border-b border-border/50">
-            <ShoppingBag className="h-4 w-4 text-blue-600" />
-            <h2 className="text-sm font-bold text-foreground">Products &amp; Services</h2>
-            <span className="text-[11px] text-muted-foreground hidden sm:inline">• Frequently billed items prioritized</span>
-          </div>
-
-          {/* Product Fast Search & Autocomplete Bar - Compact & Smaller */}
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            <div className="relative inline-flex items-center">
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="w-36 h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-              >
-                <option value="ALL">All Categories</option>
-                <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
-                <option value="Raw Millets & Grains">Millets &amp; Grains</option>
-                <option value="Beverages">Beverages</option>
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            </div>
-
-            {/* Smaller, constrained search box + Create Product link */}
-            <div className="relative w-64 sm:w-80">
-              <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <input
-                ref={productSearchInputRef}
-                type="text"
-                placeholder="Search or scan barcode..."
-                value={productSearchQuery}
-                onChange={(e) => {
-                  setProductSearchQuery(e.target.value);
-                  setProductDropdownOpen(true);
-                }}
-                onFocus={() => setProductDropdownOpen(true)}
-                className="w-full h-8 pl-8 pr-3 rounded-md border border-border bg-muted/50 text-xs focus:bg-white focus:outline-none focus:ring-1 focus:ring-blue-500"
-              />
-
-              {/* Inline Autocomplete popover (Frequent Billing Priority) */}
-              {productDropdownOpen && (
-                <>
-                  <div className="fixed inset-0 z-30" onClick={() => setProductDropdownOpen(false)} />
-                  <div className="absolute left-0 top-full mt-1 w-80 sm:w-96 bg-card border border-border rounded-xl shadow-xl z-40 max-h-72 overflow-y-auto p-1.5 text-xs">
-                    <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/40 mb-1">
-                      <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
-                        <Sparkles className="h-3 w-3" />
-                        {productSearchQuery ? 'Matching Products' : 'Frequently Billed Products'}
-                      </span>
-                      <span className="font-normal text-muted-foreground">Click to add</span>
-                    </div>
-
-                    {filteredProducts.map((p) => {
-                      const alreadyInBill = Boolean(findDuplicateInvoiceItem(items, p));
-                      return (
-                      <div
-                        key={p.id}
-                        onClick={() => addItemFromProduct(p)}
-                        className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between border-b border-border/40 last:border-0"
-                      >
-                        <div>
-                          <div className="font-semibold text-foreground flex items-center gap-1.5">
-                            <span>{p.product_name || p.name}</span>
-                            {Number(p.billing_frequency || 0) > 0 && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-medium">
-                                Frequent
-                              </span>
-                            )}
-                            {alreadyInBill && (
-                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold border border-amber-300/60 dark:border-amber-800">
-                                In Invoice
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
-                            <span className="text-emerald-600 font-medium">
-                              Avail qty: {p.stock || 82} {p.unit_of_measure || p.unit_label || 'BOX'}
-                            </span>
-                            {isRegisteredGst && (p.hsn_code || p.hsn_sac) && <span>HSN: {p.hsn_code || p.hsn_sac}</span>}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="font-bold text-foreground font-mono">
-                            {currencySymbol}
-                            {Number(p.selling_price || p.unit_rate || 0).toFixed(2)}
-                          </div>
-                        </div>
-                      </div>
-                      );
-                    })}
-                    {filteredProducts.length === 0 && (
-                      <div className="p-3 text-center text-muted-foreground text-xs">
-                        No product matching "{productSearchQuery}"
-                      </div>
-                    )}
-                    <div
-                      onClick={() => {
-                        setProductDropdownOpen(false);
-                        setProductDrawerOpen(true);
-                      }}
-                      className="p-2 text-center text-blue-600 font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-t border-border rounded-b-lg flex items-center justify-center gap-1 mt-1"
-                    >
-                      <Plus className="h-3 w-3" /> Create New Product →
-                    </div>
-                  </div>
-                </>
+          {/* Sticky Header & Product Search / Stage / Add Bar */}
+          <div className="sticky top-[52px] z-20 bg-card/95 backdrop-blur-xs -mx-3.5 -mt-3.5 px-3.5 pt-3 pb-2.5 border-b border-border/60 rounded-t-xl space-y-2.5">
+            <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/40">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="h-4 w-4 text-blue-600" />
+                <h2 className="text-sm font-bold text-foreground">Products &amp; Services</h2>
+                <span className="text-[11px] text-muted-foreground hidden sm:inline">&bull; Select product, set quantity, and click Add to Bill</span>
+              </div>
+              {items.length > 0 && (
+                <span className="text-[11px] font-semibold text-muted-foreground">
+                  {items.length} {items.length === 1 ? 'item' : 'items'} added
+                </span>
               )}
             </div>
 
-            {/* Create Product link — right next to search */}
-            <button
-              type="button"
-              onClick={() => setProductDrawerOpen(true)}
-              className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
-            >
-              <Plus className="h-3 w-3" />
-              <span>Create Product</span>
-            </button>
+            {/* Product Fast Search, Stage Selection, Quantity & Add to Bill */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative inline-flex items-center">
+                <select
+                  value={categoryFilter}
+                  onChange={(e) => setCategoryFilter(e.target.value)}
+                  className="w-36 h-8 pl-2.5 pr-8 appearance-none rounded-md border border-border bg-muted/50 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
+                >
+                  <option value="ALL">All Categories</option>
+                  <option value="Sweets & Snacks">Sweets &amp; Snacks</option>
+                  <option value="Raw Millets & Grains">Millets &amp; Grains</option>
+                  <option value="Beverages">Beverages</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+              </div>
 
-            <input
-              type="number"
-              min="0.01"
-              step="any"
-              value={quickQty}
-              onChange={(e) => {
-                const val = e.target.value;
-                if (val === '') {
-                  setQuickQty('');
-                } else {
-                  const num = parseFloat(val);
-                  setQuickQty(isNaN(num) ? '' : num);
-                }
-              }}
-              onFocus={(e) => e.target.select()}
-              className="w-14 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
-              title="Default Quantity"
-            />
+              {/* Search box (+ Create Product sits at the top of the dropdown list) */}
+              <div className="relative w-64 sm:w-80">
+                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                <input
+                  ref={productSearchInputRef}
+                  type="text"
+                  placeholder="Search or scan barcode..."
+                  value={productSearchQuery}
+                  onChange={(e) => {
+                    setProductSearchQuery(e.target.value);
+                    if (stagedProduct) {
+                      setStagedProduct(null);
+                    }
+                    setProductDropdownOpen(true);
+                  }}
+                  onFocus={() => setProductDropdownOpen(true)}
+                  className={`w-full h-8 pl-8 ${stagedProduct ? 'pr-7 border-blue-500 ring-1 ring-blue-500/30 bg-blue-50/40 dark:bg-blue-950/20 font-medium' : 'pr-3 border-border bg-muted/50'} rounded-md border text-xs focus:bg-card focus:outline-none focus:ring-1 focus:ring-blue-500`}
+                />
+                {stagedProduct && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStagedProduct(null);
+                      setProductSearchQuery('');
+                      setProductDropdownOpen(true);
+                      productSearchInputRef.current?.focus();
+                    }}
+                    title="Clear selected product"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
 
-            <Button
-              size="sm"
-              onClick={() => {
-                if (filteredProducts.length > 0) addItemFromProduct(filteredProducts[0]);
-                else if (products.length > 0) addItemFromProduct(products[0]);
-              }}
-              className="btn-save h-8 px-3 text-xs font-semibold whitespace-nowrap shadow-xs cursor-pointer"
-            >
-              + Add to Bill
-            </Button>
+                {/* Inline Autocomplete popover with + Create Product at top */}
+                {productDropdownOpen && (
+                  <>
+                    <div className="fixed inset-0 z-30" onClick={() => setProductDropdownOpen(false)} />
+                    <div className="absolute left-0 top-full mt-1 w-80 sm:w-96 bg-card border border-border rounded-xl shadow-xl z-40 max-h-72 overflow-y-auto p-1.5 text-xs">
+                      {/* + Create Product pinned at top of dropdown */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProductDropdownOpen(false);
+                          setProductDrawerOpen(true);
+                        }}
+                        className="w-full p-2 text-left text-primary font-bold hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer border-b border-border/60 rounded-t-lg flex items-center gap-1.5 mb-1"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Create Product</span>
+                      </button>
+
+                      <div className="px-2 py-1 text-[10px] font-bold text-muted-foreground uppercase tracking-wider flex items-center justify-between border-b border-border/40 mb-1">
+                        <span className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
+                          <Sparkles className="h-3 w-3" />
+                          {productSearchQuery && !stagedProduct ? 'Matching Products' : 'Frequently Billed Products'}
+                        </span>
+                        <span className="font-normal text-muted-foreground">Click to select</span>
+                      </div>
+
+                      {filteredProducts.map((p) => {
+                        const alreadyInBill = Boolean(findDuplicateInvoiceItem(items, p));
+                        const isSelected = stagedProduct?.id === p.id;
+                        return (
+                          <div
+                            key={p.id}
+                            onClick={() => selectProductForEntry(p)}
+                            className={`p-2 rounded-lg cursor-pointer flex items-center justify-between border-b border-border/40 last:border-0 ${
+                              isSelected
+                                ? 'bg-blue-50 dark:bg-primary/15 border-blue-200 dark:border-primary/40'
+                                : 'hover:bg-blue-50 dark:hover:bg-primary/10'
+                            }`}
+                          >
+                            <div>
+                              <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                <span>{p.product_name || p.name}</span>
+                                {Number(p.billing_frequency || 0) > 0 && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-medium">
+                                    Frequent
+                                  </span>
+                                )}
+                                {alreadyInBill && (
+                                  <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold border border-amber-300/60 dark:border-amber-800">
+                                    In Invoice
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground flex items-center gap-2 mt-0.5">
+                                <span className="text-emerald-600 font-medium">
+                                  Avail qty: {p.stock || 82} {p.unit_of_measure || p.unit_label || 'BOX'}
+                                </span>
+                                {isRegisteredGst && (p.hsn_code || p.hsn_sac) && <span>HSN: {p.hsn_code || p.hsn_sac}</span>}
+                              </div>
+                            </div>
+                            <div className="text-right">
+                              <div className="font-bold text-foreground font-mono">
+                                {currencySymbol}
+                                {Number(p.selling_price || p.unit_rate || 0).toFixed(2)}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                      {filteredProducts.length === 0 && (
+                        <div className="p-3 text-center text-muted-foreground text-xs">
+                          No product matching &ldquo;{productSearchQuery}&rdquo;
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <input
+                ref={quickQtyInputRef}
+                type="number"
+                min="0.01"
+                step="any"
+                value={quickQty}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '') {
+                    setQuickQty('');
+                  } else {
+                    const num = parseFloat(val);
+                    setQuickQty(isNaN(num) ? '' : num);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    if (stagedProduct) {
+                      addItemFromProduct(stagedProduct);
+                    } else {
+                      setProductDropdownOpen(true);
+                      productSearchInputRef.current?.focus();
+                    }
+                  }
+                }}
+                onFocus={(e) => e.target.select()}
+                className="w-16 h-8 px-1.5 text-center rounded-md border border-border bg-muted/50 text-xs font-semibold focus:bg-card focus:outline-none focus:ring-1 focus:ring-primary"
+                title="Quantity to add"
+                aria-label="Product Quantity"
+              />
+
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  if (stagedProduct) {
+                    addItemFromProduct(stagedProduct);
+                  } else {
+                    setProductDropdownOpen(true);
+                    productSearchInputRef.current?.focus();
+                    notifyWarning('Select a product from the list first, then click Add to Bill.');
+                  }
+                }}
+                className="btn-save h-8 px-3 text-xs font-semibold whitespace-nowrap shadow-xs cursor-pointer"
+              >
+                + Add to Bill
+              </Button>
+
+              {stagedProduct && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-[11px] text-blue-800 dark:text-blue-200">
+                  <span className="font-semibold truncate max-w-[180px]">
+                    Selected: {stagedProduct.product_name || stagedProduct.name}
+                  </span>
+                  <span className="font-mono text-blue-600 dark:text-blue-300">
+                    ({currencySymbol}{Number(stagedProduct.selling_price || stagedProduct.unit_rate || 0).toFixed(2)} / {stagedProduct.unit_of_measure || stagedProduct.unit_label || 'BOX'})
+                  </span>
+                </div>
+              )}
+            </div>
           </div>
 
           {fieldErrors.items && (

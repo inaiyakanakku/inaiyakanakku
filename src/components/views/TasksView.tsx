@@ -110,13 +110,15 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
     }
   };
 
-  const openTaskDetail = (task: TaskItem) => {
+  const openTaskDetail = (task: TaskItem, replaceHistory = false) => {
     setSelectedTaskForComments(task);
     loadComments(task.id);
     if (typeof window !== 'undefined') {
       const targetId = (task as any).org_record_id || (task as any).public_id || task.id;
       const targetHash = `#/tasks/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'tasks', taskId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'tasks', taskId: targetId }, '', targetHash);
       }
     }
@@ -124,12 +126,9 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
 
   const closeTaskDetail = () => {
     setSelectedTaskForComments(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/tasks/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'tasks' }, '', '#/tasks');
-      }
+    setShowModal(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'tasks' }, '', '#/tasks');
     }
   };
 
@@ -284,6 +283,11 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
       if (!res.ok) throw new Error(data.error?.message || 'Failed to create task');
 
       setShowModal(false);
+      if (data?.data) {
+        openTaskDetail(data.data, true);
+      } else {
+        closeTaskDetail();
+      }
       setForm({
         title: '',
         description: '',

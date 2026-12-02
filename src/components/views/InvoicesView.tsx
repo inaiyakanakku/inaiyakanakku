@@ -72,6 +72,14 @@ import {
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
+import {
+  fetchSavedListViewLayout,
+  INVOICE_FIELD_TO_VIEW_KEY,
+  INVOICE_VIEW_KEY_TO_FIELD,
+  LIST_VIEW_LAYOUT_UPDATED_EVENT,
+  normalizeListLayoutToViewColumns,
+  saveListViewLayout,
+} from '@/lib/listViewLayout';
 
 interface Invoice {
   id: string;
@@ -133,10 +141,13 @@ export const ALL_INVOICE_COLUMNS: InvoiceColumnConfig[] = [
   { key: 'bill_no', label: 'Bill #', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
   { key: 'customer', label: 'Customer', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
   { key: 'date', label: 'Date', sublabel: 'Created time', sortable: true, filterable: true, defaultVisible: true, align: 'left' },
+  { key: 'due_date', label: 'Due Date', sortable: true, filterable: false, defaultVisible: false, align: 'left' },
+  { key: 'amount_paid', label: 'Paid (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
   { key: 'subtotal', label: 'Taxable (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
   { key: 'tax', label: 'GST (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
   { key: 'balance', label: 'Balance Due (₹)', sortable: true, filterable: false, defaultVisible: false, align: 'right' },
   { key: 'place_of_supply', label: 'Place of Supply', sortable: false, filterable: false, defaultVisible: false, align: 'left' },
+  { key: 'sales_person', label: 'Sales Person', sortable: false, filterable: false, defaultVisible: false, align: 'left' },
   { key: 'actions', label: 'Actions', sortable: false, filterable: false, defaultVisible: true, required: true, align: 'right' },
 ];
 
@@ -212,11 +223,7 @@ export function InvoicesView({
   const closePosBilling = () => {
     setIsPosMode(false);
     if (typeof window !== 'undefined') {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
-      }
+      window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
     }
   };
 
@@ -232,12 +239,10 @@ export function InvoicesView({
 
   const closeCreateInvoice = () => {
     setIsCreating(false);
+    setEditingInvoice(null);
+    setSelectedInvoice(null);
     if (typeof window !== 'undefined') {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
-      }
+      window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
     }
   };
 
@@ -275,8 +280,6 @@ export function InvoicesView({
       if (selectedInvoice) {
         const targetId = (selectedInvoice as any).org_record_id || selectedInvoice.id;
         window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
-      } else if (window.history.length > 1) {
-        window.history.back();
       } else {
         window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
       }
@@ -286,12 +289,9 @@ export function InvoicesView({
   const closeInvoiceDetail = () => {
     setSelectedInvoice(null);
     setEditingInvoice(null);
+    setIsCreating(false);
     if (typeof window !== 'undefined') {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
-      }
+      window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
     }
   };
 
@@ -445,20 +445,78 @@ export function InvoicesView({
 
   // Column Ordering & Visibility State (Drag & Drop)
   const [columnOrder, setColumnOrder] = useState<string[]>(() => {
+    const allKeys = ALL_INVOICE_COLUMNS.map((c) => c.key);
     try {
-      const saved = localStorage.getItem('invoices_column_order');
-      if (saved) return JSON.parse(saved);
+      const saved =
+        localStorage.getItem('view_col_order_invoices') ||
+        localStorage.getItem('invoices_column_order');
+      if (saved) {
+        const parsed: string[] = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const valid = parsed.filter((k) => allKeys.includes(k));
+          const missing = allKeys.filter((k) => !valid.includes(k));
+          return [...valid, ...missing];
+        }
+      }
     } catch {}
-    return ALL_INVOICE_COLUMNS.map((c) => c.key);
+    return allKeys;
   });
 
   const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
     try {
-      const saved = localStorage.getItem('invoices_column_visibility') || localStorage.getItem('view_cols_invoices');
-      if (saved) return JSON.parse(saved);
+      const saved =
+        localStorage.getItem('view_cols_invoices') ||
+        localStorage.getItem('invoices_column_visibility');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
     } catch {}
     return ALL_INVOICE_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
   });
+
+  // Sync saved LIST_VIEW columns & order from backend API and cross-component updates
+  useEffect(() => {
+    const allKeys = ALL_INVOICE_COLUMNS.map((c) => c.key);
+    const defaultVisible = ALL_INVOICE_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+
+    let cancelled = false;
+    fetchSavedListViewLayout('INVOICES', token).then((saved) => {
+      if (cancelled || !saved?.fields) return;
+      const normalized = normalizeListLayoutToViewColumns(
+        saved.fields,
+        allKeys,
+        defaultVisible,
+        INVOICE_FIELD_TO_VIEW_KEY
+      );
+      setColumnOrder(normalized.columnOrder);
+      setVisibleColumns(normalized.visibleColumns);
+    });
+
+    const onLayoutUpdated = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail || (detail.entityType !== 'INVOICES' && detail.viewKey !== 'invoices')) return;
+      if (Array.isArray(detail.fields)) {
+        const normalized = normalizeListLayoutToViewColumns(
+          detail.fields,
+          allKeys,
+          defaultVisible,
+          INVOICE_FIELD_TO_VIEW_KEY
+        );
+        setColumnOrder(normalized.columnOrder);
+        setVisibleColumns(normalized.visibleColumns);
+      } else {
+        if (Array.isArray(detail.columnOrder)) setColumnOrder(detail.columnOrder);
+        if (Array.isArray(detail.visibleColumns)) setVisibleColumns(detail.visibleColumns);
+      }
+    };
+
+    window.addEventListener(LIST_VIEW_LAYOUT_UPDATED_EVENT, onLayoutUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener(LIST_VIEW_LAYOUT_UPDATED_EVENT, onLayoutUpdated);
+    };
+  }, [token]);
 
   // Sorting State
   const [sortColumn, setSortColumn] = useState<string | null>(null);
@@ -605,8 +663,9 @@ export function InvoicesView({
     setPreviewInvoice(null);
     setPreviewTemplateId(undefined);
     if (typeof window !== 'undefined' && window.location.hash.includes('/preview')) {
-      if (window.history.length > 1) {
-        window.history.back();
+      if (selectedInvoice) {
+        const targetId = (selectedInvoice as any).org_record_id || selectedInvoice.id;
+        window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
       } else {
         window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
       }
@@ -844,46 +903,50 @@ export function InvoicesView({
     return true;
   };
 
-  const reorderColumns = (sourceKey: string, targetKey: string) => {
-    setColumnOrder((prev) => {
-      const newOrder = [...prev];
-      const srcIdx = newOrder.indexOf(sourceKey);
-      const tgtIdx = newOrder.indexOf(targetKey);
-      if (srcIdx === -1 || tgtIdx === -1) return prev;
-      newOrder.splice(srcIdx, 1);
-      newOrder.splice(tgtIdx, 0, sourceKey);
-      try {
-        localStorage.setItem('invoices_column_order', JSON.stringify(newOrder));
-      } catch {}
-      return newOrder;
+  const persistInvoiceColumns = (nextOrder: string[], nextVisible: string[], syncBackend = true) => {
+    void saveListViewLayout({
+      entityType: 'INVOICES',
+      viewKey: 'invoices',
+      columns: INVOICE_COLUMNS,
+      columnOrder: nextOrder,
+      visibleColumns: nextVisible,
+      token: syncBackend ? token : null,
+      aliasToCanonical: INVOICE_VIEW_KEY_TO_FIELD,
+      extraLocalKeys: {
+        orderKey: 'invoices_column_order',
+        visibilityKey: 'invoices_column_visibility',
+      },
     });
+  };
+
+  const reorderColumns = (sourceKey: string, targetKey: string) => {
+    const newOrder = [...columnOrder];
+    const srcIdx = newOrder.indexOf(sourceKey);
+    const tgtIdx = newOrder.indexOf(targetKey);
+    if (srcIdx === -1 || tgtIdx === -1) return;
+    newOrder.splice(srcIdx, 1);
+    newOrder.splice(tgtIdx, 0, sourceKey);
+    setColumnOrder(newOrder);
+    persistInvoiceColumns(newOrder, visibleColumns);
   };
 
   const moveColumn = (colKey: string, direction: 'up' | 'down') => {
-    setColumnOrder((prev) => {
-      const idx = prev.indexOf(colKey);
-      if (idx === -1) return prev;
-      const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
-      const newOrder = [...prev];
-      const [item] = newOrder.splice(idx, 1);
-      newOrder.splice(targetIdx, 0, item);
-      try {
-        localStorage.setItem('invoices_column_order', JSON.stringify(newOrder));
-      } catch {}
-      return newOrder;
-    });
+    const idx = columnOrder.indexOf(colKey);
+    if (idx === -1) return;
+    const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= columnOrder.length) return;
+    const newOrder = [...columnOrder];
+    const [item] = newOrder.splice(idx, 1);
+    newOrder.splice(targetIdx, 0, item);
+    setColumnOrder(newOrder);
+    persistInvoiceColumns(newOrder, visibleColumns);
   };
 
   const toggleColumnVisibility = (colKey: string) => {
-    setVisibleColumns((prev) => {
-      const exists = prev.includes(colKey);
-      const next = exists ? prev.filter((k) => k !== colKey) : [...prev, colKey];
-      try {
-        localStorage.setItem('invoices_column_visibility', JSON.stringify(next));
-      } catch {}
-      return next;
-    });
+    const exists = visibleColumns.includes(colKey);
+    const next = exists ? visibleColumns.filter((k) => k !== colKey) : [...visibleColumns, colKey];
+    setVisibleColumns(next);
+    persistInvoiceColumns(columnOrder, next);
   };
 
   const resetColumnsToDefault = () => {
@@ -894,7 +957,10 @@ export function InvoicesView({
     try {
       localStorage.removeItem('invoices_column_order');
       localStorage.removeItem('invoices_column_visibility');
+      localStorage.removeItem('view_col_order_invoices');
+      localStorage.removeItem('view_cols_invoices');
     } catch {}
+    persistInvoiceColumns(defaultOrder, defaultVisible);
     notifySuccess('Columns reset to defaults.');
   };
 
@@ -1436,7 +1502,14 @@ export function InvoicesView({
         onBack={closeCreateInvoice}
         onCreated={(inv) => {
           setIsCreating(false);
-          if (typeof window !== 'undefined' && window.location.hash.includes('/invoices/new')) {
+          setEditingInvoice(null);
+          if (inv && inv.id) {
+            setSelectedInvoice(inv);
+            if (typeof window !== 'undefined') {
+              const targetId = (inv as any).org_record_id || inv.id;
+              window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
+            }
+          } else if (typeof window !== 'undefined') {
             window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
           }
           const num = inv?.invoice_number || '';
@@ -1461,6 +1534,7 @@ export function InvoicesView({
         isGstRegistered={isGstRegistered}
         initialInvoice={editingInvoice}
         onBack={closeInvoiceEdit}
+        onBackToList={closeInvoiceDetail}
         onUpdated={(updatedInv) => {
           const finalInv = updatedInv || editingInvoice;
           setEditingInvoice(null);
@@ -1873,6 +1947,33 @@ export function InvoicesView({
           </td>
         );
 
+      case 'due_date':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">
+            {inv.due_date
+              ? new Date(inv.due_date).toLocaleDateString('en-IN', {
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                })
+              : '—'}
+          </td>
+        );
+
+      case 'amount_paid':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+            ₹ {Number(inv.amount_paid || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+          </td>
+        );
+
+      case 'sales_person':
+        return (
+          <td key={colKey} className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">
+            {(inv as any).sales_person_name || (inv as any).sales_person || '—'}
+          </td>
+        );
+
       case 'tax':
         return (
           <td key={colKey} className="py-3 px-4 text-xs font-mono text-right text-foreground whitespace-nowrap">
@@ -1905,20 +2006,6 @@ export function InvoicesView({
 
   return (
     <div className="space-y-6">
-      {/* Top Banner (Screenshot 2) */}
-      <div className="bg-muted/40 border border-border rounded-xl px-4 py-2 flex items-center justify-between text-xs animate-in fade-in">
-        <span className="text-foreground font-medium">
-          Get GSTR-1, Sales, P&amp;L and 40+ Reports
-        </span>
-        <button
-          type="button"
-          onClick={() => setIsDocumentSettingsOpen(true)}
-          className="text-xs bg-card border border-border px-3 py-1 rounded-full font-semibold shadow-2xs hover:bg-accent flex items-center gap-1 cursor-pointer transition-colors"
-        >
-          <span>Subscribe Now</span>
-          <span>🚀</span>
-        </button>
-      </div>
 
       {/* Header & Main Actions (Screenshot 2: Sales ▶ | Document Settings | POS Billing | + Create Invoice) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2220,7 +2307,16 @@ export function InvoicesView({
         onViewModeChange={handleViewModeChange}
         columns={INVOICE_COLUMNS}
         visibleColumns={visibleColumns}
+        columnOrder={columnOrder}
         onVisibleColumnsChange={setVisibleColumns}
+        onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+        entityType="INVOICES"
+        token={token}
+        aliasToCanonical={INVOICE_VIEW_KEY_TO_FIELD}
+        extraLocalKeys={{
+          orderKey: 'invoices_column_order',
+          visibilityKey: 'invoices_column_visibility',
+        }}
         totalCount={invoices.length}
       />
 
@@ -3147,7 +3243,11 @@ export function InvoicesView({
               <div className="flex items-center gap-2">
                 <Button
                   size="sm"
-                  onClick={() => setIsColumnConfigOpen(false)}
+                  onClick={() => {
+                    persistInvoiceColumns(columnOrder, visibleColumns, true);
+                    setIsColumnConfigOpen(false);
+                    notifySuccess('Column layout saved.');
+                  }}
                   className="btn-save h-8 text-xs font-semibold"
                 >
                   Save &amp; Close

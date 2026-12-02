@@ -41,6 +41,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface Order {
   id: string;
@@ -114,12 +115,10 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
 
   const closeCreateOrder = () => {
     setIsCreating(false);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/orders/new') || window.location.hash.includes('/orders/create'))) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'orders' }, '', '#/orders');
-      }
+    setSelectedOrder(null);
+    setEditingOrder(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'orders' }, '', '#/orders');
     }
   };
 
@@ -129,14 +128,16 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   const [editNotes, setEditNotes] = useState<string>('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const openOrderDetail = (ord: Order) => {
+  const openOrderDetail = (ord: Order, replaceHistory = false) => {
     setSelectedOrder(ord);
     setIsCreating(false);
     setEditingOrder(null);
     if (typeof window !== 'undefined') {
       const targetId = (ord as any).org_record_id || (ord as any).public_id || ord.id;
       const targetHash = `#/orders/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'orders', orderId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'orders', orderId: targetId }, '', targetHash);
       }
     }
@@ -169,12 +170,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
   const closeOrderDetail = () => {
     setSelectedOrder(null);
     setEditingOrder(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/orders/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'orders' }, '', '#/orders');
-      }
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'orders' }, '', '#/orders');
     }
   };
 
@@ -295,12 +293,17 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_orders');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return ORDER_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'orders',
+    columns: ORDER_COLUMNS,
+    entityType: 'ORDERS',
+    token,
   });
 
   // Form State
@@ -585,7 +588,11 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         throw new Error(json.error?.message || 'Failed to create sales order');
       }
 
-      closeCreateOrder();
+      if (json?.data) {
+        openOrderDetail(json.data, true);
+      } else {
+        closeCreateOrder();
+      }
       setNewCustomerName('');
       setNewDueDate('');
       setNewSubtotal('');
@@ -1156,7 +1163,11 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         onViewModeChange={handleViewModeChange}
         columns={ORDER_COLUMNS}
         visibleColumns={visibleColumns}
+        columnOrder={columnOrder}
         onVisibleColumnsChange={setVisibleColumns}
+        onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+        entityType="ORDERS"
+        token={token}
         totalCount={orders.length}
       />
 
@@ -1180,15 +1191,22 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                       aria-label="Select all orders"
                     />
                   </th>
-                  {visibleColumns.includes('order_number') && <th className="py-3 px-4">Order #</th>}
-                  {visibleColumns.includes('customer_name') && <th className="py-3 px-4">Customer</th>}
-                  {visibleColumns.includes('order_date') && <th className="py-3 px-4">Order Date</th>}
-                  {visibleColumns.includes('due_date') && <th className="py-3 px-4">Due Date</th>}
-                  {visibleColumns.includes('items_count') && <th className="py-3 px-4 text-center">Items</th>}
-                  {visibleColumns.includes('total_amount') && <th className="py-3 px-4 text-right">Total (₹)</th>}
-                  {visibleColumns.includes('payment_status') && <th className="py-3 px-4 text-center">Payment</th>}
-                  {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Fulfillment</th>}
-                  {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      order_number: { label: 'Order #', className: 'py-3 px-4' },
+                      customer_name: { label: 'Customer', className: 'py-3 px-4' },
+                      order_date: { label: 'Order Date', className: 'py-3 px-4' },
+                      due_date: { label: 'Due Date', className: 'py-3 px-4' },
+                      items_count: { label: 'Items', className: 'py-3 px-4 text-center' },
+                      total_amount: { label: 'Total (₹)', className: 'py-3 px-4 text-right' },
+                      payment_status: { label: 'Payment', className: 'py-3 px-4 text-center' },
+                      status: { label: 'Fulfillment', className: 'py-3 px-4 text-center' },
+                      actions: { label: 'Actions', className: 'py-3 px-4 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
@@ -1210,91 +1228,106 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                         aria-label={`Select order ${ord.order_number}`}
                       />
                     </td>
-                    {visibleColumns.includes('order_number') && (
-                      <td className="py-3 px-4 font-mono font-bold text-pink-600">
-                        {ord.order_number}
-                      </td>
-                    )}
-                    {visibleColumns.includes('customer_name') && (
-                      <td className="py-3 px-4 font-semibold text-foreground">
-                        {ord.customer_name}
-                      </td>
-                    )}
-                    {visibleColumns.includes('order_date') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {new Date(ord.order_date).toLocaleDateString('en-IN', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </td>
-                    )}
-                    {visibleColumns.includes('due_date') && (
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN') : '—'}
-                      </td>
-                    )}
-                    {visibleColumns.includes('items_count') && (
-                      <td className="py-3 px-4 text-center font-mono">
-                        {ord.items_count}
-                      </td>
-                    )}
-                    {visibleColumns.includes('total_amount') && (
-                      <td className="py-3 px-4 text-right font-mono font-bold text-foreground">
-                        ₹{Number(ord.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-                      </td>
-                    )}
-                    {visibleColumns.includes('payment_status') && (
-                      <td className="py-3 px-4 text-center">
-                        <Badge
-                          tone="outline"
-                          className={`text-[10px] font-bold ${
-                            ord.payment_status === 'PAID'
-                              ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                              : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
-                          }`}
-                        >
-                          {ord.payment_status}
-                        </Badge>
-                      </td>
-                    )}
-                    {visibleColumns.includes('status') && (
-                      <td className="py-3 px-4 text-center">
-                        <Badge
-                          tone="outline"
-                          className={`text-[10px] font-bold ${
-                            ord.status === 'DELIVERED'
-                              ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
-                              : ord.status === 'SHIPPED'
-                              ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
-                              : 'bg-purple-500/10 text-purple-600 border-purple-500/20'
-                          }`}
-                        >
-                          {ord.status}
-                        </Badge>
-                      </td>
-                    )}
-                    {visibleColumns.includes('actions') && (
-                      <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end">
-                          <RowActionMenu
-                            onView={() => openOrderDetail(ord)}
-                            viewLabel="View Order"
-                            onEdit={() => openOrderEdit(ord)}
-                            editLabel="Edit / Update Status"
-                            onDelete={() => handleDeleteOrder(ord)}
-                            deleteLabel="Delete Order"
-                            deleteConfirmMessage={`Are you sure you want to delete order #${ord.order_number}?`}
-                          />
-                        </div>
-                      </td>
-                    )}
+                    {orderedVisibleColumns.map((colKey) => {
+                      switch (colKey) {
+                        case 'order_number':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-mono font-bold text-pink-600">
+                              {ord.order_number}
+                            </td>
+                          );
+                        case 'customer_name':
+                          return (
+                            <td key={colKey} className="py-3 px-4 font-semibold text-foreground">
+                              {ord.customer_name}
+                            </td>
+                          );
+                        case 'order_date':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                              {new Date(ord.order_date).toLocaleDateString('en-IN', {
+                                year: 'numeric',
+                                month: 'short',
+                                day: 'numeric',
+                              })}
+                            </td>
+                          );
+                        case 'due_date':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                              {ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN') : '—'}
+                            </td>
+                          );
+                        case 'items_count':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-center font-mono">
+                              {ord.items_count}
+                            </td>
+                          );
+                        case 'total_amount':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right font-mono font-bold text-foreground">
+                              ₹{Number(ord.total_amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          );
+                        case 'payment_status':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-center">
+                              <Badge
+                                tone="outline"
+                                className={`text-[10px] font-bold ${
+                                  ord.payment_status === 'PAID'
+                                    ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                    : 'bg-amber-500/10 text-amber-600 border-amber-500/20'
+                                }`}
+                              >
+                                {ord.payment_status}
+                              </Badge>
+                            </td>
+                          );
+                        case 'status':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-center">
+                              <Badge
+                                tone="outline"
+                                className={`text-[10px] font-bold ${
+                                  ord.status === 'DELIVERED'
+                                    ? 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20'
+                                    : ord.status === 'SHIPPED'
+                                    ? 'bg-blue-500/10 text-blue-600 border-blue-500/20'
+                                    : 'bg-purple-500/10 text-purple-600 border-purple-500/20'
+                                }`}
+                              >
+                                {ord.status}
+                              </Badge>
+                            </td>
+                          );
+                        case 'actions':
+                          return (
+                            <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-end">
+                                <RowActionMenu
+                                  onView={() => openOrderDetail(ord)}
+                                  viewLabel="View Order"
+                                  onEdit={() => openOrderEdit(ord)}
+                                  editLabel="Edit / Update Status"
+                                  onDelete={() => handleDeleteOrder(ord)}
+                                  deleteLabel="Delete Order"
+                                  deleteConfirmMessage={`Are you sure you want to delete order #${ord.order_number}?`}
+                                />
+                              </div>
+                            </td>
+                          );
+                        default:
+                          return null;
+                      }
+                    })}
                   </tr>
                   );
                 })}
                 {orders.length === 0 && !loading && (
                   <tr>
-                    <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
                       <div className="max-w-xs mx-auto space-y-2">
                         <ShoppingBag className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                         <p className="text-xs font-semibold text-foreground">No orders found</p>

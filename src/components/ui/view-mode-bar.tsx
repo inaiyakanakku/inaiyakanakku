@@ -11,6 +11,11 @@ import {
 } from 'lucide-react';
 import { Button } from './button';
 import { DraggableFieldReorder, type ReorderableField } from '@/components/common/DraggableFieldReorder';
+import {
+  LIST_VIEW_LAYOUT_UPDATED_EVENT,
+  saveListViewLayout,
+  writeLocalListViewCache,
+} from '@/lib/listViewLayout';
 
 export type ViewMode = 'table' | 'kanban' | 'icon';
 
@@ -27,8 +32,13 @@ interface ViewModeBarProps {
   onViewModeChange: (mode: ViewMode) => void;
   columns?: ColumnDefinition[];
   visibleColumns?: string[];
+  columnOrder?: string[];
   onVisibleColumnsChange?: (columns: string[]) => void;
   onColumnOrderChange?: (columns: ColumnDefinition[]) => void;
+  entityType?: string;
+  token?: string | null;
+  aliasToCanonical?: Record<string, string>;
+  extraLocalKeys?: { orderKey?: string; visibilityKey?: string };
   totalCount?: number;
 }
 
@@ -38,71 +48,103 @@ export function ViewModeBar({
   onViewModeChange,
   columns = [],
   visibleColumns = [],
+  columnOrder,
   onVisibleColumnsChange,
   onColumnOrderChange,
+  entityType,
+  token,
+  aliasToCanonical,
+  extraLocalKeys,
   totalCount,
 }: ViewModeBarProps) {
   const [columnPopoverOpen, setColumnPopoverOpen] = useState(false);
 
-  // Initialize and track ordered columns (from localStorage or defaults)
+  const buildOrderedDefs = (orderKeys?: string[]): ColumnDefinition[] => {
+    if (!orderKeys || orderKeys.length === 0) return columns;
+    const map = new Map(columns.map((c) => [c.key, c]));
+    const ordered: ColumnDefinition[] = [];
+    for (const k of orderKeys) {
+      if (map.has(k)) {
+        ordered.push(map.get(k)!);
+        map.delete(k);
+      }
+    }
+    for (const remaining of map.values()) {
+      ordered.push(remaining);
+    }
+    return ordered;
+  };
+
+  // Initialize and track ordered columns (from prop, localStorage, or defaults)
   const [orderedColumns, setOrderedColumns] = useState<ColumnDefinition[]>(() => {
+    if (columnOrder && columnOrder.length > 0) {
+      return buildOrderedDefs(columnOrder);
+    }
     try {
       const saved = localStorage.getItem(`view_col_order_${viewKey}`);
       if (saved) {
-        const orderKeys: string[] = JSON.parse(saved);
-        const map = new Map(columns.map((c) => [c.key, c]));
-        const ordered: ColumnDefinition[] = [];
-        for (const k of orderKeys) {
-          if (map.has(k)) {
-            ordered.push(map.get(k)!);
-            map.delete(k);
-          }
-        }
-        for (const remaining of map.values()) {
-          ordered.push(remaining);
-        }
-        return ordered;
+        return buildOrderedDefs(JSON.parse(saved));
       }
     } catch {}
     return columns;
   });
 
-  // Keep orderedColumns in sync if external columns change
+  // Keep orderedColumns in sync if external columns or columnOrder prop change
   useEffect(() => {
-    setOrderedColumns((prev) => {
-      const map = new Map(columns.map((c) => [c.key, c]));
-      const next: ColumnDefinition[] = [];
-      for (const p of prev) {
-        if (map.has(p.key)) {
-          next.push({ ...map.get(p.key)!, ...p });
-          map.delete(p.key);
-        }
+    if (columnOrder && columnOrder.length > 0) {
+      setOrderedColumns(buildOrderedDefs(columnOrder));
+      return;
+    }
+    setOrderedColumns((prev) => buildOrderedDefs(prev.map((p) => p.key)));
+  }, [columns, columnOrder]);
+
+  // Listen to layout updates saved from modals or Page Layouts
+  useEffect(() => {
+    const handleExternalUpdate = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail) return;
+      if (detail.viewKey !== viewKey && (!entityType || detail.entityType !== entityType)) return;
+      if (Array.isArray(detail.columnOrder)) {
+        setOrderedColumns(buildOrderedDefs(detail.columnOrder));
       }
-      for (const remaining of map.values()) {
-        next.push(remaining);
-      }
-      return next;
-    });
-  }, [columns]);
+    };
+    window.addEventListener(LIST_VIEW_LAYOUT_UPDATED_EVENT, handleExternalUpdate);
+    return () => window.removeEventListener(LIST_VIEW_LAYOUT_UPDATED_EVENT, handleExternalUpdate);
+  }, [viewKey, entityType, columns]);
+
+  const persistListPreferences = (nextOrderKeys: string[], nextVisibleKeys: string[], syncBackend = true) => {
+    writeLocalListViewCache(viewKey, nextOrderKeys, nextVisibleKeys, extraLocalKeys);
+    if (syncBackend && entityType && token) {
+      void saveListViewLayout({
+        entityType,
+        viewKey,
+        columns,
+        columnOrder: nextOrderKeys,
+        visibleColumns: nextVisibleKeys,
+        token,
+        aliasToCanonical,
+        extraLocalKeys,
+      });
+    }
+  };
 
   const handleToggleVisibility = (key: string, isVisible: boolean) => {
     if (!onVisibleColumnsChange) return;
     const colDef = columns.find((c) => c.key === key);
     if (colDef?.required) return; // Cannot toggle required columns
 
+    const currentOrderKeys = orderedColumns.map((c) => c.key);
     let next: string[];
     if (isVisible) {
       // Keep reordered sequence
       const activeKeys = new Set([...visibleColumns, key]);
-      next = orderedColumns.map((c) => c.key).filter((k) => activeKeys.has(k));
+      next = currentOrderKeys.filter((k) => activeKeys.has(k));
     } else {
       next = visibleColumns.filter((k) => k !== key);
     }
 
     onVisibleColumnsChange(next);
-    try {
-      localStorage.setItem(`view_cols_${viewKey}`, JSON.stringify(next));
-    } catch {}
+    persistListPreferences(currentOrderKeys, next);
   };
 
   const handleReorder = (newFields: ReorderableField[]) => {
@@ -114,11 +156,7 @@ export function ViewModeBar({
     }));
     setOrderedColumns(reorderedDefs);
 
-    // Save column order to localStorage
-    try {
-      const orderKeys = reorderedDefs.map((c) => c.key);
-      localStorage.setItem(`view_col_order_${viewKey}`, JSON.stringify(orderKeys));
-    } catch {}
+    const orderKeys = reorderedDefs.map((c) => c.key);
 
     // Notify listeners of new column order
     if (onColumnOrderChange) {
@@ -126,32 +164,47 @@ export function ViewModeBar({
     }
 
     // Update visibleColumns sequence to match new drag-and-drop order
+    let nextVisible = visibleColumns;
     if (onVisibleColumnsChange) {
       const visibleSet = new Set(visibleColumns);
-      const reorderedVisible = reorderedDefs
-        .map((c) => c.key)
-        .filter((k) => visibleSet.has(k));
-      onVisibleColumnsChange(reorderedVisible);
-      try {
-        localStorage.setItem(`view_cols_${viewKey}`, JSON.stringify(reorderedVisible));
-      } catch {}
+      nextVisible = orderKeys.filter((k) => visibleSet.has(k));
+      onVisibleColumnsChange(nextVisible);
     }
+
+    persistListPreferences(orderKeys, nextVisible);
   };
 
   const resetToDefault = () => {
-    setOrderedColumns([...columns]);
+    const defaultDefs = [...columns];
+    const defaultOrderKeys = defaultDefs.map((c) => c.key);
+    const defaultVisibleKeys = defaultDefs.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+    setOrderedColumns(defaultDefs);
     try {
       localStorage.removeItem(`view_col_order_${viewKey}`);
       localStorage.removeItem(`view_cols_${viewKey}`);
+      if (extraLocalKeys?.orderKey) localStorage.removeItem(extraLocalKeys.orderKey);
+      if (extraLocalKeys?.visibilityKey) localStorage.removeItem(extraLocalKeys.visibilityKey);
     } catch {}
 
     if (onColumnOrderChange) {
-      onColumnOrderChange([...columns]);
+      onColumnOrderChange(defaultDefs);
     }
 
     if (onVisibleColumnsChange) {
-      const defaults = columns.filter((c) => c.defaultVisible !== false).map((c) => c.key);
-      onVisibleColumnsChange(defaults);
+      onVisibleColumnsChange(defaultVisibleKeys);
+    }
+
+    if (entityType && token) {
+      void saveListViewLayout({
+        entityType,
+        viewKey,
+        columns,
+        columnOrder: defaultOrderKeys,
+        visibleColumns: defaultVisibleKeys,
+        token,
+        aliasToCanonical,
+        extraLocalKeys,
+      });
     }
   };
 
@@ -211,7 +264,14 @@ export function ViewModeBar({
                     <Button
                       variant="primary"
                       size="sm"
-                      onClick={() => setColumnPopoverOpen(false)}
+                      onClick={() => {
+                        persistListPreferences(
+                          orderedColumns.map((c) => c.key),
+                          visibleColumns,
+                          true
+                        );
+                        setColumnPopoverOpen(false);
+                      }}
                       className="text-xs h-7.5 px-3"
                     >
                       Done

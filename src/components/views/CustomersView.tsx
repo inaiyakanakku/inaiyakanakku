@@ -46,6 +46,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 export interface Customer {
   id: string;
@@ -163,21 +164,22 @@ export function CustomersView({
   const closeCreateCustomer = () => {
     setIsCreating(false);
     setEditingCustomerId(null);
+    setDrawerCustomer(null);
     if (typeof window !== 'undefined') {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'customers' }, '', '#/customers');
-      }
+      window.history.replaceState({ tab: 'customers' }, '', '#/customers');
     }
   };
 
-  const openCustomerDetail = (cust: Customer) => {
+  const openCustomerDetail = (cust: Customer, replaceHistory = false) => {
     setDrawerCustomer(cust);
+    setIsCreating(false);
+    setEditingCustomerId(null);
     if (typeof window !== 'undefined') {
       const targetId = (cust as any).org_record_id || cust.id;
       const targetHash = `#/customers/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'customers', customerId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'customers', customerId: targetId }, '', targetHash);
       }
     }
@@ -185,12 +187,10 @@ export function CustomersView({
 
   const closeCustomerDetail = () => {
     setDrawerCustomer(null);
+    setEditingCustomerId(null);
+    setIsCreating(false);
     if (typeof window !== 'undefined') {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'customers' }, '', '#/customers');
-      }
+      window.history.replaceState({ tab: 'customers' }, '', '#/customers');
     }
   };
 
@@ -261,12 +261,17 @@ export function CustomersView({
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_customers');
-      if (saved) return JSON.parse(saved);
-    } catch { }
-    return CUSTOMER_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'customers',
+    columns: CUSTOMER_COLUMNS,
+    entityType: 'CUSTOMERS',
+    token,
   });
 
   const [form, setForm] = useState({
@@ -741,7 +746,13 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error?.message || (editingCustomerId ? 'Failed to update customer' : 'Failed to create customer'));
 
-    closeCreateCustomer();
+    const wasEditing = Boolean(editingCustomerId);
+    const savedName = form.displayName;
+    if (data?.data) {
+      openCustomerDetail(data.data, true);
+    } else {
+      closeCreateCustomer();
+    }
     setForm({
       customerCode: '',
       displayName: '',
@@ -758,9 +769,9 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
     setBillingAddr(initialAddress);
     setShippingAddr(initialAddress);
     setSameAsBilling(true);
-    const msg = editingCustomerId
-      ? `Customer '${form.displayName}' updated successfully.`
-      : `Customer '${form.displayName}' created successfully.`;
+    const msg = wasEditing
+      ? `Customer '${savedName}' updated successfully.`
+      : `Customer '${savedName}' created successfully.`;
     setSuccessMessage(msg);
     notifySuccess(msg);
     setTimeout(() => setSuccessMessage(null), 3000);
@@ -1469,7 +1480,11 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
         onViewModeChange={handleViewModeChange}
         columns={CUSTOMER_COLUMNS}
         visibleColumns={visibleColumns}
+        columnOrder={columnOrder}
         onVisibleColumnsChange={setVisibleColumns}
+        onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+        entityType="CUSTOMERS"
+        token={token}
         totalCount={displayedCustomers.length}
       />
 
@@ -1493,16 +1508,23 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                   aria-label="Select all customers on page"
                                 />
                               </th>
-                              {visibleColumns.includes('image') && <th className="py-3 px-3 w-12 text-center">Photo</th>}
-                              {visibleColumns.includes('customer_code') && <th className="py-3 px-4">Code</th>}
-                              {visibleColumns.includes('display_name') && <th className="py-3 px-4">Customer Name</th>}
-                              {visibleColumns.includes('phone') && <th className="py-3 px-4">Phone</th>}
-                              {visibleColumns.includes('email') && <th className="py-3 px-4">Email</th>}
-                              {visibleColumns.includes('customer_type') && <th className="py-3 px-4">Type</th>}
-                              {visibleColumns.includes('gstin') && <th className="py-3 px-4">GSTIN</th>}
-                              {visibleColumns.includes('billing_address') && <th className="py-3 px-4">Address</th>}
-                              {visibleColumns.includes('status') && <th className="py-3 px-4 text-center">Status</th>}
-                              {visibleColumns.includes('actions') && <th className="py-3 px-4 text-right">Actions</th>}
+                              {orderedVisibleColumns.map((colKey) => {
+                                const headerMap: Record<string, { label: string; className?: string }> = {
+                                  image: { label: 'Photo', className: 'py-3 px-3 w-12 text-center' },
+                                  customer_code: { label: 'Code', className: 'py-3 px-4' },
+                                  display_name: { label: 'Customer Name', className: 'py-3 px-4' },
+                                  phone: { label: 'Phone', className: 'py-3 px-4' },
+                                  email: { label: 'Email', className: 'py-3 px-4' },
+                                  customer_type: { label: 'Type', className: 'py-3 px-4' },
+                                  gstin: { label: 'GSTIN', className: 'py-3 px-4' },
+                                  billing_address: { label: 'Address', className: 'py-3 px-4' },
+                                  status: { label: 'Status', className: 'py-3 px-4 text-center' },
+                                  actions: { label: 'Actions', className: 'py-3 px-4 text-right' },
+                                };
+                                const cfg = headerMap[colKey];
+                                if (!cfg) return null;
+                                return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                              })}
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-border/50">
@@ -1524,126 +1546,142 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                       aria-label={`Select ${cust.display_name}`}
                                     />
                                   </td>
-                                  {visibleColumns.includes('image') && (
-                                    <td className="py-2.5 px-3 w-12 text-center">
-                                      {cust.image_url ? (
-                                        <img
-                                          src={cust.image_url}
-                                          alt={cust.display_name}
-                                          className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-card shadow-2xs"
-                                        />
-                                      ) : (
-                                        <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
-                                          {cust.display_name.charAt(0)}
-                                        </div>
-                                      )}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('customer_code') && (
-                                    <td className="py-3 px-4 font-mono font-medium text-muted-foreground">
-                                      {cust.customer_code || '—'}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('display_name') && (
-                                    <td className="py-3 px-4 font-semibold text-foreground">
-                                      <div className="flex items-center gap-2.5">
-                                        {!visibleColumns.includes('image') && (
-                                          cust.image_url ? (
-                                            <img
-                                              src={cust.image_url}
-                                              alt=""
-                                              className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-card"
-                                            />
-                                          ) : (
-                                            <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                              {cust.display_name.charAt(0)}
+                                  {orderedVisibleColumns.map((colKey) => {
+                                    switch (colKey) {
+                                      case 'image':
+                                        return (
+                                          <td key={colKey} className="py-2.5 px-3 w-12 text-center">
+                                            {cust.image_url ? (
+                                              <img
+                                                src={cust.image_url}
+                                                alt={cust.display_name}
+                                                className="w-8 h-8 rounded-full object-cover border border-border mx-auto shrink-0 bg-card shadow-2xs"
+                                              />
+                                            ) : (
+                                              <div className="w-8 h-8 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-xs uppercase flex items-center justify-center mx-auto shrink-0 border border-border/60">
+                                                {cust.display_name.charAt(0)}
+                                              </div>
+                                            )}
+                                          </td>
+                                        );
+                                      case 'customer_code':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 font-mono font-medium text-muted-foreground">
+                                            {cust.customer_code || '—'}
+                                          </td>
+                                        );
+                                      case 'display_name':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 font-semibold text-foreground">
+                                            <div className="flex items-center gap-2.5">
+                                              {!visibleColumns.includes('image') && (
+                                                cust.image_url ? (
+                                                  <img
+                                                    src={cust.image_url}
+                                                    alt=""
+                                                    className="w-6 h-6 rounded-full object-cover border border-border shrink-0 bg-card"
+                                                  />
+                                                ) : (
+                                                  <div className="w-6 h-6 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 text-[10px] font-bold flex items-center justify-center shrink-0">
+                                                    {cust.display_name.charAt(0)}
+                                                  </div>
+                                                )
+                                              )}
+                                              <div className="min-w-0">
+                                                <div className="truncate">{cust.display_name}</div>
+                                                {cust.legal_name && (
+                                                  <div className="text-[11px] text-muted-foreground font-normal truncate">{cust.legal_name}</div>
+                                                )}
+                                              </div>
                                             </div>
-                                          )
-                                        )}
-                                        <div className="min-w-0">
-                                          <div className="truncate">{cust.display_name}</div>
-                                          {cust.legal_name && (
-                                            <div className="text-[11px] text-muted-foreground font-normal truncate">{cust.legal_name}</div>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('phone') && (
-                                    <td className="py-3 px-4 font-mono text-foreground">
-                                      {cust.phone}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('email') && (
-                                    <td className="py-3 px-4 text-muted-foreground">
-                                      {cust.email || '—'}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('customer_type') && (
-                                    <td className="py-3 px-4">
-                                      <span
-                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.customer_type === 'WHOLESALE'
-                                          ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                                          : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                                          }`}
-                                      >
-                                        {cust.customer_type}
-                                      </span>
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('gstin') && (
-                                    <td className="py-3 px-4 font-mono text-[11px] text-foreground">
-                                      {cust.gstin || '—'}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('billing_address') && (
-                                    <td className="py-3 px-4 text-muted-foreground max-w-xs truncate">
-                                      {cust.billing_address || '—'}
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('status') && (
-                                    <td className="py-3 px-4 text-center">
-                                      <span
-                                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.status === 'ACTIVE'
-                                          ? 'bg-emerald-500/10 text-emerald-600'
-                                          : 'bg-muted text-muted-foreground'
-                                          }`}
-                                      >
-                                        {cust.status}
-                                      </span>
-                                    </td>
-                                  )}
-                                  {visibleColumns.includes('actions') && (
-                                    <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
-                                      <RowActionMenu
-                                        onView={() => openCustomerDetail(cust)}
-                                        viewLabel="View Customer Details"
-                                        onEdit={() => handleEditCustomer(cust)}
-                                        editLabel="Edit Customer"
-                                        onDelete={() => handleArchive(cust.id, cust.display_name)}
-                                        deleteLabel="Delete Customer"
-                                        deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
-                                        extraItems={
-                                          cust.status !== 'ACTIVE'
-                                            ? [
-                                              {
-                                                id: 'restore',
-                                                label: 'Restore Customer',
-                                                icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
-                                                onClick: () => handleRestore(cust.id, cust.display_name),
-                                              },
-                                            ]
-                                            : []
-                                        }
-                                      />
-                                    </td>
-                                  )}
+                                          </td>
+                                        );
+                                      case 'phone':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 font-mono text-foreground">
+                                            {cust.phone}
+                                          </td>
+                                        );
+                                      case 'email':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 text-muted-foreground">
+                                            {cust.email || '—'}
+                                          </td>
+                                        );
+                                      case 'customer_type':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4">
+                                            <span
+                                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.customer_type === 'WHOLESALE'
+                                                ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                                                : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                                                }`}
+                                            >
+                                              {cust.customer_type}
+                                            </span>
+                                          </td>
+                                        );
+                                      case 'gstin':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 font-mono text-[11px] text-foreground">
+                                            {cust.gstin || '—'}
+                                          </td>
+                                        );
+                                      case 'billing_address':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 text-muted-foreground max-w-xs truncate">
+                                            {cust.billing_address || '—'}
+                                          </td>
+                                        );
+                                      case 'status':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 text-center">
+                                            <span
+                                              className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${cust.status === 'ACTIVE'
+                                                ? 'bg-emerald-500/10 text-emerald-600'
+                                                : 'bg-muted text-muted-foreground'
+                                                }`}
+                                            >
+                                              {cust.status}
+                                            </span>
+                                          </td>
+                                        );
+                                      case 'actions':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
+                                            <RowActionMenu
+                                              onView={() => openCustomerDetail(cust)}
+                                              viewLabel="View Customer Details"
+                                              onEdit={() => handleEditCustomer(cust)}
+                                              editLabel="Edit Customer"
+                                              onDelete={() => handleArchive(cust.id, cust.display_name)}
+                                              deleteLabel="Delete Customer"
+                                              deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
+                                              extraItems={
+                                                cust.status !== 'ACTIVE'
+                                                  ? [
+                                                    {
+                                                      id: 'restore',
+                                                      label: 'Restore Customer',
+                                                      icon: <RotateCcw className="h-3.5 w-3.5 text-blue-600" />,
+                                                      onClick: () => handleRestore(cust.id, cust.display_name),
+                                                    },
+                                                  ]
+                                                  : []
+                                              }
+                                            />
+                                          </td>
+                                        );
+                                      default:
+                                        return null;
+                                    }
+                                  })}
                                 </tr>
                               );
                             })}
                             {customers.length === 0 && !loading && (
                               <tr>
-                                <td colSpan={visibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
+                                <td colSpan={orderedVisibleColumns.length + 1} className="py-12 text-center text-muted-foreground">
                                   <div className="max-w-xs mx-auto space-y-2">
                                     <Users className="h-8 w-8 text-muted-foreground/40 mx-auto" />
                                     <p className="text-xs font-semibold text-foreground">No customers found</p>

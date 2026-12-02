@@ -51,6 +51,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 export interface ProductCategory {
   id: string;
@@ -220,23 +221,22 @@ export function ProductsView({
   const closeCreateProduct = () => {
     setIsCreating(false);
     setEditingProductId(null);
-    if (typeof window !== 'undefined' && (window.location.hash.includes('/products/new') || window.location.hash.includes('/products/create') || window.location.hash.includes('/products/edit') || window.location.hash.endsWith('/edit'))) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'products' }, '', '#/products');
-      }
+    setDrawerProduct(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'products' }, '', '#/products');
     }
   };
 
-  const openProductDetail = (prod: Product) => {
+  const openProductDetail = (prod: Product, replaceHistory = false) => {
     setDrawerProduct(prod);
     setIsCreating(false);
     setEditingProductId(null);
     if (typeof window !== 'undefined') {
       const targetId = (prod as any).org_record_id || prod.id;
       const targetHash = `#/products/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'products', productId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'products', productId: targetId }, '', targetHash);
       }
     }
@@ -244,12 +244,10 @@ export function ProductsView({
 
   const closeProductDetail = () => {
     setDrawerProduct(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/products/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'products' }, '', '#/products');
-      }
+    setEditingProductId(null);
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'products' }, '', '#/products');
     }
   };
 
@@ -336,20 +334,25 @@ export function ProductsView({
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_products');
-      if (saved) return JSON.parse(saved);
-    } catch { }
-    return PRODUCT_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'products',
+    columns: PRODUCT_COLUMNS,
+    entityType: 'PRODUCTS',
+    token,
   });
 
   const activeVisibleColumns = useMemo(() => {
     if (!isRegisteredGst) {
-      return visibleColumns.filter((c) => c !== 'tax_rate' && c !== 'hsn_sac');
+      return orderedVisibleColumns.filter((c) => c !== 'tax_rate' && c !== 'hsn_sac');
     }
-    return visibleColumns;
-  }, [visibleColumns, isRegisteredGst]);
+    return orderedVisibleColumns;
+  }, [orderedVisibleColumns, isRegisteredGst]);
 
   // Form State for Full-Page Add Item (matching Reference Image 5)
   const [itemType, setItemType] = useState<'product' | 'service'>('product');
@@ -575,6 +578,11 @@ export function ProductsView({
         const msg = `Product '${itemName}' updated successfully.`;
         setSuccessMessage(msg);
         notifySuccess(msg);
+        if (data?.data) {
+          openProductDetail(data.data, true);
+        } else {
+          closeCreateProduct();
+        }
       } else {
         const res = await fetch('/api/v1/products', {
           method: 'POST',
@@ -591,9 +599,13 @@ export function ProductsView({
         const msg = `Product '${itemName}' created successfully.`;
         setSuccessMessage(msg);
         notifySuccess(msg);
+        if (data?.data) {
+          openProductDetail(data.data, true);
+        } else {
+          closeCreateProduct();
+        }
       }
 
-      closeCreateProduct();
       setItemName('');
       setItemSellingPrice('');
       setPriceInclusive(true);
@@ -1672,7 +1684,11 @@ export function ProductsView({
         onViewModeChange={handleViewModeChange}
         columns={activeProductColumns}
         visibleColumns={activeVisibleColumns}
+        columnOrder={columnOrder}
         onVisibleColumnsChange={setVisibleColumns}
+        onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
+        entityType="PRODUCTS"
+        token={token}
         totalCount={filteredProducts.length}
       />
 

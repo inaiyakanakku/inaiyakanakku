@@ -471,7 +471,13 @@ export function CustomRecordsView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to save record');
 
-      handleCloseRecordModal();
+      if (data?.data) {
+        setShowRecordModal(false);
+        setEditingRecordId(null);
+        openDrawer(data.data, true);
+      } else {
+        handleCloseRecordModal();
+      }
       const msg = editingRecordId ? 'Record updated successfully.' : 'Record created successfully.';
       setSuccessMessage(msg);
       notifySuccess(msg);
@@ -525,12 +531,14 @@ export function CustomRecordsView({
   };
 
   // Open comments drawer (Record View Mode)
-  const openDrawer = async (rec: CustomRecord) => {
+  const openDrawer = async (rec: CustomRecord, replaceHistory = false) => {
     setDrawerRecord(rec);
     if (typeof window !== 'undefined' && selectedModuleApi) {
       const targetId = (rec as any).org_record_id || (rec as any).public_id || rec.id;
       const targetHash = `#/records/${selectedModuleApi}/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'custom-records', recordId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'custom-records', recordId: targetId }, '', targetHash);
       }
     }
@@ -548,12 +556,8 @@ export function CustomRecordsView({
 
   const closeDrawer = () => {
     setDrawerRecord(null);
-    if (typeof window !== 'undefined' && selectedModuleApi && window.location.hash.startsWith(`#/records/${selectedModuleApi}/`)) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'custom-records' }, '', `#/records/${selectedModuleApi}`);
-      }
+    if (typeof window !== 'undefined' && selectedModuleApi) {
+      window.history.replaceState({ tab: 'custom-records' }, '', `#/records/${selectedModuleApi}`);
     }
   };
 

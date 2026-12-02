@@ -30,12 +30,18 @@ export function createLayoutsRouter(db, authenticate) {
       );
 
       if (result.rows.length > 0) {
-        return res.status(200).json({ success: true, data: result.rows[0] });
+        return res.status(200).json({
+          success: true,
+          data: { ...result.rows[0], is_saved: true },
+        });
       }
 
       // If not yet saved for this company, return standard default fallback
       const defaultLayout = getDefaultLayoutForEntity(upperEntity, upperLayout);
-      return res.status(200).json({ success: true, data: defaultLayout });
+      return res.status(200).json({
+        success: true,
+        data: { ...defaultLayout, is_saved: false },
+      });
     } catch (err) {
       console.error('[LayoutsRoute] Fetch error:', err);
       return res.status(500).json({ success: false, error: { code: 'FETCH_ERROR', message: err.message } });

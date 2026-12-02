@@ -57,6 +57,10 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DocumentLayoutSettingsContent, DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { DraggableFieldReorder, type ReorderableField } from '@/components/common/DraggableFieldReorder';
+import {
+  ENTITY_FIELD_TO_VIEW_ALIASES,
+  LIST_VIEW_LAYOUT_UPDATED_EVENT,
+} from '@/lib/listViewLayout';
 
 export type LayoutMode = 'CREATE' | 'QUICK_CREATE' | 'QUICK_VIEW' | 'DETAILED_VIEW' | 'LIST_VIEW' | 'CANVAS_DESIGNER' | 'DOCUMENT_SETTINGS';
 
@@ -477,6 +481,47 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
 
       setSavedSnapshot(JSON.parse(JSON.stringify(layout)));
       setIsDirty(false);
+
+      if (modeToSave === 'LIST_VIEW' && typeof window !== 'undefined') {
+        const entityToViewKey: Record<string, string> = {
+          INVOICES: 'invoices',
+          PRODUCTS: 'products',
+          CUSTOMERS: 'customers',
+          QUOTATIONS: 'quotations',
+          ORDERS: 'orders',
+          PAYMENTS: 'payments',
+          EXPENSES: 'expenses',
+        };
+        const targetViewKey = entityToViewKey[selectedEntity] || selectedEntity.toLowerCase();
+        const aliasMap = ENTITY_FIELD_TO_VIEW_ALIASES[selectedEntity] || {};
+        const sortedFields = [...(layout.fields || [])].sort(
+          (a: any, b: any) => (a.order ?? 9999) - (b.order ?? 9999)
+        );
+        const mappedOrder = sortedFields.map((f: any) => aliasMap[f.key] || f.key);
+        const mappedVisible = sortedFields
+          .filter((f: any) => f.visible !== false)
+          .map((f: any) => aliasMap[f.key] || f.key);
+        try {
+          localStorage.setItem(`view_col_order_${targetViewKey}`, JSON.stringify(mappedOrder));
+          localStorage.setItem(`view_cols_${targetViewKey}`, JSON.stringify(mappedVisible));
+          if (selectedEntity === 'INVOICES') {
+            localStorage.setItem('invoices_column_order', JSON.stringify(mappedOrder));
+            localStorage.setItem('invoices_column_visibility', JSON.stringify(mappedVisible));
+          }
+        } catch {}
+        window.dispatchEvent(
+          new CustomEvent(LIST_VIEW_LAYOUT_UPDATED_EVENT, {
+            detail: {
+              entityType: selectedEntity,
+              viewKey: targetViewKey,
+              fields: layout.fields,
+              columnOrder: mappedOrder,
+              visibleColumns: mappedVisible,
+            },
+          })
+        );
+      }
+
       const msg = `Layout "${layout.name}" saved successfully for ${selectedEntity} (${activeLayoutMode})!`;
       setStatusMessage(msg);
       notifySuccess(msg);

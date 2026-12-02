@@ -68,7 +68,6 @@ import {
   FileSpreadsheet,
   Send,
   Image as ImageIcon,
-  SlidersHorizontal,
   Columns,
   Eye,
   Phone,
@@ -2519,17 +2518,6 @@ export default function App() {
     <div className="pt-2 border-t border-[var(--sidebar-border)]/60">
       <ul className="list-none m-0 p-0 border-0 space-y-0.5">
         <SidebarItem
-          icon={<SlidersHorizontal className="h-4 w-4 text-primary" />}
-          active={showSidebarCustomizer}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            setShowSidebarCustomizer(true);
-            setMobileSidebarOpen(false);
-          }}
-        >
-          Order &amp; Remove Modules
-        </SidebarItem>
-        <SidebarItem
           icon={<Settings className="h-4 w-4" />}
           active={currentTab === 'settings' || currentTab === 'users' || currentTab === 'rbac' || currentTab === 'audit' || currentTab === 'health' || currentTab === 'modules' || currentTab === 'module-builder' || currentTab === 'template-builder'}
           href={buildPermalink('settings', settingsSubTab)}
@@ -4024,10 +4012,6 @@ export default function App() {
           setSidebarHeaderStyle(style);
           localStorage.setItem('app-sidebar-header-style', style);
         }}
-        moduleNavigationConfig={moduleNavigationConfig}
-        onUpdateModuleNavigationConfig={handleUpdateModuleNavigationConfig}
-        customModules={customModulesList}
-        onPermanentDeleteCustomModule={handlePermanentDeleteCustomModule}
       />
 
       <ConfirmDialog

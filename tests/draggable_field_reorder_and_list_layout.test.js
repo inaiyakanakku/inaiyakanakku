@@ -101,9 +101,21 @@ describe('Draggable Field Reorder and LIST_VIEW Layout Integration', () => {
 
     expect(getRes.status).toBe(200);
     expect(getRes.body.success).toBe(true);
+    expect(getRes.body.data.is_saved).toBe(true);
     expect(getRes.body.data.layout_type).toBe('LIST_VIEW');
     expect(getRes.body.data.fields[0].key).toBe('price');
     expect(getRes.body.data.fields[4].visible).toBe(false);
+  });
+
+  it('returns is_saved: false for unsaved entity LIST_VIEW default fallback', async () => {
+    const getRes = await request(app, 'GET', '/api/v1/layouts?entityType=EXPENSES&layoutType=LIST_VIEW', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+    });
+
+    expect(getRes.status).toBe(200);
+    expect(getRes.body.success).toBe(true);
+    expect(getRes.body.data.layout_type).toBe('LIST_VIEW');
+    expect(getRes.body.data.is_saved).toBe(false);
   });
 
   it('allows saving and retrieving LIST_VIEW for invoices entity', async () => {

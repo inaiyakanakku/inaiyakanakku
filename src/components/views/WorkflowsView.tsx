@@ -35,6 +35,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface WorkflowExecution {
   id: string;
@@ -93,14 +94,16 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
   const [isCreating, setIsCreating] = useState(initialCreate);
   const [selectedWorkflow, setSelectedWorkflow] = useState<WorkflowItem | null>(null);
 
-  const openWorkflowDetail = (wf: WorkflowItem) => {
+  const openWorkflowDetail = (wf: WorkflowItem, replaceHistory = false) => {
     setSelectedWorkflow(wf);
     setIsCreating(false);
     fetchExecutions(wf.id);
     if (typeof window !== 'undefined') {
       const targetId = (wf as any).org_record_id || (wf as any).public_id || wf.id;
       const targetHash = `#/workflows/${targetId}`;
-      if (window.location.hash !== targetHash) {
+      if (replaceHistory) {
+        window.history.replaceState({ tab: 'workflows', workflowId: targetId }, '', targetHash);
+      } else if (window.location.hash !== targetHash) {
         window.history.pushState({ tab: 'workflows', workflowId: targetId }, '', targetHash);
       }
     }
@@ -108,12 +111,9 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
 
   const closeWorkflowDetail = () => {
     setSelectedWorkflow(null);
-    if (typeof window !== 'undefined' && window.location.hash.startsWith('#/workflows/')) {
-      if (window.history.length > 1) {
-        window.history.back();
-      } else {
-        window.history.replaceState({ tab: 'workflows' }, '', '#/workflows');
-      }
+    setIsCreating(false);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState({ tab: 'workflows' }, '', '#/workflows');
     }
   };
 
@@ -216,12 +216,15 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
     }
   });
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('view_cols_workflows');
-      if (saved) return JSON.parse(saved);
-    } catch {}
-    return WORKFLOW_COLUMNS.filter((c) => c.defaultVisible !== false).map((c) => c.key);
+  const {
+    columnOrder,
+    setColumnOrder,
+    visibleColumns,
+    setVisibleColumns,
+    orderedVisibleColumns,
+  } = useListViewColumns({
+    viewKey: 'workflows',
+    columns: WORKFLOW_COLUMNS,
   });
 
   const handleViewModeChange = (mode: ViewMode) => {
@@ -530,7 +533,13 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
       });
 
       if (res.ok) {
+        const wfJson = await res.json().catch(() => ({}));
         setIsCreating(false);
+        if (wfJson?.data) {
+          openWorkflowDetail(wfJson.data, true);
+        } else {
+          closeWorkflowDetail();
+        }
         setName('');
         setDescription('');
         const msg = `Workflow '${name}' created and activated successfully!`;
@@ -1093,7 +1102,9 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
           onViewModeChange={handleViewModeChange}
           columns={WORKFLOW_COLUMNS}
           visibleColumns={visibleColumns}
+          columnOrder={columnOrder}
           onVisibleColumnsChange={handleColumnsChange}
+          onColumnOrderChange={(cols) => setColumnOrder(cols.map((c) => c.key))}
         />
       </div>
 
@@ -1117,20 +1128,27 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                       aria-label="Select all workflows"
                     />
                   </th>
-                  {visibleColumns.includes('name') && <th className="p-3 text-left">Workflow Name</th>}
-                  {visibleColumns.includes('trigger_type') && <th className="p-3 text-left">Trigger Event</th>}
-                  {visibleColumns.includes('trigger_module') && <th className="p-3 text-left">Module / Schedule</th>}
-                  {visibleColumns.includes('actions_count') && <th className="p-3 text-center">Actions</th>}
-                  {visibleColumns.includes('total_runs') && <th className="p-3 text-right">Total Runs</th>}
-                  {visibleColumns.includes('is_active') && <th className="p-3 text-left">Status</th>}
-                  {visibleColumns.includes('last_run_at') && <th className="p-3 text-left">Last Run</th>}
-                  {visibleColumns.includes('actions') && <th className="p-3 text-right">Controls</th>}
+                  {orderedVisibleColumns.map((colKey) => {
+                    const headerMap: Record<string, { label: string; className?: string }> = {
+                      name: { label: 'Workflow Name', className: 'p-3 text-left' },
+                      trigger_type: { label: 'Trigger Event', className: 'p-3 text-left' },
+                      trigger_module: { label: 'Module / Schedule', className: 'p-3 text-left' },
+                      actions_count: { label: 'Actions', className: 'p-3 text-center' },
+                      total_runs: { label: 'Total Runs', className: 'p-3 text-right' },
+                      is_active: { label: 'Status', className: 'p-3 text-left' },
+                      last_run_at: { label: 'Last Run', className: 'p-3 text-left' },
+                      actions: { label: 'Controls', className: 'p-3 text-right' },
+                    };
+                    const cfg = headerMap[colKey];
+                    if (!cfg) return null;
+                    return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                  })}
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
                 {workflows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-muted-foreground">
+                    <td colSpan={orderedVisibleColumns.length + 1} className="p-8 text-center text-muted-foreground">
                       No workflows configured. Click "New Workflow" to automate repetitive business tasks.
                     </td>
                   </tr>
@@ -1156,63 +1174,71 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                           aria-label={`Select workflow ${wf.name}`}
                         />
                       </td>
-                      {visibleColumns.includes('name') && (
-                        <td className="p-3">
-                          <div className="font-semibold text-foreground">{wf.name}</div>
-                          {wf.description && <div className="text-[11px] text-muted-foreground truncate max-w-xs">{wf.description}</div>}
-                        </td>
-                      )}
-                      {visibleColumns.includes('trigger_type') && (
-                        <td className="p-3">{getTriggerBadge(wf.trigger_type)}</td>
-                      )}
-                      {visibleColumns.includes('trigger_module') && (
-                        <td className="p-3 font-mono text-muted-foreground">
-                          {wf.trigger_module || wf.schedule_cron || '—'}
-                        </td>
-                      )}
-                      {visibleColumns.includes('actions_count') && (
-                        <td className="p-3 text-center font-mono font-medium">
-                          {Array.isArray(wf.actions) ? wf.actions.length : 0} Actions
-                        </td>
-                      )}
-                      {visibleColumns.includes('total_runs') && (
-                        <td className="p-3 text-right font-mono font-bold text-foreground">
-                          {wf.total_runs}
-                        </td>
-                      )}
-                      {visibleColumns.includes('is_active') && (
-                        <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            type="button"
-                            onClick={() => toggleWorkflowStatus(wf)}
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-colors cursor-pointer ${
-                              wf.is_active
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400'
-                                : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
-                            }`}
-                          >
-                            {wf.is_active ? 'ACTIVE' : 'PAUSED'}
-                          </button>
-                        </td>
-                      )}
-                      {visibleColumns.includes('last_run_at') && (
-                        <td className="p-3 text-muted-foreground text-[11px]">
-                          {new Date(wf.last_run_at).toLocaleDateString()}
-                        </td>
-                      )}
-                      {visibleColumns.includes('actions') && (
-                        <td className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
-                          <div className="flex items-center justify-end">
-                            <RowActionMenu
-                              onView={() => {
-                                setSelectedWorkflow(wf);
-                                fetchExecutions(wf.id);
-                              }}
-                              viewLabel="View History & Audit"
-                              onDelete={() => handleDeleteWorkflow(wf)}
-                              deleteLabel="Delete Workflow"
-                              deleteConfirmMessage={`Are you sure you want to delete workflow '${wf.name}'?`}
-                              extraItems={[
+                      {orderedVisibleColumns.map((colKey) => {
+                        switch (colKey) {
+                          case 'name':
+                            return (
+                              <td key={colKey} className="p-3">
+                                <div className="font-semibold text-foreground">{wf.name}</div>
+                                {wf.description && <div className="text-[11px] text-muted-foreground truncate max-w-xs">{wf.description}</div>}
+                              </td>
+                            );
+                          case 'trigger_type':
+                            return <td key={colKey} className="p-3">{getTriggerBadge(wf.trigger_type)}</td>;
+                          case 'trigger_module':
+                            return (
+                              <td key={colKey} className="p-3 font-mono text-muted-foreground">
+                                {wf.trigger_module || wf.schedule_cron || '—'}
+                              </td>
+                            );
+                          case 'actions_count':
+                            return (
+                              <td key={colKey} className="p-3 text-center font-mono font-medium">
+                                {Array.isArray(wf.actions) ? wf.actions.length : 0} Actions
+                              </td>
+                            );
+                          case 'total_runs':
+                            return (
+                              <td key={colKey} className="p-3 text-right font-mono font-bold text-foreground">
+                                {wf.total_runs}
+                              </td>
+                            );
+                          case 'is_active':
+                            return (
+                              <td key={colKey} className="p-3" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => toggleWorkflowStatus(wf)}
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono transition-colors cursor-pointer ${
+                                    wf.is_active
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-400'
+                                      : 'bg-slate-100 text-slate-600 dark:bg-muted dark:text-muted-foreground'
+                                  }`}
+                                >
+                                  {wf.is_active ? 'ACTIVE' : 'PAUSED'}
+                                </button>
+                              </td>
+                            );
+                          case 'last_run_at':
+                            return (
+                              <td key={colKey} className="p-3 text-muted-foreground text-[11px]">
+                                {new Date(wf.last_run_at).toLocaleDateString()}
+                              </td>
+                            );
+                          case 'actions':
+                            return (
+                              <td key={colKey} className="p-3 text-right" onClick={(e) => e.stopPropagation()}>
+                                <div className="flex items-center justify-end">
+                                  <RowActionMenu
+                                    onView={() => {
+                                      setSelectedWorkflow(wf);
+                                      fetchExecutions(wf.id);
+                                    }}
+                                    viewLabel="View History & Audit"
+                                    onDelete={() => handleDeleteWorkflow(wf)}
+                                    deleteLabel="Delete Workflow"
+                                    deleteConfirmMessage={`Are you sure you want to delete workflow '${wf.name}'?`}
+                                    extraItems={[
                                 {
                                   id: 'run',
                                   label: 'Trigger Test Run',
@@ -1220,10 +1246,14 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                                   onClick: () => handleManualRun(wf),
                                 },
                               ]}
-                            />
-                          </div>
-                        </td>
-                      )}
+                                  />
+                                </div>
+                              </td>
+                            );
+                          default:
+                            return null;
+                        }
+                      })}
                     </tr>
                     );
                   })
