@@ -7341,3 +7341,18 @@ Enabled editing the invoice number during invoice edit while ensuring auto-numbe
 3. **Create-Time Sequence Advancement on Manual Numbers ([`documentSequence.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentSequence.js))**:
    - Updated `allocateDocumentNumber()` so manual number overrides supplied on **Create** advance the active `document_sequences.next_number` to `GREATEST(next_number, numericSuffix + 1)` (and legacy fallback mode advances past `findHighestNumericSuffix`), ensuring subsequent creations receive `last number + 1`.
 4. **Tests ([`document_sequences.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/document_sequences.test.ts))**: Added end-to-end tests verifying manual create advancement (`00060` → `00061`), edit updates (`00099` + `409` duplicate guard), and preservation of the create sequence (`00062`) after editing.
+
+---
+
+## 94. Nested Outer-Grid Table Unwrapping & Self-Contained Header Parity in PDFKit Fallback
+
+### Summary
+Fixed layout collapse when downloading invoices built with an outer bordered layout `<table>` wrapping `image-text` company header cells, a nested `<table data-line-items="true">`, `<div data-block="totals">`, and a 2-column footer row:
+1. **Balanced & Recursive Table Parser ([`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Replaced the non-greedy `/<table\b[^>]*>[\s\S]*?<\/table>/gi` regex in `extractStructuredBlocksForPdfKit()` with `findBalancedTables()`, `extractTopLevelTableRows()`, and `extractBlocksRecursive()` so nested line-items tables and totals blocks inside outer wrapper cells unwrap cleanly without merging a 3-column header row into the 6-column line-items table (`#` column collapsing to `32px`).
+   - Updated `decodeHtmlEntitiesClean()` to preserve block line breaks across `</p>`, `</div>`, `<h*>`, and `<li>`.
+2. **Self-Contained Header Detection, 3-Column Header Box & Footer Routing ([`renderStructuredPdfKitFallback`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js))**:
+   - Skips the duplicate synthetic `[Logo] Company / Document #:` header banner when compiled HTML already provides its own `TAX INVOICE` title or header table, renders the company logo directly inside Column 0 of the 3-column header card (`40% / 34% / 26%`), right-aligns Column 2 (`Invoice #` / dates), and routes 2-column footer tables + signer names (`Authorized By` + signer) cleanly into the footer.
+3. **Client Iframe Measurement ([`clientPdfDownload.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/clientPdfDownload.ts))**:
+   - Reset `iframe.style.height = '1px'` before reading `scrollHeight` and omitted cross-window override ambiguity on `html2canvas`.
+4. **Tests ([`pdf_render_parity.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/pdf_render_parity.test.ts))**: Added regression test verifying nested table unwrapping, single header rendering, 3-column header x-coordinates, and footer signer preservation.

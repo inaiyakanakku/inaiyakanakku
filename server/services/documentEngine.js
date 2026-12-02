@@ -3366,7 +3366,8 @@ async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20
 function decodeHtmlEntitiesClean(fragment) {
   return String(fragment || '')
     .replace(/<br\s*\/?>/gi, '\n')
-    .replace(/<\/(?:span|td|th|strong|b|em|i|label|p|div)>/gi, ' ')
+    .replace(/<\/(?:p|div|h[1-6]|li)>/gi, '\n')
+    .replace(/<\/(?:span|td|th|strong|b|em|i|label)>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -3376,8 +3377,142 @@ function decodeHtmlEntitiesClean(fragment) {
     .replace(/&#39;/gi, "'")
     .replace(/₹/g, 'Rs. ')
     .replace(/[ \t]{2,}/g, ' ')
-    .replace(/\s*\n\s*/g, '\n')
+    .replace(/[ \t]*\n[ \t]*/g, '\n')
+    .replace(/\n{2,}/g, '\n')
     .trim();
+}
+
+/**
+ * Finds balanced top-level `<table ...>...</table>` spans in an HTML fragment so nested tables
+ * (e.g. a line-items table inside an outer bordered layout table) are never merged together.
+ */
+function findBalancedTables(html) {
+  const ranges = [];
+  const tagRegex = /<(\/?)table\b[^>]*>/gi;
+  let depth = 0;
+  let start = -1;
+  for (const m of html.matchAll(tagRegex)) {
+    const isClose = m[1] === '/';
+    if (!isClose) {
+      if (depth === 0) start = m.index ?? 0;
+      depth++;
+    } else if (depth > 0) {
+      depth--;
+      if (depth === 0 && start >= 0) {
+        ranges.push({ start, end: (m.index ?? 0) + m[0].length });
+        start = -1;
+      }
+    }
+  }
+  return ranges;
+}
+
+/**
+ * Extracts direct top-level `<tr>` elements and their direct `<td>`/`<th>` cells inside a table body,
+ * skipping any nested `<tr>`/`<td>` tags belonging to inner `<table>` elements.
+ */
+function extractTopLevelTableRows(tableHtml) {
+  const openEnd = tableHtml.indexOf('>');
+  const closeStart = tableHtml.lastIndexOf('</');
+  const inner = openEnd >= 0 && closeStart > openEnd ? tableHtml.slice(openEnd + 1, closeStart) : tableHtml;
+
+  const tokenRegex = /<(\/?)(table|tr|td|th)\b[^>]*>/gi;
+  const rows = [];
+  let tableDepth = 0;
+  let currentRowCells = null;
+  let currentRowHeader = false;
+  let currentCellTag = null;
+  let currentCellStart = -1;
+
+  for (const m of inner.matchAll(tokenRegex)) {
+    const isClose = m[1] === '/';
+    const tag = m[2].toLowerCase();
+    const pos = m.index ?? 0;
+    const endPos = pos + m[0].length;
+
+    if (tag === 'table') {
+      tableDepth += isClose ? -1 : 1;
+      if (tableDepth < 0) tableDepth = 0;
+      continue;
+    }
+    if (tableDepth > 0) continue;
+
+    if (tag === 'tr') {
+      if (!isClose) {
+        currentRowCells = [];
+        currentRowHeader = false;
+      } else if (currentRowCells) {
+        rows.push({ isHeaderRow: currentRowHeader, cells: currentRowCells });
+        currentRowCells = null;
+      }
+      continue;
+    }
+
+    if ((tag === 'td' || tag === 'th') && currentRowCells) {
+      if (!isClose && !currentCellTag) {
+        currentCellTag = tag;
+        currentCellStart = endPos;
+        if (tag === 'th') currentRowHeader = true;
+      } else if (isClose && tag === currentCellTag) {
+        const cellInnerHtml = inner.slice(currentCellStart, pos);
+        currentRowCells.push({
+          tag,
+          innerHtml: cellInnerHtml,
+          text: decodeHtmlEntitiesClean(cellInnerHtml),
+        });
+        currentCellTag = null;
+        currentCellStart = -1;
+      }
+    }
+  }
+  return rows;
+}
+
+function extractBlocksRecursive(htmlSlice, blocks) {
+  const src = String(htmlSlice || '');
+  const tableRanges = findBalancedTables(src);
+  let lastIdx = 0;
+
+  for (const range of tableRanges) {
+    if (range.start > lastIdx) {
+      pushTextLines(src.slice(lastIdx, range.start), blocks);
+    }
+
+    const tableHtml = src.slice(range.start, range.end);
+    const directRows = extractTopLevelTableRows(tableHtml);
+    let pendingRows = [];
+
+    const flushPendingRows = () => {
+      const nonEmpty = pendingRows.filter((r) => r.cells.some((c) => c.trim().length > 0));
+      if (nonEmpty.length > 0) {
+        blocks.push({ type: 'table', rows: nonEmpty });
+      }
+      pendingRows = [];
+    };
+
+    for (const row of directRows) {
+      const isContainerRow = row.cells.some((cell) =>
+        /<table\b|data-block=["'](?:line-items|totals)["']/i.test(cell.innerHtml)
+      );
+      if (isContainerRow) {
+        flushPendingRows();
+        for (const cell of row.cells) {
+          extractBlocksRecursive(cell.innerHtml, blocks);
+        }
+      } else {
+        const textCells = row.cells.map((c) => c.text);
+        if (textCells.some((c) => c.trim().length > 0)) {
+          pendingRows.push({ isHeaderRow: row.isHeaderRow, cells: textCells });
+        }
+      }
+    }
+    flushPendingRows();
+    lastIdx = range.end;
+  }
+
+  if (lastIdx < src.length) {
+    pushTextLines(src.slice(lastIdx), blocks);
+  }
 }
 
 function extractStructuredBlocksForPdfKit(htmlFragment) {
@@ -3389,32 +3524,7 @@ function extractStructuredBlocksForPdfKit(htmlFragment) {
     .replace(/<script[\s\S]*?<\/script>/gi, '');
 
   const blocks = [];
-  const tableTokenRegex = /<table\b[^>]*>[\s\S]*?<\/table>/gi;
-  let lastIdx = 0;
-  for (const match of bodyOnly.matchAll(tableTokenRegex)) {
-    const start = match.index ?? 0;
-    const beforeHtml = bodyOnly.slice(lastIdx, start);
-    pushTextLines(beforeHtml, blocks);
-
-    const tableHtml = match[0];
-    const rows = [];
-    for (const trMatch of tableHtml.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const cells = [];
-      let isHeaderRow = false;
-      for (const cellMatch of trMatch[1].matchAll(/<(th|td)\b[^>]*>([\s\S]*?)<\/\1>/gi)) {
-        if (cellMatch[1].toLowerCase() === 'th') isHeaderRow = true;
-        cells.push(decodeHtmlEntitiesClean(cellMatch[2]));
-      }
-      if (cells.length > 0 && cells.some((c) => c.length > 0)) {
-        rows.push({ isHeaderRow, cells });
-      }
-    }
-    if (rows.length > 0) {
-      blocks.push({ type: 'table', rows });
-    }
-    lastIdx = start + tableHtml.length;
-  }
-  pushTextLines(bodyOnly.slice(lastIdx), blocks);
+  extractBlocksRecursive(bodyOnly, blocks);
   return blocks;
 }
 
@@ -3579,22 +3689,6 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
     };
 
     const { logoBuffer, qrBuffer, signatureBuffer } = extractInlineAssetsForPdfKit(renderedHtml);
-    const startY = doc.y;
-    let textX = margin;
-    if (logoBuffer && !isThermal) {
-      try {
-        doc.image(logoBuffer, margin, startY, { fit: [42, 42] });
-        textX = margin + 52;
-      } catch (_) { }
-    }
-
-    doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {
-      width: contentWidth - (textX - margin),
-    });
-    doc.fillColor('#475569').font(FONT_REG).fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
-    const dividerY = Math.max(doc.y + 6, logoBuffer && !isThermal ? startY + 48 : doc.y + 6);
-    doc.moveTo(margin, dividerY).lineTo(margin + contentWidth, dividerY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
-    doc.y = dividerY + 10;
 
     // Strip orphaned SCAN TO PAY without QR before extracting blocks
     const cleanedHtml = String(renderedHtml || '').replace(
@@ -3614,13 +3708,46 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
     const preAndTableBlocks = lineItemsTableIdx >= 0 ? blocks.slice(0, lineItemsTableIdx + 1) : blocks;
     const postBlocks = lineItemsTableIdx >= 0 ? blocks.slice(lineItemsTableIdx + 1) : [];
 
+    // Only draw the synthetic fallback banner when compiled HTML doesn't already render its own title/header block
+    const hasSelfContainedHeader = preAndTableBlocks.some(
+      (b) =>
+        (b.type === 'text' && /\b(?:TAX INVOICE|INVOICE|QUOTATION|CREDIT NOTE|ESTIMATE)\b/i.test(b.text)) ||
+        (b.type === 'table' &&
+          !b.rows.some((r) => r.cells.some((c) => /item\s*description|description|product/i.test(c))) &&
+          b.rows.some((r) => r.cells.some((c) => /Billed To|Invoice\s*#|Invoice Date/i.test(c))))
+    );
+
+    let logoRenderedInBody = false;
+    if (!hasSelfContainedHeader) {
+      const startY = doc.y;
+      let textX = margin;
+      if (logoBuffer && !isThermal) {
+        try {
+          doc.image(logoBuffer, margin, startY, { fit: [42, 42] });
+          textX = margin + 52;
+          logoRenderedInBody = true;
+        } catch (_) { }
+      }
+
+      doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(isThermal ? 10 : 14).text(companyName, textX, startY, {
+        width: contentWidth - (textX - margin),
+      });
+      doc.fillColor('#475569').font(FONT_REG).fontSize(isThermal ? 7.5 : 9).text(`Document #: ${documentNumber}`, textX, doc.y + 2);
+      const dividerY = Math.max(doc.y + 6, logoBuffer && !isThermal ? startY + 48 : doc.y + 6);
+      doc.moveTo(margin, dividerY).lineTo(margin + contentWidth, dividerY).strokeColor('#cbd5e1').lineWidth(0.75).stroke();
+      doc.y = dividerY + 10;
+    }
+
     for (const block of preAndTableBlocks) {
       if (block.type === 'table') {
         const headerRow = block.rows.find((r) => r.isHeaderRow) || block.rows[0];
         const colCount = Math.max(...block.rows.map((r) => r.cells.length), 1);
         const isLineItems = block.rows.some((r) => r.cells.some((c) => /item\s*description|description|product/i.test(c)));
+        const isHeaderGrid = !isLineItems && !isThermal && colCount === 3 && block.rows.some((r) =>
+          r.cells.some((c) => /Billed To|Invoice\s*#|Document\s*#/i.test(c))
+        );
 
-        // Calculate proportional column widths for invoice item tables
+        // Calculate proportional column widths
         const colWidths = [];
         if (isLineItems && colCount >= 5 && !isThermal) {
           const headerCells = headerRow.cells;
@@ -3651,6 +3778,10 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             colWidths.push(w);
           }
           colWidths[flexColIdx] = Math.max(80, contentWidth - allocated);
+        } else if (isHeaderGrid) {
+          const w0 = Math.round(contentWidth * 0.40);
+          const w1 = Math.round(contentWidth * 0.34);
+          colWidths.push(w0, w1, contentWidth - w0 - w1);
         } else {
           const uniformW = contentWidth / colCount;
           for (let cIdx = 0; cIdx < colCount; cIdx++) colWidths.push(uniformW);
@@ -3661,12 +3792,15 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           const row = block.rows[rIdx];
           let maxCellH = isThermal ? 14 : 18;
           doc.font(row.isHeaderRow ? FONT_BOLD : FONT_REG).fontSize(fontSize);
+          const rowHasLogo = isHeaderGrid && rIdx === 0 && logoBuffer && !logoRenderedInBody;
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const cellTxt = row.cells[cIdx] || '';
             const cWidth = colWidths[cIdx] || (contentWidth / colCount);
-            const h = doc.heightOfString(cellTxt, { width: Math.max(16, cWidth - 8) }) + 8;
+            const logoOffset = rowHasLogo && cIdx === 0 ? 44 : 0;
+            const h = doc.heightOfString(cellTxt, { width: Math.max(16, cWidth - 10 - logoOffset) }) + 10;
             if (h > maxCellH) maxCellH = h;
           }
+          if (rowHasLogo && maxCellH < 50) maxCellH = 50;
           ensureSpace(maxCellH + 4);
           const rowY = doc.y;
           const useDarkHeader = row.isHeaderRow && isLineItems && hasExplicitDarkHeader;
@@ -3687,28 +3821,47 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
             }
             const cellTxt = row.cells[cIdx] || '';
             const trimmedCell = cellTxt.trim();
-            const isNumeric = /^(?:Rs\.|₹|\d|%)/.test(trimmedCell) && cIdx > 0;
+            let textOffset = 0;
+            if (rowHasLogo && cIdx === 0) {
+              try {
+                doc.image(logoBuffer, colX + 6, rowY + 6, { fit: [38, 38] });
+                logoRenderedInBody = true;
+                textOffset = 44;
+              } catch (_) { }
+            }
+            const isNumeric = /^(?:Rs\.|₹|\d|%)/.test(trimmedCell) && cIdx > 0 && isLineItems;
+            const isRightMetaCol = isHeaderGrid && cIdx === 2 && /Invoice\s*#|Document\s*#/i.test(trimmedCell);
             doc
               .fillColor(useDarkHeader ? '#ffffff' : row.isHeaderRow ? '#0f172a' : '#1e293b')
               .font(row.isHeaderRow ? FONT_BOLD : FONT_REG)
               .fontSize(fontSize)
-              .text(cellTxt, colX + 4, rowY + 4, {
-                width: Math.max(12, cWidth - 8),
-                align: isNumeric && colCount >= 4 ? 'right' : 'left',
+              .text(cellTxt, colX + 5 + textOffset, rowY + 5, {
+                width: Math.max(12, cWidth - 10 - textOffset),
+                align: (isNumeric && colCount >= 4) || isRightMetaCol ? 'right' : 'left',
               });
             colX += cWidth;
           }
           doc.y = rowY + maxCellH;
         }
-        doc.y += 6;
+        doc.y += isHeaderGrid ? 2 : 6;
       } else {
-        ensureSpace(16);
-        const isBoldLine = /^(?:INVOICE|Total|Net total|Bank Details|Customer Details|Amount Payable|Invoice #)/i.test(block.text);
-        doc
-          .fillColor(isBoldLine ? '#0f172a' : '#334155')
-          .font(isBoldLine ? FONT_BOLD : FONT_REG)
-          .fontSize(isThermal ? 7.5 : isBoldLine ? 9.5 : 8.5)
-          .text(block.text, margin, doc.y, { width: contentWidth });
+        const isMainDocTitle = /^(?:TAX INVOICE|INVOICE|QUOTATION|CREDIT NOTE|ESTIMATE|PROFORMA INVOICE|BILL OF SUPPLY)$/i.test(block.text.trim());
+        ensureSpace(isMainDocTitle ? 26 : 16);
+        if (isMainDocTitle && !isThermal) {
+          doc
+            .fillColor('#334155')
+            .font(FONT_BOLD)
+            .fontSize(16)
+            .text(block.text.trim(), margin, doc.y, { width: contentWidth, align: 'center' });
+          doc.y += 4;
+        } else {
+          const isBoldLine = /^(?:INVOICE|Total|Net total|Bank Details|Customer Details|Amount Payable|Invoice #)/i.test(block.text);
+          doc
+            .fillColor(isBoldLine ? '#0f172a' : '#334155')
+            .font(isBoldLine ? FONT_BOLD : FONT_REG)
+            .fontSize(isThermal ? 7.5 : isBoldLine ? 9.5 : 8.5)
+            .text(block.text, margin, doc.y, { width: contentWidth });
+        }
       }
     }
 
@@ -3722,6 +3875,32 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       let amountInWordsLine = '';
 
       for (const b of postBlocks) {
+        if (b.type === 'table') {
+          // Handle 2-column footer table rows (Notes/Declaration on left, Authorized Signatory on right)
+          for (const row of b.rows) {
+            const nonEmptyCells = row.cells.map((c) => c.trim()).filter(Boolean);
+            if (nonEmptyCells.length === 2 && /Authori[sz]ed|Signatory|^For /i.test(nonEmptyCells[1])) {
+              for (const ln of nonEmptyCells[0].split(/\r?\n/)) {
+                const trimmedLn = ln.trim();
+                if (trimmedLn) notesLines.push(trimmedLn);
+              }
+              for (const ln of nonEmptyCells[1].split(/\r?\n/)) {
+                const trimmedLn = ln.trim();
+                if (trimmedLn) signatoryLines.push(trimmedLn);
+              }
+            } else {
+              for (const cell of nonEmptyCells) {
+                for (const ln of cell.split(/\r?\n/)) {
+                  const trimmedLn = ln.trim();
+                  if (!trimmedLn) continue;
+                  if (/Authori[sz]ed|Signatory|^For /i.test(trimmedLn)) signatoryLines.push(trimmedLn);
+                  else notesLines.push(trimmedLn);
+                }
+              }
+            }
+          }
+          continue;
+        }
         if (b.type !== 'text') {
           miscLines.push(b);
           continue;
@@ -3735,7 +3914,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           amountInWordsLine = t;
         } else if (/^(?:Total\s*:|Total Amount|Total Items|Total amount|Subtotal|Discount\s*:|Taxes|GST Breakup|GST\s*:|Taxable Total|Taxable Value|CGST|SGST|IGST|UTGST|Cess|Net total\s*:|Invoice Total|Grand Total|Amount Payable\s*:|Already Paid|Total\s*\/\s*Balance Due|Balance Due|Round Off\s*:)/i.test(t)) {
           totalsLines.push(t);
-        } else if (/^(?:Notes & Terms|Terms & Conditions|Thank you)/i.test(t)) {
+        } else if (/^(?:Notes & Terms|Terms & Conditions|Thank you|GST will be paid|Payment Terms|Declaration|Subject to)/i.test(t)) {
           notesLines.push(t);
         } else if (/^(?:For |Authorized Signatory|Authorized By|Authorised Signatory)/i.test(t)) {
           signatoryLines.push(t);
@@ -3911,6 +4090,9 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
         const signX = margin + contentWidth - signW;
         const forLine = signatoryLines.find((l) => /^For /i.test(l));
         const authLine = signatoryLines.find((l) => /Authori[sz]ed/i.test(l)) || 'Authorized Signatory';
+        const signerNameLines = signatoryLines.filter(
+          (l) => l !== forLine && l !== authLine
+        );
         let signBottomY = footerY;
         if (forLine) {
           doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(forLine, signX, signBottomY, {
@@ -3919,19 +4101,34 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           });
           signBottomY += 14;
         }
+        if (authLine && signerNameLines.length > 0) {
+          doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text(authLine, signX, signBottomY, {
+            width: signW,
+            align: 'right',
+          });
+          signBottomY += 12;
+        }
         if (signatureBuffer) {
           try {
             doc.image(signatureBuffer, margin + contentWidth - 90, signBottomY, { fit: [90, 30] });
             signBottomY += 34;
           } catch (_) { }
-        } else {
+        } else if (signerNameLines.length === 0) {
           signBottomY += 24;
         }
 
-        doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text(authLine, signX, signBottomY, {
-          width: signW,
-          align: 'right',
-        });
+        if (signerNameLines.length > 0) {
+          doc.fillColor('#1e293b').font(FONT_REG).fontSize(8.5).text(signerNameLines.join(' '), signX, signBottomY, {
+            width: signW,
+            align: 'right',
+          });
+          signBottomY += 14;
+        } else {
+          doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text(authLine, signX, signBottomY, {
+            width: signW,
+            align: 'right',
+          });
+        }
         doc.y = signBottomY + 16;
       }
 

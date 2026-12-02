@@ -431,4 +431,91 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
     expect(decodedText.indexOf('Taxable Total:')).toBeLessThan(decodedText.indexOf('Thank you for your business.'));
     expect(decodedText.indexOf('Amount in words:')).toBeLessThan(decodedText.indexOf('Thank you for your business.'));
   });
+
+  it('renderStructuredPdfKitFallback unwraps nested tables without cramping header columns or duplicating the company banner', async () => {
+    const zlib = await import('zlib');
+    const tinyPngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const nestedTemplateHtml = `
+      <div data-block="text"><h1>TAX INVOICE</h1></div>
+      <table data-block="table" data-outer-border="true">
+        <tbody>
+          <tr>
+            <td><div data-block="image-text"><img src="data:image/png;base64,${tinyPngB64}" /><div><strong>AK MILLET SNACKS</strong><br/>No:2, Mayilai Ramamurthy Street</div></div></td>
+            <td><strong>Billed To:</strong><br/>Amudhu Organics &amp; Naturals</td>
+            <td>Invoice # : AKMS -01<br/>Invoice Date : 02 Dec 2026<br/>Due Date : 03 Dec 2026</td>
+          </tr>
+          <tr>
+            <td colspan="3">
+              <div data-block="line-items">
+                <table data-block="table" data-line-items="true">
+                  <thead>
+                    <tr><th>#</th><th>Item Description</th><th>Qty</th><th>Rate (₹)</th><th>Discount</th><th>Total (₹)</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>1</td><td>Red Rice Aval Laddu 150g</td><td>3 BOX</td><td>₹125.00</td><td>25%</td><td>₹281.25</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div data-block="totals">
+                <div class="bank-details-box">
+                  <div><strong>Bank Details:</strong></div>
+                  <div>Bank: Central Bank of India</div>
+                  <div class="bank-qr-col"><img src="data:image/png;base64,${tinyPngB64}" /><div>SCAN TO PAY</div></div>
+                </div>
+                <div class="right-pane">
+                  <div><span>Net total:</span><span>₹281.25</span></div>
+                  <div><strong>Amount in words:</strong> Two Hundred Eighty-One Rupees</div>
+                </div>
+              </div>
+            </td>
+          </tr>
+          <tr>
+            <td colspan="2">GST will be paid by AK Millet Snacks. Thank you for your business.</td>
+            <td><p>Authorized By</p><p><img alt="Authorized Signature" src="data:image/png;base64,${tinyPngB64}" /><br/>Karunakaran S</p></td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+
+    const pdfBuf = await generatePdfBuffer(nestedTemplateHtml, {
+      pageSize: 'A4',
+      orientation: 'PORTRAIT',
+      documentNumber: 'AKMS -01',
+      companyName: 'AK MILLET SNACKS',
+      forceHtmlPdf: false,
+    });
+
+    const pdfStr = pdfBuf.toString('latin1');
+    expect(pdfBuf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+
+    let fullStream = '';
+    for (const match of pdfStr.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+      try { fullStream += zlib.inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1'); } catch {}
+    }
+    const decodedText = fullStream.replace(/\[([\s\S]*?)\]\s*TJ/g, (_, inner) =>
+      inner.replace(/<([0-9a-fA-F]+)>|\s*-?\d+(?:\.\d+)?\s*/g, (__, hex) => {
+        if (hex) { try { return Buffer.from(hex, 'hex').toString('utf8'); } catch { return ''; } }
+        return '';
+      })
+    );
+
+    expect(decodedText).toContain('TAX INVOICE');
+    expect(decodedText).not.toContain('Document #:');
+    expect(decodedText).toContain('Billed To:');
+    expect(decodedText).toContain('Red Rice Aval Laddu 150g');
+    expect(decodedText).toContain('GST will be paid by AK Millet Snacks');
+    expect(decodedText).toContain('Karunakaran S');
+
+    // Verify 3-column header grid x positions are distinct columns (not squeezed into 32px col 0)
+    const companyXMatch = decodedText.match(/1 0 0 1 (\d+(?:\.\d+)?) [\d.]+ Tm\s+\/F\d+ [\d.]+ Tf\s+[^\n]*AK MILLET SNACKS/);
+    const billedToXMatch = decodedText.match(/1 0 0 1 (\d+(?:\.\d+)?) [\d.]+ Tm\s+\/F\d+ [\d.]+ Tf\s+[^\n]*Billed To:/);
+    const metaXMatch = decodedText.match(/1 0 0 1 (\d+(?:\.\d+)?) [\d.]+ Tm\s+\/F\d+ [\d.]+ Tf\s+[^\n]*Invoice # : AKMS -01/);
+    expect(companyXMatch).toBeTruthy();
+    expect(billedToXMatch).toBeTruthy();
+    expect(metaXMatch).toBeTruthy();
+    expect(parseFloat(billedToXMatch![1])).toBeGreaterThan(200);
+    expect(parseFloat(metaXMatch![1])).toBeGreaterThan(parseFloat(billedToXMatch![1]));
+  });
 });

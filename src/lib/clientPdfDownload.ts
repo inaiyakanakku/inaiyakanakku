@@ -1405,6 +1405,7 @@ export async function renderHtmlSnapshotToPdfBlob(
           await (iDoc as any).fonts.ready.catch(() => {});
         }
         restoreIframeWatermarks = normalizeWatermarksForCanvasCapture(targetEl);
+        iframe.style.height = '1px';
         const scrollH = Math.max(targetEl.scrollHeight || 0, iBody.scrollHeight || 0, 1122);
         iframe.style.height = `${scrollH}px`;
 
@@ -1415,7 +1416,6 @@ export async function renderHtmlSnapshotToPdfBlob(
           backgroundColor: '#ffffff',
           width: cssWidthPx,
           windowWidth: cssWidthPx,
-          window: iWin || undefined,
           logging: false,
         });
         if (canvas && canvas.width > 0 && canvas.height > 0) {
