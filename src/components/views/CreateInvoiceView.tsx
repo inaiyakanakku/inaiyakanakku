@@ -31,13 +31,15 @@ import {
   Edit2,
   QrCode,
   Eye,
+  AlertTriangle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { notifySuccess, notifyError } from '@/lib/notify';
+import { Dialog, DialogContent, DialogFooter } from '@/components/ui/dialog';
+import { notifySuccess, notifyError, notifyWarning } from '@/lib/notify';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
 import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
@@ -60,6 +62,27 @@ export interface InvoiceItem {
   discountPercent: number | '';
   stock?: number;
   total: number;
+}
+
+/**
+ * Checks whether a product already exists in the current invoice line items
+ * by matching product ID first, then falling back to case-insensitive product name.
+ */
+export function findDuplicateInvoiceItem(
+  items: InvoiceItem[],
+  prod: any
+): { index: number; item: InvoiceItem } | null {
+  const prodId = prod?.id ? String(prod.id).trim() : '';
+  const prodName = String(prod?.product_name || prod?.name || '').trim().toLowerCase();
+  for (let i = 0; i < items.length; i++) {
+    const existing = items[i];
+    const existingId = existing.productId ? String(existing.productId).trim() : '';
+    const existingName = String(existing.productName || '').trim().toLowerCase();
+    if ((prodId && existingId && existingId === prodId) || (prodName && existingName && existingName === prodName)) {
+      return { index: i, item: existing };
+    }
+  }
+  return null;
 }
 
 export interface PaymentMethodOption {
@@ -360,6 +383,25 @@ export function CreateInvoiceView({
   const [newCustomerErrors, setNewCustomerErrors] = useState<Record<string, string>>({});
   const [newItemErrors, setNewItemErrors] = useState<Record<string, string>>({});
   const [editProductErrors, setEditProductErrors] = useState<Record<string, string>>({});
+  const [duplicateProductAlert, setDuplicateProductAlert] = useState<{
+    productName: string;
+    rowNumber: number;
+    itemIndex: number;
+    itemId: string;
+    existingQty: number;
+    qtyToAdd: number;
+    unit: string;
+    unitPrice: number;
+    discountPercent: number;
+    lineTotal: number;
+  } | null>(null);
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!highlightedItemId) return;
+    const timer = setTimeout(() => setHighlightedItemId(null), 3200);
+    return () => clearTimeout(timer);
+  }, [highlightedItemId]);
 
   // Focus & scroll refs for validation errors
   const customerSearchInputRef = useRef<HTMLInputElement>(null);
@@ -746,6 +788,36 @@ export function CreateInvoiceView({
   };
 
   const addItemFromProduct = (prod: any) => {
+    const duplicate = findDuplicateInvoiceItem(items, prod);
+    if (duplicate) {
+      const qtyToAdd = quickQty !== '' && Number(quickQty) > 0 ? Number(quickQty) : 1;
+      const existingQty = Number(duplicate.item.quantity || 0);
+      const existingUnit = duplicate.item.unit || prod.unit_of_measure || prod.unit_label || 'BOX';
+      const existingName = duplicate.item.productName || prod.product_name || prod.name || 'Product Item';
+      const existingTotal = Number(duplicate.item.total || 0);
+
+      setProductSearchQuery('');
+      setProductDropdownOpen(false);
+      setHighlightedItemId(duplicate.item.id);
+      setDuplicateProductAlert({
+        productName: existingName,
+        rowNumber: duplicate.index + 1,
+        itemIndex: duplicate.index,
+        itemId: duplicate.item.id,
+        existingQty,
+        qtyToAdd,
+        unit: existingUnit,
+        unitPrice: Number(duplicate.item.unitPrice || prod.selling_price || prod.unit_rate || 0),
+        discountPercent: Number(duplicate.item.discountPercent || 0),
+        lineTotal: existingTotal,
+      });
+      notifyWarning(
+        `"${existingName}" is already in this invoice (Row #${duplicate.index + 1}).`,
+        `Current Qty: ${existingQty} ${existingUnit} • Line Total: ${currencySymbol}${existingTotal.toFixed(2)}. Update the quantity on that row instead.`
+      );
+      return;
+    }
+
     const productName = prod.product_name || prod.name || 'Product Item';
     const unitPrice = Number(prod.selling_price || prod.unit_rate || prod.per_kg_rate || 0);
     const qty = quickQty !== '' && Number(quickQty) > 0 ? Number(quickQty) : 1;
@@ -1992,7 +2064,9 @@ export function CreateInvoiceView({
                       <span className="font-normal text-muted-foreground">Click to add</span>
                     </div>
 
-                    {filteredProducts.map((p) => (
+                    {filteredProducts.map((p) => {
+                      const alreadyInBill = Boolean(findDuplicateInvoiceItem(items, p));
+                      return (
                       <div
                         key={p.id}
                         onClick={() => addItemFromProduct(p)}
@@ -2004,6 +2078,11 @@ export function CreateInvoiceView({
                             {Number(p.billing_frequency || 0) > 0 && (
                               <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 font-medium">
                                 Frequent
+                              </span>
+                            )}
+                            {alreadyInBill && (
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 font-semibold border border-amber-300/60 dark:border-amber-800">
+                                In Invoice
                               </span>
                             )}
                           </div>
@@ -2021,7 +2100,8 @@ export function CreateInvoiceView({
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                     {filteredProducts.length === 0 && (
                       <div className="p-3 text-center text-muted-foreground text-xs">
                         No product matching "{productSearchQuery}"
@@ -2106,7 +2186,14 @@ export function CreateInvoiceView({
               </thead>
               <tbody className="divide-y divide-border/40">
                 {items.map((item, idx) => (
-                  <tr key={item.id} className="hover:bg-accent/50 dark:hover:bg-muted/20">
+                  <tr
+                    key={item.id}
+                    className={`transition-colors ${
+                      highlightedItemId === item.id
+                        ? 'bg-amber-50/90 dark:bg-amber-950/35 ring-1 ring-inset ring-amber-400/70'
+                        : 'hover:bg-accent/50 dark:hover:bg-muted/20'
+                    }`}
+                  >
                     <td className="py-2 px-2.5">
                       {/* Product Name & Quick View Icon */}
                       <div className="flex items-center gap-1.5">
@@ -3524,6 +3611,85 @@ export function CreateInvoiceView({
           </div>
         </div>
       )}
+
+      {/* Duplicate Product Alert Dialog */}
+      <Dialog
+        open={Boolean(duplicateProductAlert)}
+        onOpenChange={(open) => {
+          if (!open) setDuplicateProductAlert(null);
+        }}
+      >
+        <DialogContent
+          role="alertdialog"
+          size="sm"
+          title="Product Already in Invoice"
+          description="This product is already added as a line item. Edit the existing row or increase its quantity instead of adding a duplicate entry."
+        >
+          {duplicateProductAlert && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <span className="truncate">{duplicateProductAlert.productName}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-amber-900/85 dark:text-amber-200/85 pl-6">
+                <div>
+                  <span className="text-muted-foreground">Invoice Row:</span>{' '}
+                  <span className="font-semibold text-foreground">#{duplicateProductAlert.rowNumber}</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Current Qty:</span>{' '}
+                  <span className="font-semibold text-foreground">
+                    {duplicateProductAlert.existingQty} {duplicateProductAlert.unit}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Unit Price:</span>{' '}
+                  <span className="font-semibold font-mono text-foreground">
+                    {currencySymbol}{duplicateProductAlert.unitPrice.toFixed(2)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Line Total:</span>{' '}
+                  <span className="font-semibold font-mono text-foreground">
+                    {currencySymbol}{duplicateProductAlert.lineTotal.toFixed(2)}
+                  </span>
+                </div>
+                {duplicateProductAlert.discountPercent > 0 && (
+                  <div className="col-span-2">
+                    <span className="text-muted-foreground">Discount Applied:</span>{' '}
+                    <span className="font-semibold text-foreground">{duplicateProductAlert.discountPercent}%</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDuplicateProductAlert(null)}
+            >
+              Keep Existing Row
+            </Button>
+            {duplicateProductAlert && (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  const nextQty = duplicateProductAlert.existingQty + duplicateProductAlert.qtyToAdd;
+                  updateItem(duplicateProductAlert.itemIndex, { quantity: nextQty });
+                  notifySuccess(
+                    `Updated "${duplicateProductAlert.productName}" (Row #${duplicateProductAlert.rowNumber}) quantity to ${nextQty} ${duplicateProductAlert.unit}.`
+                  );
+                  setDuplicateProductAlert(null);
+                }}
+              >
+                Increase Qty (+{duplicateProductAlert.qtyToAdd} {duplicateProductAlert.unit})
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Floating Confirmation Toast */}
       {successToastMessage && (

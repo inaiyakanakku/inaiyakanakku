@@ -78,3 +78,7 @@ export function notifyError(message: string, description?: string, duration?: nu
   const sanitized = sanitizeErrorMessage(message, description);
   notify({ message: sanitized.message, description: sanitized.description, type: 'error', duration });
 }
+
+export function notifyWarning(message: string, description?: string, duration = 4500) {
+  notify({ message, description, type: 'warning', duration });
+}

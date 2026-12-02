@@ -7286,5 +7286,17 @@ Set `"with Tax"` (tax-inclusive selling price) as the default selection across a
 - **Products View ([`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx))**: Defaulted `priceInclusive` state, `openCreateProduct()` new-product initializer, and post-save form reset to `true` (`with Tax`). Editing existing products still reflects the saved `p.is_tax_inclusive` value, and non-GST organizations continue saving `isTaxInclusive: false`.
 - **Quick-Add Product Drawer in Invoice Creation ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**: Defaulted `newItemForm.isTaxInclusive` initial state and post-save reset to `true` (`with Tax`).
 
+---
+
+## 90. Informative Duplicate Product Alert on Invoice Line Items
+
+### Summary
+Added duplicate-product detection and an informative alert workflow when adding items in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx):
+- **Duplicate Matching (`findDuplicateInvoiceItem`)**: Checks existing invoice rows by `productId` and case-insensitive trimmed `productName` inside `addItemFromProduct()`.
+- **Informative Alert Modal + Row Highlighting**: Instead of adding a duplicate line item, opens a `role="alertdialog"` modal displaying the existing invoice **Row #**, **Current Qty & Unit**, **Unit Price**, **Line Total**, and **Discount**, highlights the matching table row in amber for 3.2s, dispatches an amber warning toast via [`notifyWarning()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/notify.ts) (styled in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx)), and lets the user choose **"Keep Existing Row"** or **"Increase Qty"**.
+- **Dropdown Status Indicator**: Product suggestions already present on the invoice show an `"In Invoice"` badge while remaining clickable to surface the alert.
+- **Unit Tests ([`duplicate_invoice_product_alert.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/duplicate_invoice_product_alert.test.ts))**: Covered matching by `productId`, case-insensitive trimmed name fallback, and distinct products.
+
+
 
 

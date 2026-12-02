@@ -4056,6 +4056,7 @@ export default function App() {
         {toasts.map((t) => {
           const isSuccess = t.type === 'success';
           const isError = t.type === 'error';
+          const isWarning = t.type === 'warning';
           return (
             <div
               key={t.id}
@@ -4064,15 +4065,22 @@ export default function App() {
                   ? 'bg-emerald-600 dark:bg-emerald-600 border-emerald-500 text-white shadow-emerald-950/25'
                   : isError
                   ? 'bg-rose-600 dark:bg-rose-600 border-rose-500 text-white shadow-rose-950/25'
+                  : isWarning
+                  ? 'bg-amber-600 dark:bg-amber-600 border-amber-500 text-white shadow-amber-950/25'
                   : 'bg-card/95 border-border text-foreground'
               }`}
             >
               {isSuccess && <CheckCircle2 className="h-5 w-5 text-white shrink-0 mt-0.5" />}
               {isError && <AlertCircle className="h-5 w-5 text-white shrink-0 mt-0.5" />}
-              {!isSuccess && !isError && <Bell className="h-5 w-5 text-primary shrink-0 mt-0.5" />}
+              {isWarning && <AlertTriangle className="h-5 w-5 text-white shrink-0 mt-0.5" />}
+              {!isSuccess && !isError && !isWarning && <Bell className="h-5 w-5 text-primary shrink-0 mt-0.5" />}
               <div className="flex-1 min-w-0 pr-1">
                 <p className="text-sm font-semibold leading-tight">{t.message}</p>
-                {t.description && <p className="text-xs text-white/90 mt-1 leading-normal">{t.description}</p>}
+                {t.description && (
+                  <p className={`text-xs mt-1 leading-normal ${isSuccess || isError || isWarning ? 'text-white/90' : 'text-muted-foreground'}`}>
+                    {t.description}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
