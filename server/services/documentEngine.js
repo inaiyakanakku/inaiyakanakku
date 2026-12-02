@@ -3366,6 +3366,7 @@ async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20
 function decodeHtmlEntitiesClean(fragment) {
   return String(fragment || '')
     .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(?:span|td|th|strong|b|em|i|label|p|div)>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
@@ -3421,7 +3422,8 @@ function pushTextLines(htmlChunk, blocks) {
   const normalized = String(htmlChunk || '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(?:p|div|h[1-6]|li)>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
+    .replace(/<\/(?:span|strong|b|em|i|label|a)>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
@@ -3435,38 +3437,85 @@ function pushTextLines(htmlChunk, blocks) {
   }
 }
 
-function extractInlineAssetsForPdfKit(htmlFragment) {
+export function extractInlineAssetsForPdfKit(htmlFragment) {
   let logoBuffer = null;
+  let qrBuffer = null;
   let signatureBuffer = null;
-  const all = [];
+  const fallbackCandidates = [];
+  const srcHtml = String(htmlFragment || '');
   const regex = /<img\b([^>]*?)src=["'](data:image\/(?:png|jpe?g);base64,([^"']+))["']([^>]*?)>/gi;
-  for (const m of String(htmlFragment || '').matchAll(regex)) {
-    const attrs = (m[1] + ' ' + m[4]).toLowerCase();
+
+  for (const m of srcHtml.matchAll(regex)) {
+    const idx = m.index ?? 0;
+    const attrs = `${m[1]} ${m[4]}`.toLowerCase();
+    const contextBefore = srcHtml.slice(Math.max(0, idx - 700), idx).toLowerCase();
+    let buf;
     try {
-      const buf = Buffer.from(m[3], 'base64');
-      if (buf.length > 50) {
-        all.push({ buf, attrs });
-      }
-    } catch (_) { }
-  }
-  for (const item of all) {
-    if (/signature|auth-sign|signature_url/i.test(item.attrs)) {
-      if (!signatureBuffer) signatureBuffer = item.buf;
-    } else if (/logo|brand|avatar|company/i.test(item.attrs)) {
-      if (!logoBuffer) logoBuffer = item.buf;
+      buf = Buffer.from(m[3], 'base64');
+    } catch {
+      continue;
     }
-  }
-  if (!logoBuffer && all.length > 0) {
-    if (all.length === 1 && /signature/i.test(all[0].attrs)) {
-      signatureBuffer = all[0].buf;
-    } else {
-      logoBuffer = all[0].buf;
-      if (all.length > 1 && !signatureBuffer) {
-        signatureBuffer = all[all.length - 1].buf;
+    if (!buf || buf.length <= 50) continue;
+
+    // Never reuse watermark image as logo or signature (check enclosing open div up to 700 chars back)
+    const lastOpenDiv = contextBefore.lastIndexOf('<div');
+    const lastCloseDiv = contextBefore.lastIndexOf('</div>');
+    const enclosingDiv = lastOpenDiv > lastCloseDiv ? contextBefore.slice(lastOpenDiv) : '';
+    if (
+      /data-watermark|watermark-overlay/i.test(attrs) ||
+      /data-watermark|watermark-overlay/i.test(enclosingDiv)
+    ) {
+      continue;
+    }
+
+    // 1. Check direct image attributes first
+    if (/payment-qr|scan to pay|qr[-_]?code|bank-qr/i.test(attrs)) {
+      if (!qrBuffer) qrBuffer = buf;
+      continue;
+    }
+    if (/signature|auth-sign|signature_url/i.test(attrs)) {
+      if (!signatureBuffer) signatureBuffer = buf;
+      continue;
+    }
+    if (/logo|brand|avatar|company/i.test(attrs)) {
+      if (!logoBuffer) logoBuffer = buf;
+      continue;
+    }
+
+    // 2. Fall back to closest enclosing container hint in contextBefore
+    const lastIndexOfPattern = (re) => {
+      let last = -1;
+      for (const cm of contextBefore.matchAll(re)) last = cm.index ?? last;
+      return last;
+    };
+    const qrPos = lastIndexOfPattern(/bank-qr-col|bank-details|scan to pay/gi);
+    const sigPos = lastIndexOfPattern(/footer-sign|authorized|authori[sz]ed by/gi);
+    const logoPos = lastIndexOfPattern(/company-logo|company-brand|image-text/gi);
+    const maxPos = Math.max(qrPos, sigPos, logoPos);
+
+    if (maxPos >= 0) {
+      if (maxPos === qrPos) {
+        if (!qrBuffer) qrBuffer = buf;
+        continue;
+      }
+      if (maxPos === sigPos) {
+        if (!signatureBuffer) signatureBuffer = buf;
+        continue;
+      }
+      if (maxPos === logoPos) {
+        if (!logoBuffer) logoBuffer = buf;
+        continue;
       }
     }
+
+    fallbackCandidates.push({ buf, idx });
   }
-  return { logoBuffer, signatureBuffer };
+
+  if (!logoBuffer && fallbackCandidates.length > 0) {
+    logoBuffer = fallbackCandidates[0].buf;
+  }
+
+  return { logoBuffer, qrBuffer, signatureBuffer };
 }
 
 function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
@@ -3529,7 +3578,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       }
     };
 
-    const { logoBuffer, signatureBuffer } = extractInlineAssetsForPdfKit(renderedHtml);
+    const { logoBuffer, qrBuffer, signatureBuffer } = extractInlineAssetsForPdfKit(renderedHtml);
     const startY = doc.y;
     let textX = margin;
     if (logoBuffer && !isThermal) {
@@ -3552,6 +3601,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       /<div\b[^>]*>(?:(?!<\/div>)[\s\S])*?<img\b[^>]*src=["']\s*["'][^>]*>(?:(?!<\/div>)[\s\S])*?SCAN TO PAY(?:(?!<\/div>)[\s\S])*?<\/div>/gi,
       ''
     );
+    const hasExplicitDarkHeader = /<th[^>]*style=["'][^"']*background(?:-color)?\s*:\s*(?:#334155|#1e293b|#0f172a|rgb\(\s*(?:15|30|51))/i.test(cleanedHtml);
     const blocks = extractStructuredBlocksForPdfKit(cleanedHtml);
     const fontSize = isThermal ? 7 : 8.5;
 
@@ -3619,27 +3669,27 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           }
           ensureSpace(maxCellH + 4);
           const rowY = doc.y;
-          const bgFill = row.isHeaderRow && isLineItems
+          const useDarkHeader = row.isHeaderRow && isLineItems && hasExplicitDarkHeader;
+          const bgFill = useDarkHeader
             ? '#334155'
             : row.isHeaderRow
               ? '#f1f5f9'
-              : rIdx % 2 === 1
-                ? '#f8fafc'
-                : '#ffffff';
-          const borderStroke = row.isHeaderRow && isLineItems ? '#1e293b' : '#cbd5e1';
+              : '#ffffff';
+          const borderStroke = useDarkHeader ? '#1e293b' : '#cbd5e1';
 
           doc.rect(margin, rowY, contentWidth, maxCellH).fillAndStroke(bgFill, borderStroke);
           let colX = margin;
           for (let cIdx = 0; cIdx < colCount; cIdx++) {
             const cWidth = colWidths[cIdx] || (contentWidth / colCount);
             if (cIdx > 0) {
-              const divStroke = row.isHeaderRow && isLineItems ? '#475569' : '#e2e8f0';
+              const divStroke = useDarkHeader ? '#475569' : '#cbd5e1';
               doc.moveTo(colX, rowY).lineTo(colX, rowY + maxCellH).strokeColor(divStroke).lineWidth(0.5).stroke();
             }
             const cellTxt = row.cells[cIdx] || '';
-            const isNumeric = /^(?:Rs\.|\d|%)/.test(cellTxt) && cIdx > 0;
+            const trimmedCell = cellTxt.trim();
+            const isNumeric = /^(?:Rs\.|₹|\d|%)/.test(trimmedCell) && cIdx > 0;
             doc
-              .fillColor(row.isHeaderRow && isLineItems ? '#ffffff' : row.isHeaderRow ? '#0f172a' : '#1e293b')
+              .fillColor(useDarkHeader ? '#ffffff' : row.isHeaderRow ? '#0f172a' : '#1e293b')
               .font(row.isHeaderRow ? FONT_BOLD : FONT_REG)
               .fontSize(fontSize)
               .text(cellTxt, colX + 4, rowY + 4, {
@@ -3662,13 +3712,14 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
       }
     }
 
-    // Now process bottom sections: group into dual columns (Bank Details on Left, Totals on Right)
-    if (postBlocks.length > 0) {
+    // Now process bottom sections: group into dual columns (Bank Details + QR on Left, Totals on Right)
+    if (postBlocks.length > 0 || qrBuffer) {
       const bankLines = [];
       const totalsLines = [];
       const notesLines = [];
       const signatoryLines = [];
       const miscLines = [];
+      let amountInWordsLine = '';
 
       for (const b of postBlocks) {
         if (b.type !== 'text') {
@@ -3676,65 +3727,128 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           continue;
         }
         const t = b.text.trim();
-        if (!t) continue;
+        if (!t || /^SCAN TO PAY$/i.test(t)) continue;
 
-        if (/^(?:Bank Details|Bank:|Account (?:No|#)|IFSC|Branch:|A\/C Holder|Account Holder|Gpay)/i.test(t)) {
+        if (/^(?:Bank Details|Bank Name|Bank\s*:|Account (?:No|#|Number|Name)|Current Account|Savings Account|IFSC|Branch\s*:|A\/C|Account Holder|Gpay|UPI|Paytm|PhonePe|Name\s*:)/i.test(t)) {
           bankLines.push(t);
-        } else if (/^(?:Total:|Total Items|Total amount|Subtotal|Discount:|Taxes|GST|Net total:|Amount Payable:|Round Off:)/i.test(t)) {
+        } else if (/^(?:Amount in words|In words)\s*:/i.test(t)) {
+          amountInWordsLine = t;
+        } else if (/^(?:Total\s*:|Total Amount|Total Items|Total amount|Subtotal|Discount\s*:|Taxes|GST Breakup|GST\s*:|Taxable Total|Taxable Value|CGST|SGST|IGST|UTGST|Cess|Net total\s*:|Invoice Total|Grand Total|Amount Payable\s*:|Already Paid|Total\s*\/\s*Balance Due|Balance Due|Round Off\s*:)/i.test(t)) {
           totalsLines.push(t);
         } else if (/^(?:Notes & Terms|Terms & Conditions|Thank you)/i.test(t)) {
           notesLines.push(t);
-        } else if (/^(?:For |Authorized Signatory)/i.test(t)) {
+        } else if (/^(?:For |Authorized Signatory|Authorized By|Authorised Signatory)/i.test(t)) {
           signatoryLines.push(t);
         } else {
           miscLines.push(t);
         }
       }
 
-      if (bankLines.length > 0 || totalsLines.length > 0) {
+      if (bankLines.length > 0 || totalsLines.length > 0 || qrBuffer || amountInWordsLine) {
         const leftW = isThermal ? contentWidth : Math.round(contentWidth * 0.52);
         const rightW = isThermal ? contentWidth : Math.round(contentWidth * 0.44);
         const rightX = isThermal ? margin : margin + contentWidth - rightW;
 
-        const bankBoxH = Math.max(54, 18 + bankLines.filter((l) => !/^Bank Details/i.test(l)).length * 13 + 8);
-        const totalsBoxH = Math.max(54, totalsLines.length * 15 + 14);
+        const qrDrawSize = qrBuffer && !isThermal ? 58 : 0;
+        const qrReserveW = qrDrawSize ? qrDrawSize + 14 : 0;
+        const bankTextW = Math.max(80, leftW - 20 - qrReserveW);
+        const bankContentLines = bankLines.filter((l) => !/^Bank Details\s*:?$/i.test(l));
+
+        let bankContentH = 22;
+        doc.font(FONT_REG).fontSize(8);
+        for (const line of bankContentLines) {
+          const colonIdx = line.indexOf(':');
+          if (colonIdx > 0) {
+            const lbl = line.slice(0, colonIdx + 1).trim();
+            const val = line.slice(colonIdx + 1).trim();
+            doc.font(FONT_BOLD).fontSize(8);
+            const lblW = doc.widthOfString(lbl) + 4;
+            doc.font(FONT_REG).fontSize(8);
+            const valH = doc.heightOfString(val || ' ', { width: Math.max(40, bankTextW - lblW) });
+            bankContentH += Math.max(13, valH + 3);
+          } else {
+            const lineH = doc.heightOfString(line, { width: bankTextW });
+            bankContentH += Math.max(13, lineH + 3);
+          }
+        }
+        const bankBoxH = Math.max(qrDrawSize ? qrDrawSize + 24 : 54, bankContentH + 8);
+
+        let totalsContentH = 8;
+        for (const line of totalsLines) {
+          if (/Net total|Grand Total|Amount Payable|Invoice Total|Total\s*\/\s*Balance Due/i.test(line)) {
+            totalsContentH += 26;
+          } else if (/^GST Breakup/i.test(line)) {
+            totalsContentH += 14;
+          } else {
+            totalsContentH += 14;
+          }
+        }
+        if (amountInWordsLine) {
+          doc.font(FONT_REG).fontSize(7.5);
+          totalsContentH += doc.heightOfString(amountInWordsLine, { width: rightW }) + 8;
+        }
+        const totalsBoxH = Math.max(54, totalsContentH + 8);
         const dualH = Math.max(bankBoxH, totalsBoxH);
 
         ensureSpace(dualH + 24);
         const dualStartY = doc.y + 10;
 
-        // Render Bank Details Card on LEFT
-        if (bankLines.length > 0 && !isThermal) {
-          doc.roundedRect(margin, dualStartY, leftW, bankBoxH, 4).fillAndStroke('#f8fafc', '#cbd5e1');
+        // Render Bank Details Card + QR on LEFT
+        if ((bankLines.length > 0 || qrBuffer) && !isThermal) {
+          doc.roundedRect(margin, dualStartY, leftW, bankBoxH, 4).fillAndStroke('#ffffff', '#cbd5e1');
           doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(9).text('Bank Details:', margin + 10, dualStartY + 8);
           let bY = dualStartY + 23;
-          for (const line of bankLines) {
-            if (/^Bank Details/i.test(line)) continue;
+          for (const line of bankContentLines) {
             const colonIdx = line.indexOf(':');
             if (colonIdx > 0) {
               const lbl = line.slice(0, colonIdx + 1).trim();
               const val = line.slice(colonIdx + 1).trim();
-              doc.fillColor('#1e293b').font(FONT_BOLD).fontSize(8).text(lbl, margin + 10, bY);
+              doc.font(FONT_BOLD).fontSize(8);
               const lblW = doc.widthOfString(lbl) + 4;
-              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(val, margin + 10 + lblW, bY, { width: leftW - lblW - 16 });
+              doc.fillColor('#1e293b').font(FONT_BOLD).fontSize(8).text(lbl, margin + 10, bY);
+              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(val, margin + 10 + lblW, bY, {
+                width: Math.max(40, bankTextW - lblW),
+              });
+              const valH = doc.heightOfString(val || ' ', { width: Math.max(40, bankTextW - lblW) });
+              bY += Math.max(13, valH + 3);
             } else {
-              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(line, margin + 10, bY, { width: leftW - 20 });
+              doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(line, margin + 10, bY, { width: bankTextW });
+              const lineH = doc.heightOfString(line, { width: bankTextW });
+              bY += Math.max(13, lineH + 3);
             }
-            bY += 13;
+          }
+          if (qrBuffer && qrDrawSize > 0) {
+            try {
+              const qrX = margin + leftW - qrDrawSize - 10;
+              const qrY = dualStartY + Math.max(10, Math.round((bankBoxH - qrDrawSize) / 2));
+              doc.image(qrBuffer, qrX, qrY, { fit: [qrDrawSize, qrDrawSize] });
+            } catch (_) { }
           }
         }
 
         // Render Totals Summary on RIGHT
-        if (totalsLines.length > 0) {
+        if (totalsLines.length > 0 || amountInWordsLine) {
           let tY = dualStartY + (isThermal ? bankBoxH + 8 : 4);
-          for (const line of totalsLines) {
-            const isNetTotal = /Net total|Grand Total|Amount Payable/i.test(line);
+          for (let tIdx = 0; tIdx < totalsLines.length; tIdx++) {
+            const line = totalsLines[tIdx];
+            const isLastTotalLine = tIdx === totalsLines.length - 1 && totalsLines.length > 1;
+            const isNetTotal =
+              /Net total|Grand Total|Amount Payable|Invoice Total|Total\s*\/\s*Balance Due/i.test(line) ||
+              (isLastTotalLine && /^Total\s*:/i.test(line));
+            const isBreakupHeading = /^GST Breakup/i.test(line);
+            const isTaxChild = /^(?:CGST|SGST|IGST|UTGST|Cess)\b/i.test(line);
             const colonIdx = line.indexOf(':');
             let lbl = line;
             let val = '';
             if (colonIdx > 0) {
               lbl = line.slice(0, colonIdx + 1).trim();
               val = line.slice(colonIdx + 1).trim();
+            } else if (!isBreakupHeading) {
+              const noColonMatch = line.match(/^(.+?)\s+([-+]?\s*(?:Rs\.?|₹|\$|€|£)?\s*[\d,]+(?:\.\d+)?(?:\s*\([^)]*\))?)$/i);
+              if (noColonMatch) {
+                lbl = noColonMatch[1].trim();
+                val = noColonMatch[2].trim();
+              }
             }
             if (isNetTotal) {
               tY += 4;
@@ -3745,6 +3859,15 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
                 doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(11).text(val, rightX, tY, { width: rightW, align: 'right' });
               }
               tY += 18;
+            } else if (isBreakupHeading) {
+              doc.fillColor('#64748b').font(FONT_BOLD).fontSize(7.5).text(lbl, rightX, tY, { width: rightW });
+              tY += 12;
+            } else if (isTaxChild) {
+              doc.fillColor('#64748b').font(FONT_REG).fontSize(8).text(lbl, rightX + 6, tY);
+              if (val) {
+                doc.fillColor('#334155').font(FONT_REG).fontSize(8).text(val, rightX, tY, { width: rightW, align: 'right' });
+              }
+              tY += 13;
             } else {
               doc.fillColor('#475569').font(FONT_REG).fontSize(8.5).text(lbl, rightX, tY);
               if (val) {
@@ -3752,6 +3875,10 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
               }
               tY += 14;
             }
+          }
+          if (amountInWordsLine) {
+            tY += 4;
+            doc.fillColor('#334155').font(FONT_REG).fontSize(7.5).text(amountInWordsLine, rightX, tY, { width: rightW });
           }
         }
 
@@ -3765,22 +3892,33 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
 
         // Notes on left
         if (notesLines.length > 0) {
-          doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text('Notes & Terms:', margin, footerY);
-          const notesText = notesLines.filter((l) => !/^Notes/i.test(l)).join('\n');
-          doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(notesText, margin, footerY + 12, {
-            width: Math.round(contentWidth * 0.55),
-          });
+          const hasExplicitNotesHeading = notesLines.some((l) => /^(?:Notes|Terms)/i.test(l));
+          const notesBodyLines = notesLines.filter((l) => !/^(?:Notes & Terms|Terms & Conditions)\s*:?$/i.test(l));
+          if (hasExplicitNotesHeading) {
+            doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text('Notes & Terms:', margin, footerY);
+            doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(notesBodyLines.join('\n'), margin, footerY + 12, {
+              width: Math.round(contentWidth * 0.55),
+            });
+          } else {
+            doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(notesBodyLines.join('\n'), margin, footerY + 4, {
+              width: Math.round(contentWidth * 0.55),
+            });
+          }
         }
 
         // Signatory on right
         const signW = Math.round(contentWidth * 0.40);
         const signX = margin + contentWidth - signW;
-        doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(`For ${companyName}`, signX, footerY, {
-          width: signW,
-          align: 'right',
-        });
-
-        let signBottomY = footerY + 14;
+        const forLine = signatoryLines.find((l) => /^For /i.test(l));
+        const authLine = signatoryLines.find((l) => /Authori[sz]ed/i.test(l)) || 'Authorized Signatory';
+        let signBottomY = footerY;
+        if (forLine) {
+          doc.fillColor('#475569').font(FONT_REG).fontSize(8).text(forLine, signX, signBottomY, {
+            width: signW,
+            align: 'right',
+          });
+          signBottomY += 14;
+        }
         if (signatureBuffer) {
           try {
             doc.image(signatureBuffer, margin + contentWidth - 90, signBottomY, { fit: [90, 30] });
@@ -3790,7 +3928,7 @@ function renderStructuredPdfKitFallback(renderedHtml, options = {}) {
           signBottomY += 24;
         }
 
-        doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text('Authorized Signatory', signX, signBottomY, {
+        doc.fillColor('#0f172a').font(FONT_BOLD).fontSize(8.5).text(authLine, signX, signBottomY, {
           width: signW,
           align: 'right',
         });

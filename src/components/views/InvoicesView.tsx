@@ -534,6 +534,7 @@ export function InvoicesView({
 
       const finalName = `${computedFilename}.pdf`;
 
+      const defaultTemplateId = previewTemplateId || availableTemplates.find((t) => t.is_default)?.id;
       const dlResult = await downloadGeneratedDocumentPdf({
         token,
         filename: computedFilename,
@@ -541,6 +542,8 @@ export function InvoicesView({
           moduleApiName: 'INVOICES',
           entityId: inv.id,
           documentNumber: inv.invoice_number,
+          templateId: defaultTemplateId || undefined,
+          ...(isGstRegistered === false ? { company: { gst_enabled: false } } : {}),
         },
       });
       if (dlResult.ok) {

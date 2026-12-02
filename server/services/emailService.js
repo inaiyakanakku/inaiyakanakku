@@ -133,15 +133,20 @@ export function classifyEmailError(err) {
   const code = Number(err?.responseCode || 0);
   const netCode = String(err?.code || '').toUpperCase();
 
-  // Authentication / configuration errors are NOT recipient bounces
+  // Authentication / configuration / HTTP client errors are NOT recipient bounces
   if (
     code === 535 ||
     code === 534 ||
     code === 530 ||
+    (err?.isHttp && code >= 400 && code < 500 && code !== 429) ||
+    code === 401 ||
+    code === 403 ||
     lower.includes('invalid login') ||
     lower.includes('username and password not accepted') ||
     lower.includes('application-specific password') ||
     lower.includes('unauthorized') ||
+    lower.includes('unrecognised ip') ||
+    lower.includes('authorised_ips') ||
     lower.includes('api key')
   ) {
     return { status: 'FAILED', bounceType: null, reason: message };
@@ -525,7 +530,7 @@ export async function sendEmail(
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         const msg = payload?.message || `Brevo API HTTP ${response.status}`;
-        const classified = classifyEmailError({ responseCode: response.status, message: msg });
+        const classified = classifyEmailError({ responseCode: response.status, isHttp: true, message: msg });
         return {
           sent: false,
           simulated: false,
@@ -595,7 +600,7 @@ export async function sendEmail(
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         const msg = payload?.message || `Resend API HTTP ${response.status}`;
-        const classified = classifyEmailError({ responseCode: response.status, message: msg });
+        const classified = classifyEmailError({ responseCode: response.status, isHttp: true, message: msg });
         return {
           sent: false,
           simulated: false,

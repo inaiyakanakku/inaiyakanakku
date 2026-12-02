@@ -6,6 +6,7 @@ import {
   compileTemplateHtml,
   prepareHtmlForPdf,
   inlineHtmlAssetsForPdf,
+  extractInlineAssetsForPdfKit,
   generatePdfBuffer,
   findChromiumExecutable,
 } from '../server/services/documentEngine.js';
@@ -306,5 +307,128 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
 
     expect(fullDecompressedText).toContain('Bank Details');
     expect(fullDecompressedText).toContain('Total');
+  });
+
+  it('extractInlineAssetsForPdfKit separates QR and excludes watermark images from logo and signature', () => {
+    // Distinct valid base64 PNG payloads (> 50 bytes)
+    const fakeLogoB64 = Buffer.from('LOGO_PNG_PAYLOAD_'.repeat(6)).toString('base64');
+    const fakeWatermarkB64 = Buffer.from('WATERMARK_PNG_PAYLOAD_'.repeat(6)).toString('base64');
+    const fakeQrB64 = Buffer.from('QR_CODE_PNG_PAYLOAD_'.repeat(6)).toString('base64');
+    const fakeSigB64 = Buffer.from('SIGNATURE_PNG_PAYLOAD_'.repeat(6)).toString('base64');
+
+    const html = `
+      <div class="sheet">
+        <div class="watermark-overlay" data-watermark="image" style="opacity:0.18"><img src="data:image/png;base64,${fakeWatermarkB64}" /></div>
+        <div class="company-brand"><img src="data:image/png;base64,${fakeLogoB64}" /><span>AK MILLET SNACKS</span></div>
+        <div class="bank-details">
+          <div class="bank-qr-col"><img class="payment-qr" src="data:image/png;base64,${fakeQrB64}" /><div>SCAN TO PAY</div></div>
+        </div>
+        <div class="footer-sign"><img src="data:image/png;base64,${fakeSigB64}" /><span>Authorized By</span></div>
+      </div>
+    `;
+
+    const assets = extractInlineAssetsForPdfKit(html);
+    expect(assets.logoBuffer?.toString('utf8')).toContain('LOGO_PNG_PAYLOAD_');
+    expect(assets.qrBuffer?.toString('utf8')).toContain('QR_CODE_PNG_PAYLOAD_');
+    expect(assets.signatureBuffer?.toString('utf8')).toContain('SIGNATURE_PNG_PAYLOAD_');
+
+    // Even when logo and signature are omitted, watermark & QR must never leak into logoBuffer or signatureBuffer
+    const noLogoNoSigHtml = `
+      <div class="sheet">
+        <div data-watermark="image" style="opacity:0.15"><img src="data:image/png;base64,${fakeWatermarkB64}" /></div>
+        <div class="bank-qr-col"><img src="data:image/png;base64,${fakeQrB64}" /><div>SCAN TO PAY</div></div>
+      </div>
+    `;
+    const isolatedAssets = extractInlineAssetsForPdfKit(noLogoNoSigHtml);
+    expect(isolatedAssets.logoBuffer).toBeNull();
+    expect(isolatedAssets.signatureBuffer).toBeNull();
+    expect(isolatedAssets.qrBuffer?.toString('utf8')).toContain('QR_CODE_PNG_PAYLOAD_');
+  });
+
+  it('renderStructuredPdfKitFallback renders QR in Bank Details, light table header, spaced Rs. totals, and Authorized By footer', async () => {
+    const zlib = await import('zlib');
+    // Minimal valid 1x1 PNG (> 50 bytes)
+    const tinyPngB64 =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+    const compiledHtml = `
+      <div class="swipe-invoice-sheet">
+        <div data-watermark="image" style="opacity:0.15"><img src="data:image/png;base64,${tinyPngB64}" /></div>
+        <table>
+          <thead>
+            <tr style="background:#f8fafc;">
+              <th>#</th><th>Item Description</th><th>Qty</th><th>Rate (₹)</th><th>Discount</th><th>Total (₹)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>1</td><td>Adhirasam 250g</td><td>1 PAC</td><td>₹165.00</td><td>10%</td><td>₹148.50</td></tr>
+          </tbody>
+        </table>
+        <div class="totals-bank-grid">
+          <div class="bank-details-box">
+            <div><strong>Bank Details:</strong></div>
+            <div>Bank: Central Bank of India</div>
+            <div>Current Account</div>
+            <div class="bank-qr-col"><img src="data:image/png;base64,${tinyPngB64}" /><div>SCAN TO PAY</div></div>
+          </div>
+          <div class="right-pane">
+            <div class="calc-row"><span>Total Amount</span><span>₹430.00</span></div>
+            <div class="calc-row"><span>Discount:</span><span>- ₹43.00</span></div>
+            <div>GST Breakup (Post-Discount)</div>
+            <div class="calc-row"><span>Taxable Total:</span><span>₹368.57</span></div>
+            <div class="calc-row"><span>CGST:</span><span>₹9.23</span></div>
+            <div class="calc-row"><span>SGST:</span><span>₹9.20</span></div>
+            <div class="grand-total-row"><span>Net total:</span><span>₹387.00</span></div>
+            <div><strong>Amount in words:</strong> Three Hundred And Eighty-Seven Rupees Only</div>
+          </div>
+        </div>
+        <div class="footer-row">
+          <div>Thank you for your business.</div>
+          <div class="footer-sign"><span>Authorized By</span></div>
+        </div>
+      </div>
+    `;
+
+    const pdfBuf = await generatePdfBuffer(compiledHtml, {
+      pageSize: 'A4',
+      orientation: 'PORTRAIT',
+      documentNumber: 'AKMS -01',
+      companyName: 'AK MILLET SNACKS',
+      forceHtmlPdf: false,
+    });
+
+    const pdfStr = pdfBuf.toString('latin1');
+    expect(pdfBuf.subarray(0, 5).toString('utf8')).toBe('%PDF-');
+    expect(pdfStr).toContain('/Subtype /Image');
+
+    const streamRegex = /stream\r?\n([\s\S]*?)\r?\nendstream/g;
+    let fullStream = '';
+    for (const match of pdfStr.matchAll(streamRegex)) {
+      try {
+        fullStream += zlib.inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1');
+      } catch {}
+    }
+
+    const decodedText = fullStream.replace(/\[([\s\S]*?)\]\s*TJ/g, (_, inner) =>
+      inner.replace(/<([0-9a-fA-F]+)>|\s*-?\d+(?:\.\d+)?\s*/g, (__, hex) => {
+        if (hex) {
+          try { return Buffer.from(hex, 'hex').toString('utf8'); } catch { return ''; }
+        }
+        return '';
+      })
+    );
+
+    // Light bordered table header instead of dark #334155 (#334155 is ~0.200 0.255 0.333 scn)
+    expect(fullStream).not.toContain('0.200 0.2549019607843137 0.3333333333333333 scn');
+    expect(decodedText).not.toContain('Total AmountRs.');
+    expect(decodedText).not.toContain('Taxable Total:Rs.');
+    expect(decodedText).not.toContain('SCAN TO PAY');
+    expect(decodedText).toContain('Current Account');
+    expect(decodedText).toContain('Taxable Total:');
+    expect(decodedText).toContain('Amount in words:');
+    expect(decodedText).toContain('Authorized By');
+    expect(decodedText.indexOf('Current Account')).toBeLessThan(decodedText.indexOf('Total Amount'));
+    expect(decodedText.indexOf('Taxable Total:')).toBeLessThan(decodedText.indexOf('Thank you for your business.'));
+    expect(decodedText.indexOf('Amount in words:')).toBeLessThan(decodedText.indexOf('Thank you for your business.'));
   });
 });

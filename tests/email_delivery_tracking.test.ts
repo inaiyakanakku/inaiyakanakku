@@ -324,5 +324,15 @@ describe('Email Delivery, Open/Click Tracking, and Hard/Soft Bounce Analytics', 
     expect(statsRes.body.data.hardBounced).toBeGreaterThanOrEqual(1);
     expect(statsRes.body.data.softBounced).toBeGreaterThanOrEqual(2);
     expect(statsRes.body.data.notDelivered).toBeGreaterThanOrEqual(3);
+
+    // E. HTTP 401/403 API auth / Brevo authorised_ips errors classify as FAILED, not SOFT_BOUNCED
+    const { classifyEmailError } = await import('../server/services/emailService.js');
+    const ipErr = classifyEmailError({
+      responseCode: 401,
+      isHttp: true,
+      message: 'We have detected you are using an unrecognised IP address 49.206.11.80 (authorised_ips)',
+    });
+    expect(ipErr.status).toBe('FAILED');
+    expect(ipErr.bounceType).toBeNull();
   });
 });

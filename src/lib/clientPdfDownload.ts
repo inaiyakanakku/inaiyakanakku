@@ -1359,6 +1359,77 @@ export async function renderHtmlSnapshotToPdfBlob(
   const h2cMod = await import('html2canvas-pro');
   const html2canvas = (h2cMod as any).default || (h2cMod as any).html2canvas || h2cMod;
 
+  if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.style.position = 'fixed';
+    iframe.style.left = '-9999px';
+    iframe.style.top = '0';
+    iframe.style.width = `${cssWidthPx}px`;
+    iframe.style.height = '1600px';
+    iframe.style.border = '0';
+    iframe.style.pointerEvents = 'none';
+    iframe.style.opacity = '0';
+    iframe.srcdoc = fullHtml;
+    document.body.appendChild(iframe);
+
+    let restoreIframeWatermarks: (() => void) | null = null;
+    try {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (!settled) {
+            settled = true;
+            resolve();
+          }
+        };
+        iframe.onload = finish;
+        setTimeout(finish, 350);
+      });
+
+      const iDoc = iframe.contentDocument;
+      const iWin = iframe.contentWindow;
+      const iBody = iDoc?.body;
+      if (iDoc && iBody && iBody.innerHTML.trim().length > 0) {
+        iDoc.documentElement.style.background = '#ffffff';
+        if (!iBody.style.margin) iBody.style.margin = '0';
+        iBody.style.background = '#ffffff';
+        iBody.style.width = `${cssWidthPx}px`;
+        iBody.style.boxSizing = 'border-box';
+
+        const targetEl =
+          (iBody.querySelector('.swipe-invoice-sheet, .document-sheet, .invoice-sheet, .page') as HTMLElement) ||
+          iBody;
+        await sanitizeImagesForCanvasCapture(targetEl);
+        if ((iDoc as any).fonts?.ready) {
+          await (iDoc as any).fonts.ready.catch(() => {});
+        }
+        restoreIframeWatermarks = normalizeWatermarksForCanvasCapture(targetEl);
+        const scrollH = Math.max(targetEl.scrollHeight || 0, iBody.scrollHeight || 0, 1122);
+        iframe.style.height = `${scrollH}px`;
+
+        const canvas = await html2canvas(targetEl, {
+          scale: 2,
+          useCORS: true,
+          allowTaint: false,
+          backgroundColor: '#ffffff',
+          width: cssWidthPx,
+          windowWidth: cssWidthPx,
+          window: iWin || undefined,
+          logging: false,
+        });
+        if (canvas && canvas.width > 0 && canvas.height > 0) {
+          return await canvasToPdfBlob(canvas, widthMm, heightMm);
+        }
+      }
+    } catch {
+      // Fall back to direct hostDiv capture if iframe isolation is unavailable
+    } finally {
+      if (restoreIframeWatermarks) restoreIframeWatermarks();
+      iframe.remove();
+    }
+  }
+
   const bodyMatch = fullHtml.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
   const styleBlocks = [...fullHtml.matchAll(/<style\b[^>]*>[\s\S]*?<\/style>/gi)].map((m) => m[0]).join('\n');
   const hostDiv = document.createElement('div');
