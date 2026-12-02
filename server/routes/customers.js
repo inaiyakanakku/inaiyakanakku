@@ -66,14 +66,24 @@ export function createCustomersRouter(db, authenticate) {
         params.push(type);
       }
 
-      if (search) {
-        query += ` AND (lower(display_name) LIKE $${paramIndex} OR phone LIKE $${paramIndex} OR customer_code LIKE $${paramIndex})`;
-        params.push(`%${search.trim().toLowerCase()}%`);
-        paramIndex++;
+      if (search && search.trim()) {
+        const term = `%${search.trim().toLowerCase()}%`;
+        const digits = search.replace(/\D/g, '');
+        if (digits.length >= 2) {
+          query += ` AND (lower(display_name) LIKE $${paramIndex} OR lower(COALESCE(legal_name, '')) LIKE $${paramIndex} OR lower(COALESCE(phone, '')) LIKE $${paramIndex} OR regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') LIKE $${paramIndex + 1} OR lower(COALESCE(email, '')) LIKE $${paramIndex} OR lower(COALESCE(gstin, '')) LIKE $${paramIndex} OR lower(COALESCE(customer_code, '')) LIKE $${paramIndex})`;
+          params.push(term, `%${digits}%`);
+          paramIndex += 2;
+        } else {
+          query += ` AND (lower(display_name) LIKE $${paramIndex} OR lower(COALESCE(legal_name, '')) LIKE $${paramIndex} OR lower(COALESCE(phone, '')) LIKE $${paramIndex} OR lower(COALESCE(email, '')) LIKE $${paramIndex} OR lower(COALESCE(gstin, '')) LIKE $${paramIndex} OR lower(COALESCE(customer_code, '')) LIKE $${paramIndex})`;
+          params.push(term);
+          paramIndex++;
+        }
       }
 
+      const parsedLimit = Math.min(Math.max(parseInt(String(limit), 10) || 50, 1), 500);
+      const parsedOffset = Math.max(parseInt(String(offset), 10) || 0, 0);
       query += ` ORDER BY created_at DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++};`;
-      params.push(parseInt(limit, 10), parseInt(offset, 10));
+      params.push(parsedLimit, parsedOffset);
 
       const result = await db.query(query, params);
       const countRes = await db.query(

@@ -7297,6 +7297,22 @@ Added duplicate-product detection and an informative alert workflow when adding 
 - **Dropdown Status Indicator**: Product suggestions already present on the invoice show an `"In Invoice"` badge while remaining clickable to surface the alert.
 - **Unit Tests ([`duplicate_invoice_product_alert.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/duplicate_invoice_product_alert.test.ts))**: Covered matching by `productId`, case-insensitive trimmed name fallback, and distinct products.
 
+---
+
+## 91. Customer Search Across Name, Mobile & Company Name on Invoice Pages
+
+### Summary
+Updated customer search on both the invoice creation/edit customer picker and the invoices list view + backend search APIs to match **customer name**, **mobile**, and **company name** (`legal_name` / `customer_legal_name`):
+1. **Shared Search Helper ([`customerSearch.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/customerSearch.ts))**:
+   - Added `matchesCustomerQuery(record, rawQuery)` matching `display_name`/`name`/`customer_name`, `legal_name`/`company_name`/`customer_legal_name`, `phone`/`customer_phone`/`mobile` (both literal substring and digits-only normalized match), `gstin`, and `customer_code`.
+2. **Invoice Views ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx))**:
+   - Updated `CreateInvoiceView` with debounced dynamic server-side search (`GET /api/v1/customers?search=...&status=ALL&limit=100` with `AbortController`), merging live server results across all contacts with local `matchesCustomerQuery()` matches while displaying a `"Searching all contacts..."` status and `legal_name` sub-label.
+   - Updated `InvoicesView` global search (`250ms` debounced dynamic reload via `/api/v1/invoices?search=`) and `Customer` column filter to use `matchesCustomerQuery`.
+3. **Backend APIs ([`customers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customers.js), [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+   - Expanded `GET /api/v1/customers?search=` and `GET /api/v1/invoices?search=` SQL filters to match `legal_name`, `display_name`, `email`, `gstin`, `customer_code`, and normalized phone digits (`regexp_replace`), clamped pagination limits (`1..500`), and included `customer_legal_name` in invoice list results.
+4. **Tests ([`invoice_customer_search.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_customer_search.test.ts))**: Verified frontend utility matching and PGlite backend queries by name, formatted/unformatted mobile, email, GSTIN, company name, and records beyond the initial 50-row page.
+
+
 
 
 

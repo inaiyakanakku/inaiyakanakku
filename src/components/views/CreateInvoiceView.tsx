@@ -46,6 +46,7 @@ import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { DatePicker } from '@/components/ui/date-picker';
 import { getCurrencySymbol } from '@/lib/utils';
+import { matchesCustomerQuery } from '@/lib/customerSearch';
 
 export interface InvoiceItem {
   id: string;
@@ -269,6 +270,8 @@ export function CreateInvoiceView({
   });
   const [customerSearchQuery, setCustomerSearchQuery] = useState('');
   const [customerDropdownOpen, setCustomerDropdownOpen] = useState(false);
+  const [searchedCustomers, setSearchedCustomers] = useState<any[] | null>(null);
+  const [searchingCustomers, setSearchingCustomers] = useState(false);
 
   // Custom headers
   const [customHeaders, setCustomHeaders] = useState<Record<string, string>>(() => {
@@ -528,6 +531,72 @@ export function CreateInvoiceView({
     }
   }, [initialInvoice?.id, token]);
 
+  // Dynamic server-side customer search across all contacts when typing
+  useEffect(() => {
+    const q = customerSearchQuery.trim();
+    if (!q || !token) {
+      setSearchedCustomers(null);
+      setSearchingCustomers(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setSearchingCustomers(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/customers?search=${encodeURIComponent(q)}&status=ALL&limit=100`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active) {
+          setSearchedCustomers(Array.isArray(json.data) ? json.data : []);
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Dynamic customer search failed:', err);
+        }
+      } finally {
+        if (active) {
+          setSearchingCustomers(false);
+        }
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [customerSearchQuery, token]);
+
+  const visibleCustomers = useMemo(() => {
+    const q = customerSearchQuery.trim();
+    if (!q) return customers;
+
+    const merged: any[] = [];
+    const seenIds = new Set<string>();
+    for (const c of searchedCustomers || []) {
+      if (c?.id && !seenIds.has(String(c.id))) {
+        seenIds.add(String(c.id));
+        merged.push(c);
+      }
+    }
+    for (const c of customers) {
+      if (matchesCustomerQuery(c, q) && (!c?.id || !seenIds.has(String(c.id)))) {
+        if (c?.id) seenIds.add(String(c.id));
+        merged.push(c);
+      }
+    }
+    return merged;
+  }, [customers, searchedCustomers, customerSearchQuery]);
+
   // 1. Fetch initial data (customers, products, bank accounts, signatures)
   useEffect(() => {
     async function fetchMasterData() {
@@ -536,7 +605,7 @@ export function CreateInvoiceView({
         const headers = { Authorization: `Bearer ${token}` };
 
         // 1. Fetch customers
-        const custRes = await fetch('/api/v1/customers', { headers });
+        const custRes = await fetch('/api/v1/customers?limit=100', { headers });
         if (custRes.ok) {
           const custData = await custRes.json();
           const customerList = custData.data || [];
@@ -1867,14 +1936,12 @@ export function CreateInvoiceView({
                           <div className="text-[11px] text-muted-foreground">Walk-in / General counter sale</div>
                         </div>
                       </div>
-                      {customers
-                        .filter(
-                          (c) =>
-                            !customerSearchQuery.trim() ||
-                            c.display_name.toLowerCase().includes(customerSearchQuery.toLowerCase()) ||
-                            (c.phone && c.phone.includes(customerSearchQuery))
-                        )
-                        .map((c) => (
+                      {customerSearchQuery.trim() && searchingCustomers && (
+                        <div className="px-2.5 py-1.5 text-[11px] text-muted-foreground border-b border-border/50">
+                          Searching all contacts...
+                        </div>
+                      )}
+                      {visibleCustomers.map((c) => (
                           <div
                             key={c.id}
                             onClick={() => {
@@ -1884,7 +1951,7 @@ export function CreateInvoiceView({
                             }}
                             className="p-2 rounded-lg hover:bg-blue-50 dark:hover:bg-primary/10 cursor-pointer flex items-center justify-between"
                           >
-                            <div className="flex items-center gap-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
                               {c.image_url ? (
                                 <img
                                   src={c.image_url}
@@ -1893,17 +1960,31 @@ export function CreateInvoiceView({
                                 />
                               ) : (
                                 <div className="w-7 h-7 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-bold text-[10px] flex items-center justify-center shrink-0">
-                                  {c.display_name.charAt(0)}
+                                  {(c.display_name || '?').charAt(0)}
                                 </div>
                               )}
-                              <div>
-                                <div className="font-semibold text-foreground">{c.display_name}</div>
-                                <div className="text-[11px] text-muted-foreground">{c.phone || c.email}</div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-foreground truncate">{c.display_name}</div>
+                                <div className="text-[11px] text-muted-foreground truncate">
+                                  {[
+                                    c.legal_name && c.legal_name.trim().toLowerCase() !== String(c.display_name || '').trim().toLowerCase()
+                                      ? c.legal_name
+                                      : null,
+                                    c.phone || c.email,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' • ')}
+                                </div>
                               </div>
                             </div>
-                            <span className="text-[10px] font-mono text-muted-foreground uppercase">{c.customer_type}</span>
+                            <span className="text-[10px] font-mono text-muted-foreground uppercase shrink-0 ml-2">{c.customer_type}</span>
                           </div>
                         ))}
+                      {customerSearchQuery.trim() && !searchingCustomers && visibleCustomers.length === 0 && (
+                        <div className="p-2.5 text-center text-muted-foreground text-[11px]">
+                          No contacts matching "{customerSearchQuery.trim()}"
+                        </div>
+                      )}
                       <div
                         onClick={() => {
                           setCustomerDropdownOpen(false);

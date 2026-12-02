@@ -71,11 +71,13 @@ import {
 } from '@/lib/filenameFormula';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
+import { matchesCustomerQuery } from '@/lib/customerSearch';
 
 interface Invoice {
   id: string;
   invoice_number: string;
   customer_name: string;
+  customer_legal_name?: string;
   customer_phone?: string;
   billing_address?: string;
   shipping_address?: string;
@@ -649,9 +651,22 @@ export function InvoicesView({
     }
   };
 
+  const hasMountedSearchRef = useRef(false);
+
   useEffect(() => {
     loadInvoices();
   }, [statusFilter, companyId]);
+
+  useEffect(() => {
+    if (!hasMountedSearchRef.current) {
+      hasMountedSearchRef.current = true;
+      return;
+    }
+    const timer = setTimeout(() => {
+      loadInvoices();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1103,10 +1118,9 @@ export function InvoicesView({
       if (search.trim()) {
         const q = search.trim().toLowerCase();
         const matchNum = inv.invoice_number?.toLowerCase().includes(q);
-        const matchCust = inv.customer_name?.toLowerCase().includes(q);
-        const matchPhone = inv.customer_phone?.toLowerCase().includes(q);
+        const matchCust = matchesCustomerQuery(inv, search);
         const matchTotal = String(inv.grand_total).includes(q);
-        if (!matchNum && !matchCust && !matchPhone && !matchTotal) return false;
+        if (!matchNum && !matchCust && !matchTotal) return false;
       }
 
       // 3. Date Range Selector
@@ -1134,7 +1148,7 @@ export function InvoicesView({
 
       if (
         columnFilters.customer.trim() &&
-        !inv.customer_name?.toLowerCase().includes(columnFilters.customer.trim().toLowerCase())
+        !matchesCustomerQuery(inv, columnFilters.customer)
       ) {
         return false;
       }

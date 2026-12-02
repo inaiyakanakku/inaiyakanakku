@@ -68,6 +68,7 @@ export function createInvoicesRouter(db, authenticate) {
         SELECT 
           inv.*,
           COALESCE(c.display_name, inv.customer_name) as customer_name,
+          COALESCE(c.legal_name, '') as customer_legal_name,
           COALESCE(c.phone, '') as customer_phone,
           COALESCE(c.email, '') as customer_email,
           COALESCE(c.gstin, '') as customer_gstin,
@@ -88,9 +89,17 @@ export function createInvoicesRouter(db, authenticate) {
       }
 
       if (search && search.trim()) {
-        query += ` AND (inv.invoice_number ILIKE $${pIdx} OR inv.customer_name ILIKE $${pIdx})`;
-        params.push(`%${search.trim()}%`);
-        pIdx++;
+        const term = `%${search.trim()}%`;
+        const digits = search.replace(/\D/g, '');
+        if (digits.length >= 2) {
+          query += ` AND (inv.invoice_number ILIKE $${pIdx} OR inv.customer_name ILIKE $${pIdx} OR COALESCE(c.display_name, '') ILIKE $${pIdx} OR COALESCE(c.legal_name, '') ILIKE $${pIdx} OR COALESCE(c.phone, '') ILIKE $${pIdx} OR regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE $${pIdx + 1})`;
+          params.push(term, `%${digits}%`);
+          pIdx += 2;
+        } else {
+          query += ` AND (inv.invoice_number ILIKE $${pIdx} OR inv.customer_name ILIKE $${pIdx} OR COALESCE(c.display_name, '') ILIKE $${pIdx} OR COALESCE(c.legal_name, '') ILIKE $${pIdx} OR COALESCE(c.phone, '') ILIKE $${pIdx})`;
+          params.push(term);
+          pIdx++;
+        }
       }
 
       query += ` ORDER BY inv.issue_date DESC, inv.created_at DESC;`;
