@@ -62,6 +62,28 @@ export interface LandingAndAuthViewProps {
   ssoError?: string | null;
 }
 
+function resolveResponsiveLayout(width: number): {
+  rootPx: string;
+  containerClass: string;
+} {
+  if (width <= 1300) {
+    return {
+      rootPx: '16px',
+      containerClass: 'max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10',
+    };
+  }
+  if (width <= 1450) {
+    return {
+      rootPx: '18px',
+      containerClass: 'max-w-[1480px] mx-auto px-5 sm:px-8 lg:px-12',
+    };
+  }
+  return {
+    rootPx: '18px',
+    containerClass: 'max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-14',
+  };
+}
+
 const EMERALD_LEDGER_THEME = {
   id: 'emerald-ledger',
   name: 'Emerald Ledger',
@@ -308,6 +330,30 @@ export function LandingAndAuthView({
     });
   }, [theme, activeLandingTheme.brandPreset, activeLandingTheme.primaryHex]);
 
+  // Responsive viewport layout rule:
+  // <=1300px -> 16px / 1280px | 1301..1450px -> 18px / 1480px | >=1451px -> 18px / 1600px
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1440
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setViewportWidth(window.innerWidth);
+    onResize();
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const activeSpacing = resolveResponsiveLayout(viewportWidth);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.style.fontSize = activeSpacing.rootPx;
+    return () => {
+      document.documentElement.style.removeProperty('font-size');
+    };
+  }, [activeSpacing.rootPx]);
+
   const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
   const [loginPassword, setLoginPassword] = useState('Password123!');
   const [rememberMe, setRememberMe] = useState(true);
@@ -333,9 +379,10 @@ export function LandingAndAuthView({
       ? DASHBOARD_INVOICES
       : DASHBOARD_INVOICES.filter((inv) => inv.status === invoiceFilter);
 
-  const activeThemeCssVars = (
-    theme === 'dark' ? activeLandingTheme.darkVars : activeLandingTheme.lightVars
-  ) as React.CSSProperties;
+  const activeThemeCssVars = {
+    ...(theme === 'dark' ? activeLandingTheme.darkVars : activeLandingTheme.lightVars),
+    '--landing-font-family': "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
+  } as React.CSSProperties;
 
   const onCompactLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -389,7 +436,7 @@ export function LandingAndAuthView({
     >
       {/* Top Horizontal Navigation */}
       <header className="sticky top-0 z-40 w-full border-b border-border bg-card/95 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-6">
+        <div className={cn(activeSpacing.containerClass, 'h-16 flex items-center justify-between gap-6')}>
           {/* Left: Brand Logo + Tamil Brand Name */}
           <a
             href="#top"
@@ -407,7 +454,7 @@ export function LandingAndAuthView({
               draggable={false}
             />
             <span className="hidden sm:inline-block h-5 w-px bg-border" aria-hidden />
-            <span className="hidden sm:inline-block text-[13px] font-medium tracking-tight text-foreground whitespace-nowrap">
+            <span className="hidden sm:inline-block text-[0.875rem] font-medium tracking-tight text-foreground whitespace-nowrap">
               இணையக் கணக்கு
             </span>
           </a>
@@ -416,7 +463,7 @@ export function LandingAndAuthView({
           <div className="flex items-center gap-2 sm:gap-3 lg:gap-7">
             <nav
               aria-label="Primary"
-              className="hidden lg:flex items-center gap-7 text-[13.5px] font-medium text-muted-foreground"
+              className="hidden lg:flex items-center gap-7 text-[0.875rem] font-medium text-muted-foreground"
             >
               <a
                 href="#features"
@@ -459,7 +506,7 @@ export function LandingAndAuthView({
                 variant="ghost"
                 size="sm"
                 onClick={() => focusAuth('login')}
-                className="hidden sm:inline-flex h-9 px-3.5 text-[13px] font-medium text-foreground"
+                className="hidden sm:inline-flex min-h-9 px-3.5 text-[0.8438rem] font-medium text-foreground"
               >
                 Login
               </Button>
@@ -469,7 +516,7 @@ export function LandingAndAuthView({
                 variant="primary"
                 size="sm"
                 onClick={() => focusAuth('register')}
-                className="h-9 px-4 text-[13px] font-semibold"
+                className="min-h-9 px-4 text-[0.8438rem] font-semibold"
               >
                 Get Started
               </Button>
@@ -531,26 +578,26 @@ export function LandingAndAuthView({
             backgroundSize: '24px 24px',
           }}
         >
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 pt-10 pb-12 sm:pt-12 sm:pb-14">
+          <div className={cn(activeSpacing.containerClass, 'pt-10 pb-12 sm:pt-12 sm:pb-14')}>
             <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-start">
               {/* Left Column — Product Introduction + Connected Platform Snapshot */}
               <div className="lg:col-span-7 space-y-6">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary text-secondary-foreground text-[11px] font-semibold tracking-[0.08em] uppercase border border-primary/15">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary text-secondary-foreground text-[0.7188rem] font-semibold tracking-[0.08em] uppercase border border-primary/15">
                   <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden />
                   GST-READY BUSINESS PLATFORM
                 </div>
 
                 <div className="space-y-3.5">
-                  <h1 className="text-[2.2rem] sm:text-[2.85rem] lg:text-[3.2rem] font-bold tracking-[-0.03em] leading-[1.1] text-foreground [text-wrap:balance]">
+                  <h1 className="text-[2.3rem] sm:text-[2.95rem] lg:text-[3.3rem] font-bold tracking-[-0.03em] leading-[1.1] text-foreground [text-wrap:balance]">
                     Run Your Business.{' '}
                     <span className="text-primary">Simplify Every Bill.</span>
                   </h1>
 
-                  <p className="text-base sm:text-[17px] leading-[1.6] text-muted-foreground max-w-xl [text-wrap:pretty]">
+                  <p className="text-[1.0312rem] sm:text-[1.0938rem] leading-[1.6] text-muted-foreground max-w-xl [text-wrap:pretty]">
                     Create GST invoices, manage customers, track inventory and collect payments — all from one simple platform.
                   </p>
 
-                  <p className="text-[13px] font-medium text-muted-foreground tracking-wide">
+                  <p className="text-[0.8438rem] font-medium text-muted-foreground tracking-wide">
                     Billing &bull; Business &bull; Customers &mdash;{' '}
                     <span className="text-foreground font-semibold">Your Business, Connected.</span>
                   </p>
@@ -563,7 +610,7 @@ export function LandingAndAuthView({
                     variant="primary"
                     size="lg"
                     onClick={() => focusAuth('register')}
-                    className="min-h-11 px-6 text-[14px] font-semibold rounded-[10px]"
+                    className="min-h-11 px-6 text-[0.9062rem] font-semibold rounded-[10px]"
                   >
                     Get Started Free
                   </Button>
@@ -572,7 +619,7 @@ export function LandingAndAuthView({
                     variant="outline"
                     size="lg"
                     onClick={(e) => scrollToSection(e, 'features')}
-                    className="min-h-11 px-5 text-[14px] font-semibold rounded-[10px] bg-card"
+                    className="min-h-11 px-5 text-[0.9062rem] font-semibold rounded-[10px] bg-card"
                   >
                     Explore Features
                     <ArrowRight className="h-4 w-4 text-primary" />
@@ -580,7 +627,7 @@ export function LandingAndAuthView({
                 </div>
 
                 {/* Three Simple Feature Indicators with Line Icons */}
-                <div className="flex flex-wrap items-center gap-x-7 gap-y-2.5 text-[13px] font-medium text-foreground">
+                <div className="flex flex-wrap items-center gap-x-7 gap-y-2.5 text-[0.8438rem] font-medium text-foreground">
                   <div className="flex items-center gap-2">
                     <Receipt className="h-4 w-4 text-primary stroke-[1.75]" />
                     <span>GST Invoicing</span>
@@ -599,48 +646,48 @@ export function LandingAndAuthView({
                 <div className="pt-2">
                   <div className="rounded-2xl bg-card border border-border shadow-[0_8px_24px_-12px_rgba(15,23,42,0.08)] p-4 sm:p-5 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-border">
-                      <div className="flex items-center gap-2 text-[12.5px] font-semibold text-foreground">
+                      <div className="flex items-center gap-2 text-[0.8125rem] font-semibold text-foreground">
                         <span className="h-2 w-2 rounded-full bg-primary" aria-hidden />
                         Live Connected Workflow
                       </div>
-                      <span className="text-[11.5px] font-medium text-muted-foreground">
+                      <span className="text-[0.75rem] font-medium text-muted-foreground">
                         Quote &rarr; GST Bill &rarr; UPI Payment &rarr; Stock Deduction
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="rounded-xl bg-background border border-border p-3.5 space-y-1">
-                        <div className="text-[11px] font-medium text-muted-foreground">
+                        <div className="text-[0.7188rem] font-medium text-muted-foreground">
                           GST Tax Engine
                         </div>
-                        <div className="text-[15px] font-bold text-foreground">
+                        <div className="text-[0.9688rem] font-bold text-foreground">
                           CGST + SGST / IGST
                         </div>
-                        <div className="text-[11.5px] text-primary font-medium">
+                        <div className="text-[0.75rem] text-primary font-medium">
                           Auto state-code split
                         </div>
                       </div>
 
                       <div className="rounded-xl bg-background border border-border p-3.5 space-y-1">
-                        <div className="text-[11px] font-medium text-muted-foreground">
+                        <div className="text-[0.7188rem] font-medium text-muted-foreground">
                           Today&apos;s Collections
                         </div>
-                        <div className="text-[15px] font-bold text-foreground tabular-nums">
+                        <div className="text-[0.9688rem] font-bold text-foreground tabular-nums">
                           ₹1,82,000 settled
                         </div>
-                        <div className="text-[11.5px] text-muted-foreground">
+                        <div className="text-[0.75rem] text-muted-foreground">
                           Instant UPI &amp; ledger sync
                         </div>
                       </div>
 
                       <div className="rounded-xl bg-background border border-border p-3.5 space-y-1">
-                        <div className="text-[11px] font-medium text-muted-foreground">
+                        <div className="text-[0.7188rem] font-medium text-muted-foreground">
                           Inventory Status
                         </div>
-                        <div className="text-[15px] font-bold text-foreground tabular-nums">
+                        <div className="text-[0.9688rem] font-bold text-foreground tabular-nums">
                           1,420 SKUs synced
                         </div>
-                        <div className="text-[11.5px] text-muted-foreground">
+                        <div className="text-[0.75rem] text-muted-foreground">
                           Batch &amp; multi-godown ready
                         </div>
                       </div>
@@ -656,10 +703,10 @@ export function LandingAndAuthView({
                     {/* Liro Segmented Tabs for Sign In / Create Workspace */}
                     <Tabs value={authMode} onValueChange={(v) => setAuthMode(v as 'login' | 'register')}>
                       <TabsList variant="segmented" className="w-full h-10 p-1 rounded-[10px]">
-                        <TabsTrigger value="login" className="flex-1 text-[13px]">
+                        <TabsTrigger value="login" className="flex-1 text-[0.8438rem]">
                           Sign In
                         </TabsTrigger>
-                        <TabsTrigger value="register" className="flex-1 text-[13px]">
+                        <TabsTrigger value="register" className="flex-1 text-[0.8438rem]">
                           Create Workspace
                         </TabsTrigger>
                       </TabsList>
@@ -668,15 +715,15 @@ export function LandingAndAuthView({
                     {authMode === 'login' ? (
                       <>
                         <div className="space-y-0.5">
-                          <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
+                          <h2 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-foreground">
                             Welcome back
                           </h2>
-                          <p className="text-[13px] text-muted-foreground">
+                          <p className="text-[0.8438rem] text-muted-foreground">
                             Sign in to your workspace
                           </p>
                         </div>
 
-                        <form onSubmit={onCompactLoginSubmit} className="space-y-3.5">
+                        <form onSubmit={onCompactLoginSubmit} className="space-y-3.5 [&_label]:text-[0.8125rem]">
                           <Field label="Email address" required>
                             <Input
                               type="email"
@@ -690,6 +737,7 @@ export function LandingAndAuthView({
                               value={loginEmail}
                               onChange={(e) => setLoginEmail(e.target.value)}
                               wrapperClassName="min-h-10.5 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -704,6 +752,7 @@ export function LandingAndAuthView({
                               value={loginPassword}
                               onChange={(e) => setLoginPassword(e.target.value)}
                               wrapperClassName="min-h-10.5 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -711,7 +760,7 @@ export function LandingAndAuthView({
                             <Field
                               inline
                               label="Keep me signed in"
-                              className="[&_label]:text-[12.5px] [&_label]:font-normal [&_label]:text-muted-foreground"
+                              className="[&_label]:text-[0.8125rem] [&_label]:font-normal [&_label]:text-muted-foreground"
                             >
                               <Checkbox
                                 checked={rememberMe}
@@ -728,7 +777,7 @@ export function LandingAndAuthView({
                                   variant: 'info',
                                 })
                               }
-                              className="text-[12.5px] font-medium text-primary"
+                              className="text-[0.8125rem] font-medium text-primary"
                             >
                               Forgot password?
                             </Button>
@@ -745,7 +794,7 @@ export function LandingAndAuthView({
                             variant="primary"
                             size="lg"
                             loading={loginBusy}
-                            className="w-full min-h-10.5 text-[14px] font-semibold rounded-[10px]"
+                            className="w-full min-h-10.5 text-[0.9062rem] font-semibold rounded-[10px]"
                           >
                             Sign In
                           </Button>
@@ -754,7 +803,7 @@ export function LandingAndAuthView({
                             <>
                               <div className="relative flex py-1 items-center">
                                 <div className="grow border-t border-border" />
-                                <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-muted-foreground">
+                                <span className="shrink mx-3 text-[0.7188rem] uppercase tracking-wider text-muted-foreground">
                                   or
                                 </span>
                                 <div className="grow border-t border-border" />
@@ -767,7 +816,7 @@ export function LandingAndAuthView({
                                 onClick={() => {
                                   window.location.href = '/api/v1/auth/oidc/login';
                                 }}
-                                className="w-full min-h-10.5 text-[13px] font-medium rounded-[10px] gap-2"
+                                className="w-full min-h-10.5 text-[0.8438rem] font-medium rounded-[10px] gap-2"
                               >
                                 <ShieldCheck className="h-4 w-4 text-primary" />
                                 <span>Continue with {oidcConfig.providerName || 'SSO'}</span>
@@ -778,7 +827,7 @@ export function LandingAndAuthView({
 
                         {/* Compact Demo Access */}
                         <div className="pt-3.5 border-t border-border space-y-2">
-                          <div className="text-[11.5px] font-medium text-muted-foreground">
+                          <div className="text-[0.75rem] font-medium text-muted-foreground">
                             1-click demo workspaces
                           </div>
                           <div className="flex flex-wrap gap-1.5">
@@ -787,7 +836,7 @@ export function LandingAndAuthView({
                               variant="outline"
                               size="sm"
                               onClick={() => triggerOneClick('admin@akmillets.com', 'Password123!')}
-                              className="h-8 px-2.5 text-[11.5px] font-medium"
+                              className="h-8 px-2.5 text-[0.75rem] font-medium"
                               title="Sign in as Owner (AK Millet)"
                             >
                               AK Millet (Owner)
@@ -797,7 +846,7 @@ export function LandingAndAuthView({
                               variant="outline"
                               size="sm"
                               onClick={() => triggerOneClick('staff@akmillets.com', 'Password123!')}
-                              className="h-8 px-2.5 text-[11.5px] font-medium text-muted-foreground"
+                              className="h-8 px-2.5 text-[0.75rem] font-medium text-muted-foreground"
                               title="Sign in as Staff (AK Millet)"
                             >
                               Staff
@@ -807,7 +856,7 @@ export function LandingAndAuthView({
                               variant="outline"
                               size="sm"
                               onClick={() => triggerOneClick('zenith.admin@zenith.com', 'Password123!')}
-                              className="h-8 px-2.5 text-[11.5px] font-medium text-muted-foreground"
+                              className="h-8 px-2.5 text-[0.75rem] font-medium text-muted-foreground"
                               title="Sign in as Admin (Zenith Enterprise)"
                             >
                               Zenith Admin
@@ -815,13 +864,13 @@ export function LandingAndAuthView({
                           </div>
                         </div>
 
-                        <div className="pt-0.5 text-center text-[12.5px] text-muted-foreground">
+                        <div className="pt-0.5 text-center text-[0.8125rem] text-muted-foreground">
                           New to Inaiya Kanakku?{' '}
                           <Button
                             type="button"
                             variant="link"
                             onClick={() => setAuthMode('register')}
-                            className="text-[12.5px] font-semibold text-primary"
+                            className="text-[0.8125rem] font-semibold text-primary"
                           >
                             Create a workspace
                           </Button>
@@ -830,15 +879,15 @@ export function LandingAndAuthView({
                     ) : (
                       <>
                         <div className="space-y-0.5">
-                          <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-foreground">
+                          <h2 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-foreground">
                             Create your workspace
                           </h2>
-                          <p className="text-[13px] text-muted-foreground">
+                          <p className="text-[0.8438rem] text-muted-foreground">
                             Start GST billing and customer management in minutes
                           </p>
                         </div>
 
-                        <form onSubmit={handleRegister} className="space-y-3">
+                        <form onSubmit={handleRegister} className="space-y-3 [&_label]:text-[0.8125rem]">
                           <Field label="Business or company name" required>
                             <Input
                               name="organization"
@@ -850,6 +899,7 @@ export function LandingAndAuthView({
                               value={regCompany}
                               onChange={(e) => setRegCompany(e.target.value)}
                               wrapperClassName="min-h-10 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -864,6 +914,7 @@ export function LandingAndAuthView({
                               value={regName}
                               onChange={(e) => setRegName(e.target.value)}
                               wrapperClassName="min-h-10 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -880,6 +931,7 @@ export function LandingAndAuthView({
                               value={regEmail}
                               onChange={(e) => setRegEmail(e.target.value)}
                               wrapperClassName="min-h-10 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -895,6 +947,7 @@ export function LandingAndAuthView({
                               value={regPassword}
                               onChange={(e) => setRegPassword(e.target.value)}
                               wrapperClassName="min-h-10 rounded-[10px]"
+                              className="text-[0.875rem]"
                             />
                           </Field>
 
@@ -904,7 +957,7 @@ export function LandingAndAuthView({
                               onValueChange={setRegCurrency}
                               size="lg"
                               placeholder="Select currency"
-                              className="min-h-10 rounded-[10px]"
+                              className="min-h-10 rounded-[10px] text-[0.875rem]"
                             >
                               <SelectItem value="INR" hint="Indian Rupee · GST Ready">INR (₹) - Indian Rupee</SelectItem>
                               <SelectItem value="USD" hint="US Dollar">USD ($) - US Dollar</SelectItem>
@@ -926,19 +979,19 @@ export function LandingAndAuthView({
                             variant="primary"
                             size="lg"
                             loading={regBusy}
-                            className="w-full min-h-10.5 text-[14px] font-semibold rounded-[10px]"
+                            className="w-full min-h-10.5 text-[0.9062rem] font-semibold rounded-[10px]"
                           >
                             Create Workspace
                           </Button>
                         </form>
 
-                        <div className="pt-0.5 text-center text-[12.5px] text-muted-foreground">
+                        <div className="pt-0.5 text-center text-[0.8125rem] text-muted-foreground">
                           Already have a workspace?{' '}
                           <Button
                             type="button"
                             variant="link"
                             onClick={() => setAuthMode('login')}
-                            className="text-[12.5px] font-semibold text-primary"
+                            className="text-[0.8125rem] font-semibold text-primary"
                           >
                             Sign in
                           </Button>
@@ -953,21 +1006,21 @@ export function LandingAndAuthView({
         </section>
 
         {/* Product Dashboard Preview — Realistic SaaS Workspace */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-14 sm:py-16 space-y-6">
+        <section className={cn(activeSpacing.containerClass, 'py-14 sm:py-16 space-y-6')}>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+              <div className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                 Application Preview
               </div>
-              <h2 className="text-xl sm:text-2xl font-bold tracking-[-0.02em] text-foreground">
+              <h2 className="text-xl sm:text-[1.6rem] font-bold tracking-[-0.02em] text-foreground">
                 Real-time visibility across billing, collections, and ledger health
               </h2>
             </div>
             <Tabs value={invoiceFilter} onValueChange={(v) => setInvoiceFilter(v as 'all' | 'Paid' | 'Pending')}>
               <TabsList variant="segmented" className="h-9">
-                <TabsTrigger value="all" className="text-[12px]">All (4)</TabsTrigger>
-                <TabsTrigger value="Paid" className="text-[12px]">Paid (3)</TabsTrigger>
-                <TabsTrigger value="Pending" className="text-[12px]">Pending (1)</TabsTrigger>
+                <TabsTrigger value="all" className="text-[0.7812rem]">All (4)</TabsTrigger>
+                <TabsTrigger value="Paid" className="text-[0.7812rem]">Paid (3)</TabsTrigger>
+                <TabsTrigger value="Pending" className="text-[0.7812rem]">Pending (1)</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>
@@ -978,15 +1031,15 @@ export function LandingAndAuthView({
               <div className="px-5 sm:px-7 py-3.5 border-b border-border bg-muted/50 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span className="h-2.5 w-2.5 rounded-full bg-primary" aria-hidden />
-                  <span className="text-[13px] font-semibold text-foreground">
+                  <span className="text-[0.8438rem] font-semibold text-foreground">
                     AK Millet Foods Pvt Ltd
                   </span>
                   <span className="text-border">|</span>
-                  <span className="text-[12px] text-muted-foreground">
+                  <span className="text-[0.7812rem] text-muted-foreground">
                     Receivables &amp; GST Workspace
                   </span>
                 </div>
-                <div className="flex items-center gap-4 text-[12px] text-muted-foreground font-mono">
+                <div className="flex items-center gap-4 text-[0.7812rem] text-muted-foreground font-mono">
                   <span className="hidden sm:inline">GSTIN: 33AABCA4821K1Z9</span>
                   <span className="px-2.5 py-0.5 rounded-md bg-card border border-border text-foreground font-sans font-medium">
                     FY 2026–27
@@ -998,37 +1051,37 @@ export function LandingAndAuthView({
                 {/* Three Summary Cards */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
                   <div className="rounded-xl bg-background border border-border p-5 space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-muted-foreground">
+                    <div className="text-[0.8125rem] font-medium text-muted-foreground">
                       Total Invoices
                     </div>
-                    <div className="text-[26px] font-bold tracking-[-0.02em] text-foreground tabular-nums">
+                    <div className="text-[1.6875rem] font-bold tracking-[-0.02em] text-foreground tabular-nums">
                       ₹2,48,500
                     </div>
-                    <div className="text-[12px] text-muted-foreground">
+                    <div className="text-[0.7812rem] text-muted-foreground">
                       42 GST invoices issued this quarter
                     </div>
                   </div>
 
                   <div className="rounded-xl bg-background border border-border p-5 space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-muted-foreground">
+                    <div className="text-[0.8125rem] font-medium text-muted-foreground">
                       Received
                     </div>
-                    <div className="text-[26px] font-bold tracking-[-0.02em] text-primary tabular-nums">
+                    <div className="text-[1.6875rem] font-bold tracking-[-0.02em] text-primary tabular-nums">
                       ₹1,82,000
                     </div>
-                    <div className="text-[12px] text-muted-foreground">
+                    <div className="text-[0.7812rem] text-muted-foreground">
                       73.2% settled via UPI &amp; bank transfer
                     </div>
                   </div>
 
                   <div className="rounded-xl bg-background border border-border p-5 space-y-1.5">
-                    <div className="text-[12.5px] font-medium text-muted-foreground">
+                    <div className="text-[0.8125rem] font-medium text-muted-foreground">
                       Pending
                     </div>
-                    <div className="text-[26px] font-bold tracking-[-0.02em] text-foreground tabular-nums">
+                    <div className="text-[1.6875rem] font-bold tracking-[-0.02em] text-foreground tabular-nums">
                       ₹66,500
                     </div>
-                    <div className="text-[12px] text-muted-foreground">
+                    <div className="text-[0.7812rem] text-muted-foreground">
                       Due within 7-day credit cycle
                     </div>
                   </div>
@@ -1039,10 +1092,10 @@ export function LandingAndAuthView({
                   {/* Clean Invoice Table */}
                   <div className="lg:col-span-7 rounded-xl border border-border bg-card flex flex-col overflow-hidden">
                     <div className="px-5 py-3.5 border-b border-border flex items-center justify-between">
-                      <h3 className="text-[14px] font-semibold text-foreground">
+                      <h3 className="text-[0.9062rem] font-semibold text-foreground">
                         Recent GST Invoices
                       </h3>
-                      <span className="text-[12px] text-muted-foreground">
+                      <span className="text-[0.7812rem] text-muted-foreground">
                         Showing {filteredInvoices.length} of 42
                       </span>
                     </div>
@@ -1053,9 +1106,9 @@ export function LandingAndAuthView({
                       aria-label="Recent invoices overview"
                       className="overflow-x-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <table className="w-full text-left border-collapse text-[13px]">
+                      <table className="w-full text-left border-collapse text-[0.8438rem]">
                         <thead>
-                          <tr className="border-b border-border bg-muted/40 text-[11.5px] font-medium text-muted-foreground">
+                          <tr className="border-b border-border bg-muted/40 text-[0.75rem] font-medium text-muted-foreground">
                             <th scope="col" className="py-2.5 px-4 font-medium whitespace-nowrap">Invoice number</th>
                             <th scope="col" className="py-2.5 px-4 font-medium whitespace-nowrap">Customer</th>
                             <th scope="col" className="py-2.5 px-4 font-medium whitespace-nowrap">Date</th>
@@ -1066,7 +1119,7 @@ export function LandingAndAuthView({
                         <tbody className="divide-y divide-border">
                           {filteredInvoices.map((inv) => (
                             <tr key={inv.number} className="hover:bg-muted/30 transition-colors">
-                              <td className="py-3 px-4 font-mono text-[12px] font-medium text-foreground whitespace-nowrap">
+                              <td className="py-3 px-4 font-mono text-[0.7812rem] font-medium text-foreground whitespace-nowrap">
                                 {inv.number}
                               </td>
                               <td className="py-3 px-4 font-medium text-foreground whitespace-nowrap">
@@ -1080,11 +1133,11 @@ export function LandingAndAuthView({
                               </td>
                               <td className="py-3 px-4 text-right whitespace-nowrap">
                                 {inv.status === 'Paid' ? (
-                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-secondary text-secondary-foreground">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[0.7188rem] font-medium bg-secondary text-secondary-foreground">
                                     Paid
                                   </span>
                                 ) : (
-                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-muted text-muted-foreground border border-border">
+                                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[0.7188rem] font-medium bg-muted text-muted-foreground border border-border">
                                     Pending
                                   </span>
                                 )}
@@ -1100,18 +1153,18 @@ export function LandingAndAuthView({
                   <div className="lg:col-span-5 rounded-xl border border-border bg-card p-5 flex flex-col justify-between gap-4">
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <h3 className="text-[14px] font-semibold text-foreground">
+                        <h3 className="text-[0.9062rem] font-semibold text-foreground">
                           Monthly Collections
                         </h3>
-                        <p className="text-[12px] text-muted-foreground">
+                        <p className="text-[0.7812rem] text-muted-foreground">
                           {activeChartMonth.month} 2026 &middot; {activeChartMonth.count} invoices
                         </p>
                       </div>
                       <div className="text-right">
-                        <div className="text-[15px] font-bold text-foreground tabular-nums">
+                        <div className="text-[0.9688rem] font-bold text-foreground tabular-nums">
                           {activeChartMonth.label}
                         </div>
-                        <div className="text-[11.5px] font-medium text-primary">
+                        <div className="text-[0.75rem] font-medium text-primary">
                           +14.2% MoM
                         </div>
                       </div>
@@ -1213,7 +1266,7 @@ export function LandingAndAuthView({
                       </svg>
                     </div>
 
-                    <div className="pt-3 border-t border-border flex items-center justify-between text-[12px] text-muted-foreground">
+                    <div className="pt-3 border-t border-border flex items-center justify-between text-[0.7812rem] text-muted-foreground">
                       <span>Average cycle: 4.2 days</span>
                       <span className="font-medium text-foreground">98.4% GST matched</span>
                     </div>
@@ -1226,15 +1279,15 @@ export function LandingAndAuthView({
 
         {/* Features Section */}
         <section id="features" className="border-t border-border bg-card/70 py-16 sm:py-20 scroll-mt-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
+          <div className={cn(activeSpacing.containerClass, 'space-y-10')}>
             <div className="max-w-2xl space-y-3">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+              <div className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                 Platform Capabilities
               </div>
-              <h2 className="text-2xl sm:text-[2.1rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
+              <h2 className="text-2xl sm:text-[2.15rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
                 Everything Your Business Needs, in One Place.
               </h2>
-              <p className="text-[15.5px] leading-[1.6] text-muted-foreground [text-wrap:pretty]">
+              <p className="text-[1rem] leading-[1.6] text-muted-foreground [text-wrap:pretty]">
                 Built for Indian businesses to unite GST billing, CRM, inventory, and financial intelligence in one coherent system.
               </p>
             </div>
@@ -1251,14 +1304,14 @@ export function LandingAndAuthView({
                       <div className="w-10 h-10 rounded-[10px] bg-secondary text-secondary-foreground flex items-center justify-center">
                         <Icon className="h-5 w-5 stroke-[1.75]" />
                       </div>
-                      <span className="text-[11px] font-medium text-muted-foreground">
+                      <span className="text-[0.7188rem] font-medium text-muted-foreground">
                         {feat.tag}
                       </span>
                     </div>
-                    <h3 className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
+                    <h3 className="text-[1.0312rem] font-semibold tracking-[-0.01em] text-foreground">
                       {feat.title}
                     </h3>
-                    <p className="text-[13.5px] leading-[1.6] text-muted-foreground">
+                    <p className="text-[0.875rem] leading-[1.6] text-muted-foreground">
                       {feat.description}
                     </p>
                   </div>
@@ -1270,15 +1323,15 @@ export function LandingAndAuthView({
 
         {/* Solutions Section */}
         <section id="solutions" className="border-t border-border py-16 sm:py-20 scroll-mt-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
+          <div className={cn(activeSpacing.containerClass, 'space-y-10')}>
             <div className="max-w-2xl space-y-3">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+              <div className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                 Billing &bull; Business &bull; Customers
               </div>
-              <h2 className="text-2xl sm:text-[2.1rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
+              <h2 className="text-2xl sm:text-[2.15rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
                 Built for how Indian businesses actually operate.
               </h2>
-              <p className="text-[15.5px] leading-[1.6] text-muted-foreground">
+              <p className="text-[1rem] leading-[1.6] text-muted-foreground">
                 Whether you manage counter billing, wholesale inventory, or B2B client accounts, INAIYA KANAKKU keeps every workflow connected.
               </p>
             </div>
@@ -1290,17 +1343,17 @@ export function LandingAndAuthView({
                   className="rounded-xl bg-card border border-border p-6 sm:p-7 flex flex-col justify-between space-y-6"
                 >
                   <div className="space-y-3">
-                    <span className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+                    <span className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                       {sol.pillar}
                     </span>
-                    <h3 className="text-[17px] font-semibold text-foreground">
+                    <h3 className="text-[1.0938rem] font-semibold text-foreground">
                       {sol.title}
                     </h3>
-                    <p className="text-[13.5px] leading-[1.6] text-muted-foreground">
+                    <p className="text-[0.875rem] leading-[1.6] text-muted-foreground">
                       {sol.description}
                     </p>
                   </div>
-                  <ul className="space-y-2 pt-4 border-t border-border text-[13px] text-foreground">
+                  <ul className="space-y-2 pt-4 border-t border-border text-[0.8438rem] text-foreground">
                     {sol.points.map((pt) => (
                       <li key={pt} className="flex items-center gap-2">
                         <Check className="h-3.5 w-3.5 text-primary shrink-0" />
@@ -1316,15 +1369,15 @@ export function LandingAndAuthView({
 
         {/* Pricing Section */}
         <section id="pricing" className="border-t border-border bg-card/70 py-16 sm:py-20 scroll-mt-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 space-y-10">
+          <div className={cn(activeSpacing.containerClass, 'space-y-10')}>
             <div className="max-w-2xl space-y-3">
-              <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+              <div className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                 Simple Pricing
               </div>
-              <h2 className="text-2xl sm:text-[2.1rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
+              <h2 className="text-2xl sm:text-[2.15rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground [text-wrap:balance]">
                 Transparent plans that scale with your business.
               </h2>
-              <p className="text-[15.5px] leading-[1.6] text-muted-foreground">
+              <p className="text-[1rem] leading-[1.6] text-muted-foreground">
                 Start free with no setup charges. Upgrade smoothly as your team, branches, and invoice volume expand.
               </p>
             </div>
@@ -1342,32 +1395,32 @@ export function LandingAndAuthView({
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[13px] font-semibold text-foreground">
+                      <span className="text-[0.875rem] font-semibold text-foreground">
                         {plan.name}
                       </span>
                       {plan.highlighted && (
-                        <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-secondary-foreground">
+                        <span className="text-[0.7188rem] font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-secondary-foreground">
                           Recommended
                         </span>
                       )}
                     </div>
 
                     <div>
-                      <div className="text-[32px] font-bold tracking-[-0.03em] text-foreground tabular-nums">
+                      <div className="text-[2.125rem] font-bold tracking-[-0.03em] text-foreground tabular-nums">
                         {plan.price}
                       </div>
-                      <div className="text-[12.5px] text-muted-foreground mt-0.5">
+                      <div className="text-[0.8125rem] text-muted-foreground mt-0.5">
                         {plan.cadence}
                       </div>
                     </div>
 
-                    <p className="text-[13.5px] leading-[1.55] text-muted-foreground">
+                    <p className="text-[0.875rem] leading-[1.55] text-muted-foreground">
                       {plan.summary}
                     </p>
 
                     <div className="h-px bg-border" />
 
-                    <ul className="space-y-2.5 text-[13px] text-foreground">
+                    <ul className="space-y-2.5 text-[0.8438rem] text-foreground">
                       {plan.features.map((item) => (
                         <li key={item} className="flex items-start gap-2.5">
                           <Check className="h-4 w-4 text-primary shrink-0 mt-0.5" />
@@ -1378,7 +1431,7 @@ export function LandingAndAuthView({
                   </div>
 
                   {plan.id === 'enterprise' ? (
-                    <Button variant="outline" size="md" asChild className="w-full min-h-10 text-[13.5px] font-semibold rounded-[10px]">
+                    <Button variant="outline" size="md" asChild className="w-full min-h-10 text-[0.875rem] font-semibold rounded-[10px]">
                       <a href="#resources" onClick={(e) => scrollToSection(e, 'resources')}>
                         {plan.cta}
                       </a>
@@ -1389,7 +1442,7 @@ export function LandingAndAuthView({
                       variant={plan.highlighted ? 'primary' : 'outline'}
                       size="md"
                       onClick={() => focusAuth('register')}
-                      className="w-full min-h-10 text-[13.5px] font-semibold rounded-[10px]"
+                      className="w-full min-h-10 text-[0.875rem] font-semibold rounded-[10px]"
                     >
                       {plan.cta}
                     </Button>
@@ -1402,18 +1455,18 @@ export function LandingAndAuthView({
 
         {/* Resources & Consultation Section */}
         <section id="resources" className="border-t border-border py-16 sm:py-20 scroll-mt-16">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10">
+          <div className={activeSpacing.containerClass}>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
               {/* Left: Guides & Direct Support Channels */}
               <div className="lg:col-span-7 space-y-8">
                 <div className="space-y-3 max-w-xl">
-                  <div className="text-[11.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+                  <div className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-primary">
                     Resources &amp; Support
                   </div>
-                  <h2 className="text-2xl sm:text-[2rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground">
+                  <h2 className="text-2xl sm:text-[2.05rem] font-bold tracking-[-0.025em] leading-[1.2] text-foreground">
                     Guidance for GST compliance, migration, and team onboarding.
                   </h2>
-                  <p className="text-[15px] leading-[1.6] text-muted-foreground">
+                  <p className="text-[0.9688rem] leading-[1.6] text-muted-foreground">
                     Speak directly with our product specialists in Tamil Nadu for GST setup assistance, template configuration, or multi-branch migration.
                   </p>
                 </div>
@@ -1421,28 +1474,28 @@ export function LandingAndAuthView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="rounded-xl bg-card border border-border p-5 space-y-2">
                     <FileSpreadsheet className="h-5 w-5 text-primary stroke-[1.75]" />
-                    <h3 className="text-[14.5px] font-semibold text-foreground">
+                    <h3 className="text-[0.9375rem] font-semibold text-foreground">
                       GST &amp; E-Way Guide
                     </h3>
-                    <p className="text-[13px] leading-[1.55] text-muted-foreground">
+                    <p className="text-[0.8438rem] leading-[1.55] text-muted-foreground">
                       Automated intra-state CGST/SGST and inter-state IGST partitioning using buyer state codes.
                     </p>
                   </div>
 
                   <div className="rounded-xl bg-card border border-border p-5 space-y-2">
                     <ShieldCheck className="h-5 w-5 text-primary stroke-[1.75]" />
-                    <h3 className="text-[14.5px] font-semibold text-foreground">
+                    <h3 className="text-[0.9375rem] font-semibold text-foreground">
                       Multi-Tenant Isolation
                     </h3>
-                    <p className="text-[13px] leading-[1.55] text-muted-foreground">
+                    <p className="text-[0.8438rem] leading-[1.55] text-muted-foreground">
                       Company-scoped financial ledgers, role permissions, and full audit trail compliance.
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-2 text-[13px]">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-2 text-[0.8438rem]">
                   <div className="space-y-1">
-                    <div className="text-[11.5px] font-medium text-muted-foreground flex items-center gap-1.5">
+                    <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
                       <Mail className="h-3.5 w-3.5 text-primary" /> Email
                     </div>
                     <a href="mailto:kanakkupro@gmail.com" className="font-medium text-foreground hover:text-primary">
@@ -1450,7 +1503,7 @@ export function LandingAndAuthView({
                     </a>
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[11.5px] font-medium text-muted-foreground flex items-center gap-1.5">
+                    <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
                       <Phone className="h-3.5 w-3.5 text-primary" /> Phone &amp; WhatsApp
                     </div>
                     <a href="tel:8939308053" className="font-medium text-foreground hover:text-primary">
@@ -1458,7 +1511,7 @@ export function LandingAndAuthView({
                     </a>
                   </div>
                   <div className="space-y-1">
-                    <div className="text-[11.5px] font-medium text-muted-foreground flex items-center gap-1.5">
+                    <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 text-primary" /> Office
                     </div>
                     <div className="font-medium text-foreground">
@@ -1471,10 +1524,10 @@ export function LandingAndAuthView({
               {/* Right: Clean Inquiry Card */}
               <div id="contact" className="lg:col-span-5 rounded-2xl bg-card border border-border p-6 sm:p-7 shadow-[0_8px_24px_-12px_rgba(15,23,42,0.06)] space-y-5">
                 <div className="space-y-1">
-                  <h3 className="text-[17px] font-semibold text-foreground">
+                  <h3 className="text-[1.125rem] font-semibold text-foreground">
                     Request a walkthrough
                   </h3>
-                  <p className="text-[13px] text-muted-foreground">
+                  <p className="text-[0.8438rem] text-muted-foreground">
                     Share your details and our team will reply within 2 business hours.
                   </p>
                 </div>
@@ -1489,7 +1542,7 @@ export function LandingAndAuthView({
                       e.preventDefault();
                       setContactSubmitted(true);
                     }}
-                    className="space-y-3.5"
+                    className="space-y-3.5 [&_label]:text-[0.8125rem]"
                   >
                     <Field label="Your name or business" required>
                       <Input
@@ -1499,6 +1552,7 @@ export function LandingAndAuthView({
                         placeholder="e.g. Anand Kumar / AK Millets"
                         value={contactName}
                         onChange={(e) => setContactName(e.target.value)}
+                        className="text-[0.8438rem]"
                       />
                     </Field>
                     <Field label="Email address" required>
@@ -1511,6 +1565,7 @@ export function LandingAndAuthView({
                         placeholder="name@company.com"
                         value={contactEmail}
                         onChange={(e) => setContactEmail(e.target.value)}
+                        className="text-[0.8438rem]"
                       />
                     </Field>
                     <Field label="Mobile number" required>
@@ -1522,6 +1577,7 @@ export function LandingAndAuthView({
                         placeholder="+91 8939308053"
                         value={contactPhone}
                         onChange={(e) => setContactPhone(e.target.value)}
+                        className="text-[0.8438rem]"
                       />
                     </Field>
                     <Field label="How can we help?" required>
@@ -1531,13 +1587,14 @@ export function LandingAndAuthView({
                         placeholder="Tell us about your billing, inventory, or CRM requirements..."
                         value={contactMessage}
                         onChange={(e) => setContactMessage(e.target.value)}
+                        className="text-[0.8438rem]"
                       />
                     </Field>
                     <Button
                       type="submit"
                       variant="primary"
                       size="md"
-                      className="w-full min-h-10 text-[13.5px] font-semibold rounded-[10px]"
+                      className="w-full min-h-10 text-[0.875rem] font-semibold rounded-[10px]"
                     >
                       Send Inquiry
                     </Button>
@@ -1551,7 +1608,7 @@ export function LandingAndAuthView({
 
       {/* Minimalist Global Footer */}
       <footer className="border-t border-border bg-card">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 space-y-6">
+        <div className={cn(activeSpacing.containerClass, 'py-10 space-y-6')}>
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="flex flex-wrap items-center gap-3">
               <img
@@ -1560,15 +1617,15 @@ export function LandingAndAuthView({
                 className="h-8 w-auto object-contain"
               />
               <span className="text-border">|</span>
-              <span className="text-[13px] font-medium text-foreground">
+              <span className="text-[0.8438rem] font-medium text-foreground">
                 இணையக் கணக்கு
               </span>
-              <span className="text-[12.5px] text-muted-foreground">
+              <span className="text-[0.8125rem] text-muted-foreground">
                 &middot; Billing &bull; Business &bull; Customers
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-6 text-[13px] text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-6 text-[0.8438rem] text-muted-foreground">
               <a href="#features" onClick={(e) => scrollToSection(e, 'features')} className="hover:text-foreground transition-colors">
                 Features
               </a>
@@ -1584,7 +1641,7 @@ export function LandingAndAuthView({
             </div>
           </div>
 
-          <div className="pt-6 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[12px] text-muted-foreground">
+          <div className="pt-6 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-[0.7812rem] text-muted-foreground">
             <div>
               &copy; {new Date().getFullYear()} INAIYA KANAKKU (இணையக் கணக்கு). Your Business, Connected.
             </div>

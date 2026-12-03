@@ -653,10 +653,10 @@ html:not([data-font]) [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6
   font-weight: 400;
 }
 
-/* Public SaaS Landing Page — Inter / Manrope typography & brand palette scoped cleanly pre-login */
+/* Public SaaS Landing Page — Dynamic Font & Emerald Ledger palette scoped cleanly pre-login */
 html [data-landing-page],
 html [data-landing-page] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide) {
-  font-family: 'Inter', 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--landing-font-family, 'Inter', 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
 .light [data-landing-page],
