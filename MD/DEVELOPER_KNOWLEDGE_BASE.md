@@ -7469,3 +7469,8 @@ Eliminated silent client PDF fallback regressions, Preview Modal loading/bottom-
 ## 104. System Design Architectural Reference Added to Repository (`MD/SYSTEM_DESIGN_CONCEPTS.md`)
 - Added [`MD/SYSTEM_DESIGN_CONCEPTS.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/MD/SYSTEM_DESIGN_CONCEPTS.md) documenting the 18 core System Design concepts (Load Balancing, Caching, CDN, API Gateway, Microservices, Monolith, Sharding, Replication, Partitioning, Message Queues, Rate Limiting, Consistent Hashing, CAP Theorem, Horizontal/Vertical Scaling, Fault Tolerance, Circuit Breaker, and Event-Driven Architecture) with Mermaid flowcharts, failure-mode mitigations, and Billing/ERP examples.
 - Updated [`GEMINI.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/GEMINI.md) so future updates keep `MD/SYSTEM_DESIGN_CONCEPTS.md` continuously maintained alongside `MD/DEVELOPER_KNOWLEDGE_BASE.md`.
+
+---
+
+## 105. Workspace Engineering Rule: Mandatory System Design Considerations
+- Updated [`GEMINI.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/GEMINI.md) with a **System Design & Scalability Standards** section so all future feature design, backend development, and refactoring in this repository actively applies the 18 concepts in [`MD/SYSTEM_DESIGN_CONCEPTS.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/MD/SYSTEM_DESIGN_CONCEPTS.md) (stateless horizontal scaling, cache stampede/invalidation safety, tenant-scoped partitioning & `CP` financial ACID guarantees, async queues/EDA with idempotency, rate limiting, timeouts, and circuit-breaker resilience).
