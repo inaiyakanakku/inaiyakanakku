@@ -1,7 +1,9 @@
 import express from 'express';
+import { getScopedCache } from '../lib/cache.js';
 
 export function createLayoutsRouter(db, authenticate) {
   const router = express.Router();
+  const cache = getScopedCache(db);
 
   router.use(authenticate);
 
@@ -12,35 +14,48 @@ export function createLayoutsRouter(db, authenticate) {
       const { entityType, layoutType } = req.query;
 
       if (!entityType && !layoutType) {
-        const result = await db.query(
-          `SELECT * FROM page_layouts WHERE company_id = $1 ORDER BY entity_type, layout_type`,
-          [companyId]
+        const rows = await cache.getOrSet(
+          `layouts:${companyId}:all`,
+          120,
+          async () => {
+            const result = await db.query(
+              `SELECT * FROM page_layouts WHERE company_id = $1 ORDER BY entity_type, layout_type`,
+              [companyId]
+            );
+            return result.rows;
+          },
+          { jitterRatio: 0.1 }
         );
-        return res.status(200).json({ success: true, data: result.rows });
+        return res.status(200).json({ success: true, data: rows });
       }
 
       const upperEntity = String(entityType || 'INVOICES').toUpperCase();
       const upperLayout = String(layoutType || 'CREATE').toUpperCase();
 
-      const result = await db.query(
-        `SELECT * FROM page_layouts
-         WHERE company_id = $1 AND (UPPER(entity_type) = UPPER($2) OR LOWER(entity_type) = LOWER($2)) AND layout_type = $3
-         ORDER BY updated_at DESC LIMIT 1`,
-        [companyId, upperEntity, upperLayout]
+      const data = await cache.getOrSet(
+        `layouts:${companyId}:${upperEntity}:${upperLayout}`,
+        120,
+        async () => {
+          const result = await db.query(
+            `SELECT * FROM page_layouts
+             WHERE company_id = $1 AND (UPPER(entity_type) = UPPER($2) OR LOWER(entity_type) = LOWER($2)) AND layout_type = $3
+             ORDER BY updated_at DESC LIMIT 1`,
+            [companyId, upperEntity, upperLayout]
+          );
+
+          if (result.rows.length > 0) {
+            return { ...result.rows[0], is_saved: true };
+          }
+
+          const defaultLayout = getDefaultLayoutForEntity(upperEntity, upperLayout);
+          return { ...defaultLayout, is_saved: false };
+        },
+        { jitterRatio: 0.1 }
       );
 
-      if (result.rows.length > 0) {
-        return res.status(200).json({
-          success: true,
-          data: { ...result.rows[0], is_saved: true },
-        });
-      }
-
-      // If not yet saved for this company, return standard default fallback
-      const defaultLayout = getDefaultLayoutForEntity(upperEntity, upperLayout);
       return res.status(200).json({
         success: true,
-        data: { ...defaultLayout, is_saved: false },
+        data,
       });
     } catch (err) {
       console.error('[LayoutsRoute] Fetch error:', err);
@@ -84,6 +99,7 @@ export function createLayoutsRouter(db, authenticate) {
         ]
       );
 
+      await cache.delByPrefix(`layouts:${companyId}:`);
       return res.status(200).json({ success: true, data: upsertRes.rows[0], message: 'Layout updated successfully.' });
     } catch (err) {
       console.error('[LayoutsRoute] Save error:', err);
@@ -124,6 +140,7 @@ export function createLayoutsRouter(db, authenticate) {
         ]
       );
 
+      await cache.delByPrefix(`layouts:${companyId}:`);
       return res.status(200).json({ success: true, data: updateRes.rows[0], message: 'Layout reset to defaults.' });
     } catch (err) {
       console.error('[LayoutsRoute] Reset error:', err);
@@ -135,86 +152,88 @@ export function createLayoutsRouter(db, authenticate) {
   router.get('/theme', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const result = await db.query(
-        `SELECT * FROM company_theme_settings WHERE company_id = $1`,
-        [companyId]
-      );
-      if (result.rows.length > 0) {
-        const row = result.rows[0];
-        const extra = typeof row.extra_settings === 'string'
-          ? JSON.parse(row.extra_settings)
-          : (row.extra_settings || {});
-          const supportedProductFonts = new Set([
-            'inter',
-            'roboto',
-            'verdana',
-            'segoe-ui',
-            'ibm-plex-sans',
-            'source-sans-3',
-            'open-sans',
-            'noto-sans',
-            'lato',
-            'arial',
-          ]);
-          const resolvedFontPreset = supportedProductFonts.has(row.font_preset) ? row.font_preset : 'verdana';
-        return res.status(200).json({
-          success: true,
-          data: {
-            ...row,
-            themePreset: row.theme_preset,
-            displayMode: row.display_mode,
-            customPrimary: row.custom_primary,
-            radiusPreset: row.radius_preset,
-            font_preset: resolvedFontPreset,
-            fontPreset: resolvedFontPreset,
-            saveButtonTheme: row.save_button_theme,
-            saveButtonCustomColor: row.save_button_custom_color,
-            cancelButtonTheme: row.cancel_button_theme,
-            cancelButtonCustomColor: row.cancel_button_custom_color,
-            ...extra,
-            extra_settings: extra,
-          },
-        });
-      }
-      return res.status(200).json({
-        success: true,
-        data: {
-          theme_preset: 'indigo',
-          themePreset: 'indigo',
-          display_mode: 'light',
-          displayMode: 'light',
-          custom_primary: '#4f46e5',
-          customPrimary: '#4f46e5',
-          radius_preset: 'lg',
-          radiusPreset: 'lg',
-          font_preset: 'verdana',
-          fontPreset: 'verdana',
-          save_button_theme: 'primary',
-          saveButtonTheme: 'primary',
-          save_button_custom_color: '#4f46e5',
-          saveButtonCustomColor: '#4f46e5',
-          cancel_button_theme: 'outline_neutral',
-          cancelButtonTheme: 'outline_neutral',
-          cancel_button_custom_color: '#e2e8f0',
-          cancelButtonCustomColor: '#e2e8f0',
-          freezeScreenPreset: 'obsidian',
-          freezeScreenCustom: '#000000',
-          freezeScreenOpacity: 0.45,
-          freezeScreenBlur: 'medium',
-          sidebarStyle: 'lyte-canvas',
-          sidebarActiveStyle: 'left-curve-gradient',
-          sidebarHoverStyle: 'left-curve-gradient',
-          sidebarHoverColor: '#4f46e5',
-          sidebarIconStyle: 'themed',
-          sidebarWidthPreset: 'balanced',
-          sidebarShowGroupLabels: true,
-          sidebarHeaderStyle: 'line',
-          fontSizePreset: 'normal',
-          contentWidthMode: 'full',
-          customContentWidth: 1440,
-          extra_settings: {},
+      const data = await cache.getOrSet(
+        `theme:${companyId}`,
+        120,
+        async () => {
+          const result = await db.query(
+            `SELECT * FROM company_theme_settings WHERE company_id = $1`,
+            [companyId]
+          );
+          if (result.rows.length > 0) {
+            const row = result.rows[0];
+            const extra = typeof row.extra_settings === 'string'
+              ? JSON.parse(row.extra_settings)
+              : (row.extra_settings || {});
+            const supportedProductFonts = new Set([
+              'inter',
+              'roboto',
+              'verdana',
+              'segoe-ui',
+              'ibm-plex-sans',
+              'source-sans-3',
+              'open-sans',
+              'noto-sans',
+              'lato',
+              'arial',
+            ]);
+            const resolvedFontPreset = supportedProductFonts.has(row.font_preset) ? row.font_preset : 'verdana';
+            return {
+              ...row,
+              themePreset: row.theme_preset,
+              displayMode: row.display_mode,
+              customPrimary: row.custom_primary,
+              radiusPreset: row.radius_preset,
+              font_preset: resolvedFontPreset,
+              fontPreset: resolvedFontPreset,
+              saveButtonTheme: row.save_button_theme,
+              saveButtonCustomColor: row.save_button_custom_color,
+              cancelButtonTheme: row.cancel_button_theme,
+              cancelButtonCustomColor: row.cancel_button_custom_color,
+              ...extra,
+              extra_settings: extra,
+            };
+          }
+          return {
+            theme_preset: 'indigo',
+            themePreset: 'indigo',
+            display_mode: 'light',
+            displayMode: 'light',
+            custom_primary: '#4f46e5',
+            customPrimary: '#4f46e5',
+            radius_preset: 'lg',
+            radiusPreset: 'lg',
+            font_preset: 'verdana',
+            fontPreset: 'verdana',
+            save_button_theme: 'primary',
+            saveButtonTheme: 'primary',
+            save_button_custom_color: '#4f46e5',
+            saveButtonCustomColor: '#4f46e5',
+            cancel_button_theme: 'outline_neutral',
+            cancelButtonTheme: 'outline_neutral',
+            cancel_button_custom_color: '#e2e8f0',
+            cancelButtonCustomColor: '#e2e8f0',
+            freezeScreenPreset: 'obsidian',
+            freezeScreenCustom: '#000000',
+            freezeScreenOpacity: 0.45,
+            freezeScreenBlur: 'medium',
+            sidebarStyle: 'lyte-canvas',
+            sidebarActiveStyle: 'left-curve-gradient',
+            sidebarHoverStyle: 'left-curve-gradient',
+            sidebarHoverColor: '#4f46e5',
+            sidebarIconStyle: 'themed',
+            sidebarWidthPreset: 'balanced',
+            sidebarShowGroupLabels: true,
+            sidebarHeaderStyle: 'line',
+            fontSizePreset: 'normal',
+            contentWidthMode: 'full',
+            customContentWidth: 1440,
+            extra_settings: {},
+          };
         },
-      });
+        { jitterRatio: 0.1 }
+      );
+      return res.status(200).json({ success: true, data });
     } catch (err) {
       console.error('[LayoutsRoute] Theme fetch error:', err);
       return res.status(500).json({ success: false, error: { code: 'THEME_FETCH_ERROR', message: err.message } });
@@ -330,6 +349,7 @@ export function createLayoutsRouter(db, authenticate) {
         extra_settings: extra,
       };
 
+      await cache.del(`theme:${companyId}`);
       return res.status(200).json({ success: true, data: formatted, message: 'Theme settings updated.' });
     } catch (err) {
       console.error('[LayoutsRoute] Theme save error:', err);

@@ -153,3 +153,21 @@ flowchart LR
 
 - **Benefits:** Clean 1-to-many fan-out (`Email`, `Stock`, `Stats`, `AuditLog` evolve and scale independently), replayable audit streams, and high resilience.
 - **Production Safeguards:** Use the **Transactional Outbox Pattern** (commit domain write + outbox row in the same SQL transaction, then publish asynchronously) so DB state and emitted events never diverge; propagate `correlationId` across every consumer for end-to-end tracing.
+
+
+---
+
+## 19. Codebase Architectural Mapping (Production Implementation Index)
+
+The table below maps the system design pillars to concrete modules implemented in this repository:
+
+| Pillar / Concept | Repository Modules | Key Guarantees & Env Controls |
+| --- | --- | --- |
+| **Isolated PDF Worker Pool & Bulkhead** | `server/services/pdfWorkerPool.js`, `server/workers/pdfRenderThread.js`, `server/services/documentEngine.js` | Warm singleton Puppeteer browser with idle sweep, `Semaphore` bulkhead (`PDF_MAX_CONCURRENT`, `PDF_MAX_QUEUE`), `CircuitBreaker`, and optional OS `worker_threads` (`ENABLE_PDF_WORKER_THREADS=true`) |
+| **Transactional Ledger & `CP` Guarantees** | `server/db/connection.js` (`withTransaction`), `server/routes/invoices.js`, `server/routes/payments.js`, `server/routes/credit_notes.js` | Atomic `BEGIN ... COMMIT` / `ROLLBACK` across multi-step numbering, ledger rows, payment allocations, refunds, and outbox event inserts |
+| **Timeouts, Jitter Retries & Circuit Breakers** | `server/lib/resilience.js`, `server/services/emailService.js`, `server/services/oidcService.js` | Strict `AbortSignal.timeout` (`fetchWithTimeout`), exponential backoff + full jitter (`retryWithJitter`), 3-state `CircuitBreaker` (`CLOSED -> OPEN -> HALF_OPEN`) |
+| **Cache-Aside Redis + Consistent Hashing** | `server/lib/cache.js`, `server/middleware/auth.js`, `server/routes/companies.js`, `server/routes/layouts.js`, `server/routes/templates.js`, `server/routes/documents.js` | Zero-dep RESP2 TCP/TLS client (`REDIS_URLS`/`REDIS_URL`), `ConsistentHashRing`, in-memory LRU fallback, `getScopedCache(db)` test isolation, single-flight anti-stampede lock, jittered TTLs |
+| **Transactional Outbox & Async Workers** | `V045__outbox_events_and_pdf_jobs.sql`, `server/services/outboxService.js`, `server/routes/documents.js`, `server/routes/communications.js` | `outbox_events` + `pdf_render_jobs`, `FOR UPDATE SKIP LOCKED` polling (`OUTBOX_POLL_INTERVAL_MS`), DLQ on max retries, `POST /api/v1/documents/generate-async` (`202 Accepted`) |
+| **DB Pool Tuning & Read-Replica Routing** | `server/db/connection.js` (`buildPoolConfig`, `queryRead`), `server/routes/reports.js`, `server/routes/dashboard.js` | Bounded `pg.Pool` (`DB_POOL_MAX`, `DB_POOL_MIN`, `DB_STATEMENT_TIMEOUT_MS`), optional `READ_REPLICA_DATABASE_URL`, transaction primary affinity |
+| **Declarative Table Partitioning & BRIN** | `V046__partition_append_only_tables.sql`, `server/services/partitionManager.js`, `server/index.js` | Monthly `RANGE` partitions on `audit_events`, `stock_movements`, `workflow_executions` + auto-provisioning (`ensureMonthlyPartitions`); BRIN/composite indexes on `message_dispatches` & `in_app_notifications` |
+| **API Gateway, Edge Cache & Graceful Shutdown** | `server/app.js`, `server/middleware/security.js`, `server/index.js` | `/api/v1/ready` & `/readyz` (`503` while draining), `Vary` & `Cache-Control: private, no-store` on API responses, tenant-scoped rate limiting, 10s drain window (`stopOutboxWorker`, `closePdfWorkerPool`, `closeDb`) |

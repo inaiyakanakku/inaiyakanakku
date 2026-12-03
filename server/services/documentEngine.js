@@ -9,6 +9,7 @@ import { promisify } from 'util';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { buildUpiUri } from '../lib/upiHelper.js';
+import { renderHtmlWithPooledPuppeteer } from './pdfWorkerPool.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -3291,66 +3292,11 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
 }
 
 export async function renderHtmlWithPuppeteer(fullHtml, options = {}) {
-  const { pageSize = 'A4', orientation = 'PORTRAIT', timeoutMs = 25000 } = options;
-  let puppeteer = null;
-  try {
-    const mod = await import('puppeteer');
-    puppeteer = mod.default || mod;
-  } catch {
-    try {
-      const modCore = await import('puppeteer-core');
-      puppeteer = modCore.default || modCore;
-    } catch {
-      return null;
-    }
-  }
-
-  const chromePath = findChromiumExecutable();
-  const launchOptions = {
-    headless: true,
-    args: [
-      '--no-sandbox',
-      '--disable-setuid-sandbox',
-      '--disable-gpu',
-      '--disable-dev-shm-usage',
-      '--no-first-run',
-      '--font-render-hinting=medium',
-    ],
-    timeout: timeoutMs,
-  };
-  if (chromePath) {
-    launchOptions.executablePath = chromePath;
-  }
-
-  const browser = await puppeteer.launch(launchOptions);
-  try {
-    const page = await browser.newPage();
-    await page.setContent(fullHtml, {
-      waitUntil: ['load', 'networkidle0'],
-      timeout: timeoutMs,
-    });
-    await page.evaluateHandle('document.fonts.ready').catch(() => { });
-
-    const isLandscape = String(orientation || '').toLowerCase() === 'landscape';
-    const isA5 = String(pageSize || '').toUpperCase() === 'A5';
-    const isLetter = String(pageSize || '').toUpperCase() === 'LETTER';
-    const format = isA5 ? 'A5' : isLetter ? 'Letter' : 'A4';
-    const vpWidth = isLandscape ? 1123 : isA5 ? 559 : 794;
-    const vpHeight = isLandscape ? 794 : isA5 ? 794 : 1123;
-    await page.setViewport({ width: vpWidth, height: vpHeight });
-
-    const pdfBuffer = await page.pdf({
-      format,
-      landscape: isLandscape,
-      printBackground: true,
-      preferCSSPageSize: true,
-      margin: { top: 0, right: 0, bottom: 0, left: 0 },
-    });
-
-    return Buffer.isBuffer(pdfBuffer) ? pdfBuffer : Buffer.from(pdfBuffer);
-  } finally {
-    await browser.close().catch(() => { });
-  }
+  const chromePath = options.chromePath || findChromiumExecutable();
+  return renderHtmlWithPooledPuppeteer(fullHtml, {
+    ...options,
+    chromePath,
+  });
 }
 
 async function renderHtmlWithHeadlessChrome(chromePath, fullHtml, timeoutMs = 20000) {

@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { getScopedCache } from '../lib/cache.js';
 
 export function hashToken(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -72,49 +73,67 @@ export function createAuthMiddleware(db) {
       const requestedCompanyId = req.headers['x-company-id'] || session.active_company_id;
 
       if (requestedCompanyId) {
-        const membershipResult = await db.query(
-          `SELECT cm.company_id, cm.status AS membership_status,
-                  c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency, c.status AS company_status
-           FROM company_memberships cm
-           JOIN companies c ON cm.company_id = c.id
-           WHERE cm.user_id = $1 AND cm.company_id = $2;`,
-          [session.user_id, requestedCompanyId]
+        const cache = getScopedCache(db);
+        const authCacheKey = `auth:ctx:${session.user_id}:${requestedCompanyId}`;
+        const authCtx = await cache.getOrSet(
+          authCacheKey,
+          60,
+          async () => {
+            const membershipResult = await db.query(
+              `SELECT cm.company_id, cm.status AS membership_status,
+                      c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency, c.status AS company_status
+               FROM company_memberships cm
+               JOIN companies c ON cm.company_id = c.id
+               WHERE cm.user_id = $1 AND cm.company_id = $2;`,
+              [session.user_id, requestedCompanyId]
+            );
+
+            if (membershipResult.rows.length === 0) {
+              return null;
+            }
+            const m = membershipResult.rows[0];
+            if (m.membership_status !== 'ACTIVE' || m.company_status !== 'ACTIVE') {
+              return null;
+            }
+
+            const [permissionsResult, rolesResult] = await Promise.all([
+              db.query(
+                `SELECT DISTINCT rp.permission_key
+                 FROM user_role_assignments ura
+                 JOIN role_permissions rp ON ura.role_id = rp.role_id
+                 WHERE ura.company_id = $1 AND ura.user_id = $2;`,
+                [m.company_id, session.user_id]
+              ),
+              db.query(
+                `SELECT r.id, r.role_name, r.is_system
+                 FROM user_role_assignments ura
+                 JOIN roles r ON ura.role_id = r.id
+                 WHERE ura.company_id = $1 AND ura.user_id = $2;`,
+                [m.company_id, session.user_id]
+              ),
+            ]);
+
+            return {
+              company: {
+                id: m.company_id,
+                legalName: m.legal_name,
+                displayName: m.display_name,
+                countryCode: m.country_code,
+                timezone: m.timezone,
+                baseCurrency: m.base_currency,
+              },
+              permissions: permissionsResult.rows.map((r) => r.permission_key),
+              roles: rolesResult.rows.map((r) => r.role_name),
+            };
+          },
+          { jitterRatio: 0.1 }
         );
 
-        if (membershipResult.rows.length > 0) {
-          const m = membershipResult.rows[0];
-          if (m.membership_status === 'ACTIVE' && m.company_status === 'ACTIVE') {
-            req.company = {
-              id: m.company_id,
-              legalName: m.legal_name,
-              displayName: m.display_name,
-              countryCode: m.country_code,
-              timezone: m.timezone,
-              baseCurrency: m.base_currency,
-            };
-
-            // 3. Load user's permissions for this company
-            const permissionsResult = await db.query(
-              `SELECT DISTINCT rp.permission_key
-               FROM user_role_assignments ura
-               JOIN role_permissions rp ON ura.role_id = rp.role_id
-               WHERE ura.company_id = $1 AND ura.user_id = $2;`,
-              [req.company.id, req.user.id]
-            );
-
-            // Also load user roles for this company
-            const rolesResult = await db.query(
-              `SELECT r.id, r.role_name, r.is_system
-               FROM user_role_assignments ura
-               JOIN roles r ON ura.role_id = r.id
-               WHERE ura.company_id = $1 AND ura.user_id = $2;`,
-              [req.company.id, req.user.id]
-            );
-
-            req.permissions = new Set(permissionsResult.rows.map(r => r.permission_key));
-            req.roles = rolesResult.rows.map(r => r.role_name);
-            req.isOwner = req.roles.includes('Owner');
-          }
+        if (authCtx?.company) {
+          req.company = authCtx.company;
+          req.permissions = new Set(authCtx.permissions || []);
+          req.roles = authCtx.roles || [];
+          req.isOwner = req.roles.includes('Owner');
         }
       }
 

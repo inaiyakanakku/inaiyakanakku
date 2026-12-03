@@ -1,7 +1,10 @@
 import express from 'express';
 import QRCode from 'qrcode';
+import { withTransaction } from '../db/connection.js';
+import { getScopedCache } from '../lib/cache.js';
 import { buildUpiUri } from '../lib/upiHelper.js';
 import { requirePermission } from '../middleware/auth.js';
+import { publishOutboxEvent } from '../services/outboxService.js';
 import {
   escapeHtml,
   compileTemplateHtml,
@@ -18,28 +21,34 @@ export function createDocumentsRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
 
-  // Short-lived in-memory cache so POST /generate -> immediate GET /:id/download avoids re-spawning Chrome
-  const renderedPdfCache = new Map();
-  const cachePdfBuffer = (docId, pdfResult) => {
+  const appCache = getScopedCache(db);
+
+  // Distributed-ready PDF cache (Redis or in-memory LRU) so POST /generate -> GET /:id/download
+  // avoids re-spawning Chrome across requests or instances.
+  const cachePdfBuffer = async (docId, pdfResult) => {
     if (!docId || !pdfResult) return;
     const normalized = Buffer.isBuffer(pdfResult)
       ? { buffer: pdfResult, renderer: 'chromium' }
       : pdfResult;
     if (!normalized.buffer) return;
-    if (renderedPdfCache.size >= 20) {
-      const oldestKey = renderedPdfCache.keys().next().value;
-      if (oldestKey) renderedPdfCache.delete(oldestKey);
-    }
-    renderedPdfCache.set(docId, { ...normalized, expiresAt: Date.now() + 5 * 60 * 1000 });
+    await appCache.set(
+      `doc:pdf:${docId}`,
+      {
+        bufferBase64: normalized.buffer.toString('base64'),
+        renderer: normalized.renderer || 'chromium',
+      },
+      300,
+      { jitterRatio: 0.05 }
+    );
   };
-  const getCachedPdfResult = (docId) => {
-    const entry = renderedPdfCache.get(docId);
-    if (!entry) return null;
-    if (Date.now() > entry.expiresAt) {
-      renderedPdfCache.delete(docId);
-      return null;
-    }
-    return { buffer: entry.buffer, renderer: entry.renderer };
+  const getCachedPdfResult = async (docId) => {
+    if (!docId) return null;
+    const entry = await appCache.get(`doc:pdf:${docId}`);
+    if (!entry || !entry.bufferBase64) return null;
+    return {
+      buffer: Buffer.from(entry.bufferBase64, 'base64'),
+      renderer: entry.renderer || 'chromium',
+    };
   };
 
   // 1. GET /api/v1/documents - List generated documents with filters
@@ -114,9 +123,8 @@ export function createDocumentsRouter(db, authenticate) {
     }
   });
 
-  // 2. POST /api/v1/documents/render-jobs or /generate - Generate immutable document snapshot
-  router.post(['/render-jobs', '/generate'], requirePermission('documents:generate'), async (req, res, next) => {
-    try {
+  // Shared preparation helper for synchronous and async document generation
+  async function prepareCompiledDocumentContext(req) {
       const companyId = req.company.id;
       const userId = req.user.id;
       const {
@@ -131,9 +139,10 @@ export function createDocumentsRouter(db, authenticate) {
       } = req.body;
 
       if (!documentNumber || !documentNumber.trim()) {
-        return res.status(400).json({
-          error: { code: 'VALIDATION_FAILED', message: 'Document number is required.' },
-        });
+        return {
+          errorStatus: 400,
+          errorBody: { error: { code: 'VALIDATION_FAILED', message: 'Document number is required.' } },
+        };
       }
 
       // 1. Locate template (either by ID or default for this module)
@@ -164,12 +173,15 @@ export function createDocumentsRouter(db, authenticate) {
       }
 
       if (!template) {
-        return res.status(404).json({
-          error: {
-            code: 'NO_TEMPLATE_AVAILABLE',
-            message: `No active document template found for module "${moduleApiName}".`,
+        return {
+          errorStatus: 404,
+          errorBody: {
+            error: {
+              code: 'NO_TEMPLATE_AVAILABLE',
+              message: `No active document template found for module "${moduleApiName}".`,
+            },
           },
-        });
+        };
       }
 
       // 2. Get latest template version snapshot ID
@@ -700,12 +712,55 @@ export function createDocumentsRouter(db, authenticate) {
         }
       }
       const checksum = computeChecksum(compiledHtml);
+      return {
+        prepared: {
+          companyId,
+          userId,
+          moduleApiName,
+          recordId,
+          documentNumber: documentNumber.trim(),
+          documentPurpose,
+          template,
+          templateVersionId,
+          companyProfile,
+          fullContext,
+          finalPageSize,
+          finalFormat,
+          compiledHtml,
+          checksum,
+        },
+      };
+  }
+
+  // 2. POST /api/v1/documents/render-jobs or /generate - Generate immutable document snapshot
+  router.post(['/render-jobs', '/generate'], requirePermission('documents:generate'), async (req, res, next) => {
+    try {
+      const prep = await prepareCompiledDocumentContext(req);
+      if (prep.errorStatus) {
+        return res.status(prep.errorStatus).json(prep.errorBody);
+      }
+      const {
+        companyId,
+        userId,
+        moduleApiName,
+        recordId,
+        documentNumber,
+        documentPurpose,
+        template,
+        templateVersionId,
+        companyProfile,
+        fullContext,
+        finalPageSize,
+        finalFormat,
+        compiledHtml,
+        checksum,
+      } = prep.prepared;
 
       // 7. Render high-fidelity PDF bytes from compiled HTML
       const pdfResult = await generatePdfResult(compiledHtml, {
         pageSize: finalPageSize,
         orientation: template.orientation || 'PORTRAIT',
-        documentNumber: documentNumber.trim(),
+        documentNumber,
         companyName: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
         db,
       });
@@ -726,7 +781,7 @@ export function createDocumentsRouter(db, authenticate) {
           templateVersionId,
           moduleApiName,
           recordId,
-          documentNumber.trim(),
+          documentNumber,
           documentPurpose,
           finalPageSize,
           finalFormat,
@@ -739,7 +794,7 @@ export function createDocumentsRouter(db, authenticate) {
       );
 
       const document = insRes.rows[0];
-      cachePdfBuffer(document.id, pdfResult);
+      await cachePdfBuffer(document.id, pdfResult);
       const renderedHtmlForClient =
         pdfResult.renderer === 'chromium' ? undefined : await inlineHtmlAssetsForPdf(compiledHtml, db);
 
@@ -761,6 +816,122 @@ export function createDocumentsRouter(db, authenticate) {
           ...(renderedHtmlForClient ? { renderedHtml: renderedHtmlForClient } : {}),
           downloadUrl: `/api/v1/documents/${document.id}/download`,
           previewUrl: `/api/v1/documents/${document.id}/preview-html`,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 2b. POST /api/v1/documents/generate-async - Enqueue PDF rendering onto background outbox worker
+  router.post('/generate-async', requirePermission('documents:generate'), async (req, res, next) => {
+    try {
+      const prep = await prepareCompiledDocumentContext(req);
+      if (prep.errorStatus) {
+        return res.status(prep.errorStatus).json(prep.errorBody);
+      }
+      const {
+        companyId,
+        userId,
+        moduleApiName,
+        recordId,
+        documentNumber,
+        documentPurpose,
+        template,
+        templateVersionId,
+        companyProfile,
+        fullContext,
+        finalPageSize,
+        finalFormat,
+        compiledHtml,
+        checksum,
+      } = prep.prepared;
+
+      const job = await withTransaction(db, async (tx) => {
+        const jobRes = await tx.query(
+          `INSERT INTO pdf_render_jobs (
+             company_id, created_by, module_api_name, record_id,
+             document_number, template_id, status, payload
+           ) VALUES ($1, $2, $3, $4, $5, $6, 'QUEUED', $7::jsonb)
+           RETURNING *`,
+          [
+            companyId,
+            userId,
+            moduleApiName,
+            recordId,
+            documentNumber,
+            template.id,
+            JSON.stringify({
+              compiledHtml,
+              pageSize: finalPageSize,
+              orientation: template.orientation || 'PORTRAIT',
+              outputFormat: finalFormat,
+              documentNumber,
+              companyName: companyProfile.legal_name || 'AK Millet Snacks Private Limited',
+              templateId: template.id,
+              templateVersionId,
+              moduleApiName,
+              recordId,
+              documentPurpose,
+              checksum,
+              dataSnapshot: fullContext,
+              userId,
+            }),
+          ]
+        );
+        const createdJob = jobRes.rows[0];
+        await publishOutboxEvent(tx, {
+          companyId,
+          aggregateType: 'pdf_render_job',
+          aggregateId: createdJob.id,
+          eventType: 'DOCUMENT_PDF_JOB_REQUESTED',
+          deduplicationKey: `pdf-job:${createdJob.id}`,
+          payload: { jobId: createdJob.id, documentNumber },
+        });
+        return createdJob;
+      });
+
+      return res.status(202).json({
+        data: {
+          jobId: job.id,
+          status: job.status,
+          documentNumber: job.document_number,
+          statusUrl: `/api/v1/documents/jobs/${job.id}`,
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 2c. GET /api/v1/documents/jobs/:jobId - Poll async PDF job status
+  router.get('/jobs/:jobId', requirePermission('documents:view'), async (req, res, next) => {
+    try {
+      const companyId = req.company.id;
+      const { jobId } = req.params;
+
+      const jobRes = await db.query(
+        `SELECT id, company_id, module_api_name, record_id, document_number,
+                template_id, status, document_id, error_message, started_at, completed_at, created_at
+         FROM pdf_render_jobs
+         WHERE id = $1 AND company_id = $2`,
+        [jobId, companyId]
+      );
+      if (jobRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'PDF_JOB_NOT_FOUND', message: 'Async PDF job not found.' },
+        });
+      }
+      const job = jobRes.rows[0];
+      return res.status(200).json({
+        data: {
+          ...job,
+          ...(job.document_id
+            ? {
+                downloadUrl: `/api/v1/documents/${job.document_id}/download`,
+                previewUrl: `/api/v1/documents/${job.document_id}/preview-html`,
+              }
+            : {}),
         },
       });
     } catch (err) {
@@ -873,7 +1044,7 @@ export function createDocumentsRouter(db, authenticate) {
       }
 
       // Stream cached PDF buffer if recently generated, otherwise render from compiled HTML snapshot
-      let pdfResult = getCachedPdfResult(doc.id);
+      let pdfResult = await getCachedPdfResult(doc.id);
       if (!pdfResult) {
         pdfResult = await generatePdfResult(sanitizeDocumentHtml(doc.content_snapshot_html), {
           pageSize: doc.page_size,
@@ -882,7 +1053,7 @@ export function createDocumentsRouter(db, authenticate) {
           companyName: doc.company_name || 'AK Millet Snacks Private Limited',
           db,
         });
-        cachePdfBuffer(doc.id, pdfResult);
+        await cachePdfBuffer(doc.id, pdfResult);
       }
       const pdfBuffer = pdfResult.buffer;
 

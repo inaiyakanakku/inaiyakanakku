@@ -201,7 +201,8 @@ export function createRateLimiter({
       req.connection?.remoteAddress ||
       (req.connection ? req.ip : null) ||
       'unknown';
-    const key = `${keyPrefix}:${ip}`;
+    const tenantOrIp = req.company?.id ? `tenant:${req.company.id}:${ip}` : `ip:${ip}`;
+    const key = `${keyPrefix}:${tenantOrIp}`;
     const existing = buckets.get(key);
 
     if (!existing || existing.resetAt <= now) {

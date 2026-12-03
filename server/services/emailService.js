@@ -1,5 +1,27 @@
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
+import { CircuitBreaker, fetchWithTimeout, retryWithJitter } from '../lib/resilience.js';
+
+const brevoBreaker = new CircuitBreaker('email-brevo', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
+const resendBreaker = new CircuitBreaker('email-resend', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
+const smtpBreaker = new CircuitBreaker('email-smtp', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
+
+async function resilientProviderFetch(breaker, url, options, timeoutMs = 10000) {
+  return breaker.exec(() =>
+    retryWithJitter(
+      async () => {
+        const resp = await fetchWithTimeout(url, options, timeoutMs);
+        if (resp.status >= 500 || resp.status === 429) {
+          const err = new Error(`Upstream email API HTTP ${resp.status}`);
+          err.status = resp.status;
+          throw err;
+        }
+        return resp;
+      },
+      { maxRetries: 2, baseDelayMs: 200, maxDelayMs: 1500 }
+    )
+  );
+}
 
 export const DEFAULT_SENDER_EMAIL = 'kanakkupro@gmail.com';
 export const DEFAULT_SENDER_NAME = 'Kanakku Pro';
@@ -509,23 +531,28 @@ export async function sendEmail(
   // 1. Brevo REST API
   if (cfg.provider === 'BREVO') {
     try {
-      const response = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'api-key': cfg.apiKey,
+      const response = await resilientProviderFetch(
+        brevoBreaker,
+        'https://api.brevo.com/v3/smtp/email',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'api-key': cfg.apiKey,
+          },
+          body: JSON.stringify({
+            sender: { name: cfg.fromName, email: cfg.fromEmail },
+            to: [{ email: to, ...(toName ? { name: toName } : {}) }],
+            replyTo: { email: cfg.replyTo, name: cfg.fromName },
+            subject: subject || '(No Subject)',
+            htmlContent: trackedHtml,
+            textContent: text || undefined,
+            tags: trackingToken ? [trackingToken] : undefined,
+            headers: trackingToken ? { 'X-Mailin-custom': trackingToken } : undefined,
+          }),
         },
-        body: JSON.stringify({
-          sender: { name: cfg.fromName, email: cfg.fromEmail },
-          to: [{ email: to, ...(toName ? { name: toName } : {}) }],
-          replyTo: { email: cfg.replyTo, name: cfg.fromName },
-          subject: subject || '(No Subject)',
-          htmlContent: trackedHtml,
-          textContent: text || undefined,
-          tags: trackingToken ? [trackingToken] : undefined,
-          headers: trackingToken ? { 'X-Mailin-custom': trackingToken } : undefined,
-        }),
-      });
+        10000
+      );
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -580,22 +607,27 @@ export async function sendEmail(
   // 2. Resend REST API
   if (cfg.provider === 'RESEND') {
     try {
-      const response = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${cfg.apiKey}`,
+      const response = await resilientProviderFetch(
+        resendBreaker,
+        'https://api.resend.com/emails',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${cfg.apiKey}`,
+          },
+          body: JSON.stringify({
+            from: `${cfg.fromName} <${cfg.fromEmail}>`,
+            to: [toName ? `${toName} <${to}>` : to],
+            reply_to: cfg.replyTo,
+            subject: subject || '(No Subject)',
+            html: trackedHtml,
+            text: text || undefined,
+            tags: trackingToken ? [{ name: 'tracking_token', value: trackingToken }] : undefined,
+          }),
         },
-        body: JSON.stringify({
-          from: `${cfg.fromName} <${cfg.fromEmail}>`,
-          to: [toName ? `${toName} <${to}>` : to],
-          reply_to: cfg.replyTo,
-          subject: subject || '(No Subject)',
-          html: trackedHtml,
-          text: text || undefined,
-          tags: trackingToken ? [{ name: 'tracking_token', value: trackingToken }] : undefined,
-        }),
-      });
+        10000
+      );
 
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -666,15 +698,21 @@ export async function sendEmail(
       socketTimeout: 15000,
     });
 
-    const info = await transporter.sendMail({
-      from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
-      to: toName ? `"${toName}" <${to}>` : to,
-      replyTo: cfg.replyTo,
-      subject: subject || '(No Subject)',
-      text,
-      html: trackedHtml,
-      attachments: Array.isArray(attachments) && attachments.length > 0 ? attachments : undefined,
-    });
+    const info = await smtpBreaker.exec(() =>
+      retryWithJitter(
+        () =>
+          transporter.sendMail({
+            from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
+            to: toName ? `"${toName}" <${to}>` : to,
+            replyTo: cfg.replyTo,
+            subject: subject || '(No Subject)',
+            text,
+            html: trackedHtml,
+            attachments: Array.isArray(attachments) && attachments.length > 0 ? attachments : undefined,
+          }),
+        { maxRetries: 1, baseDelayMs: 250, maxDelayMs: 1000 }
+      )
+    );
 
     return {
       sent: true,
@@ -717,9 +755,9 @@ export async function verifyEmailConnection(db, companyId) {
   }
 
   if (cfg.provider === 'BREVO') {
-    const res = await fetch('https://api.brevo.com/v3/account', {
+    const res = await fetchWithTimeout('https://api.brevo.com/v3/account', {
       headers: { 'api-key': cfg.apiKey },
-    });
+    }, 8000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       return { ok: false, provider: 'BREVO', message: err?.message || `Brevo returned HTTP ${res.status}` };
@@ -729,9 +767,9 @@ export async function verifyEmailConnection(db, companyId) {
   }
 
   if (cfg.provider === 'RESEND') {
-    const res = await fetch('https://api.resend.com/domains', {
+    const res = await fetchWithTimeout('https://api.resend.com/domains', {
       headers: { Authorization: `Bearer ${cfg.apiKey}` },
-    });
+    }, 8000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
       return { ok: false, provider: 'RESEND', message: err?.message || `Resend returned HTTP ${res.status}` };

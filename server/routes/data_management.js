@@ -225,7 +225,7 @@ export function createDataManagementRouter(db, authenticate) {
                   `INSERT INTO stock_movements (
                     company_id, movement_number, product_id, product_name, movement_type, quantity, unit_cost, notes
                   ) VALUES ($1, $2, $3, $4, 'OPENING_STOCK', $5, $6, 'Imported opening balance')
-                  ON CONFLICT (company_id, movement_number) DO NOTHING;`,
+                  ON CONFLICT DO NOTHING;`,
                   [companyId, movNum, prodId, String(row.name).trim(), stockQty, (isNaN(price) ? 100 : price) * 0.7]
                 );
               }

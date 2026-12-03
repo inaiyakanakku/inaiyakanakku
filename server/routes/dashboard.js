@@ -1,4 +1,5 @@
 import express from 'express';
+import { queryRead } from '../db/connection.js';
 
 export function createDashboardRouter(db, authenticate) {
   const router = express.Router();
@@ -111,13 +112,12 @@ export function createDashboardRouter(db, authenticate) {
     const companyId = req.company.id;
 
     try {
-      const usersCount = await db.query(`SELECT COUNT(*) AS c FROM company_memberships WHERE company_id = $1 AND status = 'ACTIVE';`, [companyId]);
-      const rolesCount = await db.query(`SELECT COUNT(*) AS c FROM roles WHERE company_id = $1 OR company_id IS NULL;`, [companyId]);
-      const auditToday = await db.query(
-        `SELECT COUNT(*) AS c FROM audit_events WHERE company_id = $1 AND occurred_at >= CURRENT_DATE;`,
-        [companyId]
-      );
-      const sequencesCount = await db.query(`SELECT COUNT(*) AS c FROM document_sequences WHERE company_id = $1;`, [companyId]);
+      const [usersCount, rolesCount, auditToday, sequencesCount] = await Promise.all([
+        queryRead(db, `SELECT COUNT(*) AS c FROM company_memberships WHERE company_id = $1 AND status = 'ACTIVE';`, [companyId]),
+        queryRead(db, `SELECT COUNT(*) AS c FROM roles WHERE company_id = $1 OR company_id IS NULL;`, [companyId]),
+        queryRead(db, `SELECT COUNT(*) AS c FROM audit_events WHERE company_id = $1 AND occurred_at >= CURRENT_DATE;`, [companyId]),
+        queryRead(db, `SELECT COUNT(*) AS c FROM document_sequences WHERE company_id = $1;`, [companyId]),
+      ]);
 
       return res.status(200).json({
         data: {

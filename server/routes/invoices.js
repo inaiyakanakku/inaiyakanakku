@@ -1,9 +1,11 @@
 import express from 'express';
 import QRCode from 'qrcode';
+import { withTransaction } from '../db/connection.js';
 import { buildUpiUri } from '../lib/upiHelper.js';
 import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { publishOutboxEvent } from '../services/outboxService.js';
 import { recordAudit } from '../middleware/audit.js';
 
 export function createInvoicesRouter(db, authenticate) {
@@ -273,174 +275,174 @@ export function createInvoicesRouter(db, authenticate) {
         });
       }
 
-      // Concurrency-safe invoice sequence generation (uses Settings -> Document Sequences when configured)
-      const invSeqAlloc = await allocateDocumentNumber(db, companyId, 'INVOICE', {
-        tableName: 'invoices',
-        numberColumn: 'invoice_number',
-        fallbackPrefix: `INV-${new Date().getFullYear()}-`,
-        fallbackPaddingWidth: 4,
-        manualNumber: req.body.invoiceNumber || null,
-      });
-      const invoiceNumber = invSeqAlloc.number;
+      const { invoiceNumber, createdInvoice } = await withTransaction(db, async (tx) => {
+        // Concurrency-safe invoice sequence generation (uses Settings -> Document Sequences when configured)
+        const invSeqAlloc = await allocateDocumentNumber(tx, companyId, 'INVOICE', {
+          tableName: 'invoices',
+          numberColumn: 'invoice_number',
+          fallbackPrefix: `INV-${new Date().getFullYear()}-`,
+          fallbackPaddingWidth: 4,
+          manualNumber: req.body.invoiceNumber || null,
+        });
+        const allocatedNumber = invSeqAlloc.number;
 
-      const total = calcResult.grandTotal;
-      const paid = parseFloat(amountPaid) || 0;
-      const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
+        const total = calcResult.grandTotal;
+        const paid = parseFloat(amountPaid) || 0;
+        const balance = Math.max(0, Math.round((total - paid) * 100) / 100);
 
-      let status = requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
+        let status = requestedStatus || (paid >= total && total > 0 ? 'PAID' : paid > 0 ? 'PARTIALLY_PAID' : 'ISSUED');
 
-      const effectiveBankName = bankDetails?.bankName || bankDetails?.bank_name || bankName || '';
+        const effectiveBankName = bankDetails?.bankName || bankDetails?.bank_name || bankName || '';
 
-      // 3. Generate Immutable Issue Snapshot
-      let issueSnapshot = null;
-      if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
-        const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
-        let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
-        let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
-        if (!effectiveQrUrl && rawUpiId) {
-          try {
-            const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
-            const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
-            effectiveQrData = buildUpiUri({
+        // 3. Generate Immutable Issue Snapshot
+        let issueSnapshot = null;
+        if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
+          const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
+          let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
+          let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
+          if (!effectiveQrUrl && rawUpiId) {
+            try {
+              const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
+              const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
+              effectiveQrData = buildUpiUri({
+                upiId: rawUpiId,
+                payeeName: payee,
+                amount: invTotal,
+                note: `Bill ${allocatedNumber}`,
+              });
+              effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
+            } catch (_) { }
+          }
+
+          issueSnapshot = {
+            snapshotVersion: '1.0',
+            issuedAt: new Date().toISOString(),
+            invoiceNumber: allocatedNumber,
+            placeOfSupply,
+            company: {
+              id: company.id,
+              name: company.name || company.legal_name,
+              legalName: company.legal_name,
+              gstin: company.gstin,
+            },
+            customer: {
+              id: customerId || null,
+              name: customerName.trim(),
+              placeOfSupply,
+            },
+            items: calcResult.items,
+            financials: {
+              subtotal: calcResult.subtotal,
+              extraDiscount: calcResult.extraDiscount,
+              totalDiscount: calcResult.totalDiscount,
+              grossTotalInclGst: calcResult.grossTotalInclGst,
+              hasTaxInclusiveItems: calcResult.hasTaxInclusiveItems,
+              cgstTotal: calcResult.cgstTotal,
+              sgstTotal: calcResult.sgstTotal,
+              igstTotal: calcResult.igstTotal,
+              taxTotal: calcResult.taxTotal,
+              roundOff: calcResult.roundOff,
+              grandTotal: calcResult.grandTotal,
+              amountPaid: paid,
+              balanceDue: balance,
+            },
+            signature: {
+              id: signatureId,
+              name: signatureName,
+              imageUrl: signatureImageUrl,
+            },
+            banking: {
+              accountId: bankAccountId,
+              bankName: effectiveBankName,
+              bank_name: effectiveBankName,
+              accountNumber: bankDetails?.accountNumber || bankDetails?.account_number || '',
+              account_number: bankDetails?.accountNumber || bankDetails?.account_number || '',
+              ifsc: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+              ifsc_code: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
+              branch: bankDetails?.branch || '',
+              accountHolder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+              account_holder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
+              personName: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
+              person_name: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
               upiId: rawUpiId,
-              payeeName: payee,
-              amount: invTotal,
-              note: `Bill ${invoiceNumber}`,
-            });
-            effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
-          } catch (_) { }
+              upi_id: rawUpiId,
+              qrCodeUrl: effectiveQrUrl,
+              qr_code_url: effectiveQrUrl,
+              qrCodeData: effectiveQrData,
+              qr_code_data: effectiveQrData,
+              paymentMode,
+              paymentMethodId,
+            },
+          };
         }
 
-        issueSnapshot = {
-          snapshotVersion: '1.0',
-          issuedAt: new Date().toISOString(),
-          invoiceNumber,
-          placeOfSupply,
-          company: {
-            id: company.id,
-            name: company.name || company.legal_name,
-            legalName: company.legal_name,
-            gstin: company.gstin,
-          },
-          customer: {
-            id: customerId || null,
-            name: customerName.trim(),
+        const orgRecordId = await allocateOrgRecordId(companyId, 'invoices', tx);
+        const publicId = generatePublicId();
+
+        const insertRes = await tx.query(
+          `INSERT INTO invoices (
+            company_id, invoice_number, customer_id, customer_name, place_of_supply, issue_date, due_date,
+            status, subtotal, tax_total, discount_total, cgst_total, sgst_total, igst_total,
+            grand_total, amount_paid, balance_due, notes,
+            items, custom_headers, bank_account_id, bank_name, payment_mode,
+            signature_id, signature_name, signature_image_url, terms_conditions,
+            eway_bill, einvoice, round_off, extra_discount, tds_applicable, tcs_applicable,
+            issue_snapshot, public_id, org_record_id
+          ) VALUES (
+            $1, $2, $3, $4, $5, CURRENT_DATE, $6,
+            $7, $8, $9, $10, $11, $12, $13,
+            $14, $15, $16, $17,
+            $18, $19, $20, $21, $22,
+            $23, $24, $25, $26,
+            $27, $28, $29, $30, $31, $32,
+            $33, $34, $35
+          )
+          RETURNING *;`,
+          [
+            companyId,
+            allocatedNumber,
+            customerId || null,
+            customerName.trim(),
             placeOfSupply,
-          },
-          items: calcResult.items,
-          financials: {
-            subtotal: calcResult.subtotal,
-            extraDiscount: calcResult.extraDiscount,
-            totalDiscount: calcResult.totalDiscount,
-            grossTotalInclGst: calcResult.grossTotalInclGst,
-            hasTaxInclusiveItems: calcResult.hasTaxInclusiveItems,
-            cgstTotal: calcResult.cgstTotal,
-            sgstTotal: calcResult.sgstTotal,
-            igstTotal: calcResult.igstTotal,
-            taxTotal: calcResult.taxTotal,
-            roundOff: calcResult.roundOff,
-            grandTotal: calcResult.grandTotal,
-            amountPaid: paid,
-            balanceDue: balance,
-          },
-          signature: {
-            id: signatureId,
-            name: signatureName,
-            imageUrl: signatureImageUrl,
-          },
-          banking: {
-            accountId: bankAccountId,
-            bankName: effectiveBankName,
-            bank_name: effectiveBankName,
-            accountNumber: bankDetails?.accountNumber || bankDetails?.account_number || '',
-            account_number: bankDetails?.accountNumber || bankDetails?.account_number || '',
-            ifsc: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
-            ifsc_code: bankDetails?.ifsc || bankDetails?.ifsc_code || '',
-            branch: bankDetails?.branch || '',
-            accountHolder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
-            account_holder: bankDetails?.accountHolder || bankDetails?.account_holder || bankDetails?.personName || bankDetails?.person_name || '',
-            personName: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
-            person_name: bankDetails?.personName || bankDetails?.person_name || bankDetails?.accountHolder || bankDetails?.account_holder || '',
-            upiId: rawUpiId,
-            upi_id: rawUpiId,
-            qrCodeUrl: effectiveQrUrl,
-            qr_code_url: effectiveQrUrl,
-            qrCodeData: effectiveQrData,
-            qr_code_data: effectiveQrData,
+            dueDate || null,
+            status,
+            calcResult.subtotal,
+            calcResult.taxTotal,
+            calcResult.totalDiscount,
+            calcResult.cgstTotal,
+            calcResult.sgstTotal,
+            calcResult.igstTotal,
+            total,
+            paid,
+            balance,
+            notes,
+            JSON.stringify(calcResult.items || []),
+            JSON.stringify(customHeaders || {}),
+            bankAccountId,
+            effectiveBankName,
             paymentMode,
-            paymentMethodId,
-          },
-        };
-      }
+            signatureId,
+            signatureName,
+            signatureImageUrl,
+            termsConditions,
+            !!ewayBill,
+            !!einvoice,
+            calcResult.roundOff,
+            calcResult.extraDiscount,
+            !!tdsApplicable,
+            !!tcsApplicable,
+            issueSnapshot ? JSON.stringify(issueSnapshot) : null,
+            publicId,
+            orgRecordId,
+          ]
+        );
 
-      const orgRecordId = await allocateOrgRecordId(companyId, 'invoices', db);
-      const publicId = generatePublicId();
+        const invoiceRow = insertRes.rows[0];
 
-      const insertRes = await db.query(
-        `INSERT INTO invoices (
-          company_id, invoice_number, customer_id, customer_name, place_of_supply, issue_date, due_date,
-          status, subtotal, tax_total, discount_total, cgst_total, sgst_total, igst_total,
-          grand_total, amount_paid, balance_due, notes,
-          items, custom_headers, bank_account_id, bank_name, payment_mode,
-          signature_id, signature_name, signature_image_url, terms_conditions,
-          eway_bill, einvoice, round_off, extra_discount, tds_applicable, tcs_applicable,
-          issue_snapshot, public_id, org_record_id
-        ) VALUES (
-          $1, $2, $3, $4, $5, CURRENT_DATE, $6,
-          $7, $8, $9, $10, $11, $12, $13,
-          $14, $15, $16, $17,
-          $18, $19, $20, $21, $22,
-          $23, $24, $25, $26,
-          $27, $28, $29, $30, $31, $32,
-          $33, $34, $35
-        )
-        RETURNING *;`,
-        [
-          companyId,
-          invoiceNumber,
-          customerId || null,
-          customerName.trim(),
-          placeOfSupply,
-          dueDate || null,
-          status,
-          calcResult.subtotal,
-          calcResult.taxTotal,
-          calcResult.totalDiscount,
-          calcResult.cgstTotal,
-          calcResult.sgstTotal,
-          calcResult.igstTotal,
-          total,
-          paid,
-          balance,
-          notes,
-          JSON.stringify(calcResult.items || []),
-          JSON.stringify(customHeaders || {}),
-          bankAccountId,
-          effectiveBankName,
-          paymentMode,
-          signatureId,
-          signatureName,
-          signatureImageUrl,
-          termsConditions,
-          !!ewayBill,
-          !!einvoice,
-          calcResult.roundOff,
-          calcResult.extraDiscount,
-          !!tdsApplicable,
-          !!tcsApplicable,
-          issueSnapshot ? JSON.stringify(issueSnapshot) : null,
-          publicId,
-          orgRecordId,
-        ]
-      );
-
-      const createdInvoice = insertRes.rows[0];
-
-      // Auto-record payment if amount was collected upfront
-      if (paid > 0) {
-        try {
+        // Atomically auto-record upfront payment inside the same invoice transaction
+        if (paid > 0) {
           const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-          const paySeqAlloc = await allocateDocumentNumber(db, companyId, 'RECEIPT', {
+          const paySeqAlloc = await allocateDocumentNumber(tx, companyId, 'RECEIPT', {
             tableName: 'payments',
             numberColumn: 'payment_number',
             fallbackPrefix: `PAY-${todayStr}-`,
@@ -464,7 +466,7 @@ export function createInvoicesRouter(db, authenticate) {
             normalizedPaymentMethod = 'OTHER';
           }
 
-          await db.query(
+          await tx.query(
             `INSERT INTO payments (
               company_id, payment_number, customer_id, customer_name, invoice_id, invoice_number,
               amount, payment_method, reference_number, payment_date, status, notes
@@ -474,20 +476,38 @@ export function createInvoicesRouter(db, authenticate) {
               paymentNumber,
               customerId || null,
               customerName.trim(),
-              createdInvoice.id,
-              invoiceNumber,
+              invoiceRow.id,
+              allocatedNumber,
               paid,
               normalizedPaymentMethod,
-              `INV-PAY-${invoiceNumber}`,
-              `Collected for Invoice ${invoiceNumber} via ${paymentMode || normalizedPaymentMethod}`,
+              `INV-PAY-${allocatedNumber}`,
+              `Collected for Invoice ${allocatedNumber} via ${paymentMode || normalizedPaymentMethod}`,
             ]
           );
-        } catch (payErr) {
-          console.warn('[InvoicesRoute] Non-fatal error auto-recording payment:', payErr);
         }
-      }
 
-      // Update billing frequency for frequently billed products
+        // Publish outbox event atomically alongside invoice commit
+        await publishOutboxEvent(tx, {
+          companyId,
+          aggregateType: 'invoice',
+          aggregateId: invoiceRow.id,
+          eventType: 'INVOICE_CREATED',
+          deduplicationKey: `invoice-created:${invoiceRow.id}`,
+          payload: {
+            invoiceId: invoiceRow.id,
+            invoiceNumber: allocatedNumber,
+            customerId: invoiceRow.customer_id,
+            customerName: invoiceRow.customer_name,
+            grandTotal: total,
+            amountPaid: paid,
+            status,
+          },
+        });
+
+        return { invoiceNumber: allocatedNumber, createdInvoice: invoiceRow };
+      });
+
+      // Update billing frequency for frequently billed products (best-effort post-commit)
       if (Array.isArray(calcResult.items)) {
         for (const itm of calcResult.items) {
           const prodId = itm.productId;
@@ -566,22 +586,21 @@ export function createInvoicesRouter(db, authenticate) {
         });
       }
 
-      const updateRes = await db.query(
-        `UPDATE invoices
-         SET status = 'CANCELLED',
-             cancellation_reason = $1,
-             cancelled_at = now(),
-             updated_at = now()
-         WHERE company_id = $2 AND id = $3
-         RETURNING *;`,
-        [reason.trim(), companyId, invoice.id]
-      );
+      const cancelledInvoice = await withTransaction(db, async (tx) => {
+        const updateRes = await tx.query(
+          `UPDATE invoices
+           SET status = 'CANCELLED',
+               cancellation_reason = $1,
+               cancelled_at = now(),
+               updated_at = now()
+           WHERE company_id = $2 AND id = $3
+           RETURNING *;`,
+          [reason.trim(), companyId, invoice.id]
+        );
 
-      const cancelledInvoice = updateRes.rows[0];
+        const updatedRow = updateRes.rows[0];
 
-      // Audit event
-      try {
-        await db.query(
+        await tx.query(
           `INSERT INTO audit_events (
             company_id, actor_user_id, action, target_type, target_id, details
           ) VALUES ($1, $2, 'INVOICE_CANCELLED', 'invoices', $3, $4);`,
@@ -592,9 +611,22 @@ export function createInvoicesRouter(db, authenticate) {
             JSON.stringify({ invoiceNumber: invoice.invoice_number, reason: reason.trim() }),
           ]
         );
-      } catch (auditErr) {
-        console.warn('[InvoicesRoute] Audit logging error:', auditErr);
-      }
+
+        await publishOutboxEvent(tx, {
+          companyId,
+          aggregateType: 'invoice',
+          aggregateId: invoice.id,
+          eventType: 'INVOICE_CANCELLED',
+          deduplicationKey: `invoice-cancelled:${invoice.id}`,
+          payload: {
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoice_number,
+            reason: reason.trim(),
+          },
+        });
+
+        return updatedRow;
+      });
 
       return res.status(200).json({ data: serializeRecord(cancelledInvoice) });
     } catch (err) {

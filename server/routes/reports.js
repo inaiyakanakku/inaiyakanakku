@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { queryRead } from '../db/connection.js';
 
 export function createReportsRouter(db, authenticate) {
   const router = express.Router();
@@ -84,8 +85,9 @@ export function createReportsRouter(db, authenticate) {
 
       const invWhereClause = invoiceConditions.join(' AND ');
 
-      // Reconciled Executive Financial Metrics (Excluding CANCELLED invoices from sales)
-      const salesSummaryRes = await db.query(
+      // Reconciled Executive Financial Metrics (Routed to Read Replica when configured)
+      const salesSummaryRes = await queryRead(
+        db,
         `SELECT
           COUNT(*) FILTER (WHERE i.status != 'CANCELLED') AS valid_invoice_count,
           COALESCE(SUM(i.subtotal) FILTER (WHERE i.status != 'CANCELLED'), 0) AS total_taxable_sales,
@@ -114,7 +116,8 @@ export function createReportsRouter(db, authenticate) {
         paymentParams.push(endDate);
       }
 
-      const paymentsRes = await db.query(
+      const paymentsRes = await queryRead(
+        db,
         `SELECT
           COUNT(*) AS payment_count,
           COALESCE(SUM(p.amount), 0) AS total_collections_received,
@@ -128,7 +131,8 @@ export function createReportsRouter(db, authenticate) {
       );
 
       // Allocations total
-      const allocRes = await db.query(
+      const allocRes = await queryRead(
+        db,
         `SELECT COALESCE(SUM(pa.allocated_amount), 0) as total_allocated
          FROM payment_allocations pa
          JOIN payments p ON p.id = pa.payment_id
@@ -147,7 +151,8 @@ export function createReportsRouter(db, authenticate) {
 
       // 3.1 SALES REGISTER DETAILED REPORT
       if (reportKey === 'SALES_REGISTER_DETAILED') {
-        const rowsRes = await db.query(
+        const rowsRes = await queryRead(
+          db,
           `SELECT
             i.id,
             i.invoice_number,
@@ -174,7 +179,8 @@ export function createReportsRouter(db, authenticate) {
 
       // 3.2 GSTR-1 MONTHLY RETURN SUMMARY
       else if (reportKey === 'GST_GSTR1_SUMMARY') {
-        const allInvoicesRes = await db.query(
+        const allInvoicesRes = await queryRead(
+          db,
           `SELECT
             i.invoice_number,
             i.issue_date,

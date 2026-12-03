@@ -1,8 +1,15 @@
 import crypto from 'crypto';
+import { CircuitBreaker, fetchWithTimeout, retryWithJitter } from '../lib/resilience.js';
 
 const discoveryCache = new Map();
 const jwksCache = new Map();
 const CACHE_TTL_MS = 5 * 60 * 1000;
+const oidcBreaker = new CircuitBreaker('oidc-idp', {
+  failureThreshold: 4,
+  cooldownMs: 30000,
+  halfOpenMaxProbes: 1,
+  isFailure: (err) => !err?.status || err.status >= 500 || err.name === 'AbortError',
+});
 
 const JWT_ALG_TO_NODE_DIGEST = {
   RS256: { digest: 'RSA-SHA256', padding: undefined },
@@ -90,9 +97,18 @@ export async function fetchDiscoveryDocument(issuerUrl, fetchImpl = fetch) {
   }
 
   const discoveryUrl = `${normalized}/.well-known/openid-configuration`;
-  const res = await fetchImpl(discoveryUrl, {
-    headers: { Accept: 'application/json' },
-  });
+  const res = await oidcBreaker.exec(() =>
+    retryWithJitter(
+      async () => {
+        const r = await fetchWithTimeout(discoveryUrl, { headers: { Accept: 'application/json' } }, 8000, fetchImpl);
+        if (r.status >= 500) {
+          throw Object.assign(new Error(`OIDC discovery HTTP ${r.status}`), { status: r.status });
+        }
+        return r;
+      },
+      { maxRetries: 2, baseDelayMs: 150, maxDelayMs: 1000 }
+    )
+  );
   if (!res.ok) {
     throw new Error(`OIDC discovery request failed (${res.status}) for ${discoveryUrl}`);
   }
@@ -111,9 +127,18 @@ export async function fetchJwksKeys(jwksUri, fetchImpl = fetch, forceRefresh = f
     return cached.keys;
   }
 
-  const res = await fetchImpl(jwksUri, {
-    headers: { Accept: 'application/json' },
-  });
+  const res = await oidcBreaker.exec(() =>
+    retryWithJitter(
+      async () => {
+        const r = await fetchWithTimeout(jwksUri, { headers: { Accept: 'application/json' } }, 8000, fetchImpl);
+        if (r.status >= 500) {
+          throw Object.assign(new Error(`OIDC JWKS HTTP ${r.status}`), { status: r.status });
+        }
+        return r;
+      },
+      { maxRetries: 2, baseDelayMs: 150, maxDelayMs: 1000 }
+    )
+  );
   if (!res.ok) {
     throw new Error(`Failed to fetch OIDC JWKS (${res.status}) from ${jwksUri}`);
   }
@@ -243,14 +268,30 @@ export async function exchangeCodeForTokens({
     body.set('client_secret', clientSecret);
   }
 
-  const res = await fetchImpl(tokenEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Accept: 'application/json',
-    },
-    body: body.toString(),
-  });
+  const res = await oidcBreaker.exec(() =>
+    retryWithJitter(
+      async () => {
+        const r = await fetchWithTimeout(
+          tokenEndpoint,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/x-www-form-urlencoded',
+              Accept: 'application/json',
+            },
+            body: body.toString(),
+          },
+          10000,
+          fetchImpl
+        );
+        if (r.status >= 500) {
+          throw Object.assign(new Error(`OIDC token exchange HTTP ${r.status}`), { status: r.status });
+        }
+        return r;
+      },
+      { maxRetries: 1, baseDelayMs: 150, maxDelayMs: 800 }
+    )
+  );
   const json = await res.json().catch(() => ({}));
   if (!res.ok || !json?.id_token) {
     const errDetail = json?.error_description || json?.error || `HTTP ${res.status}`;

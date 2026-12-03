@@ -1,5 +1,10 @@
 import express from 'express';
 import crypto from 'crypto';
+import { getDbStats } from './db/connection.js';
+import { getAppCache } from './lib/cache.js';
+import { getCircuitBreakerSnapshot } from './lib/resilience.js';
+import { getPdfWorkerPoolStats } from './services/pdfWorkerPool.js';
+import { getOutboxWorkerStats } from './services/outboxService.js';
 import { createAuthMiddleware, requirePermission } from './middleware/auth.js';
 import {
   blockSensitiveStaticPaths,
@@ -43,6 +48,12 @@ import { createCustomizationTransfersRouter } from './routes/customizationTransf
 export function createApp(db, options = {}) {
   const app = express();
   const isProd = process.env.NODE_ENV === 'production';
+  let draining = Boolean(options.isDraining);
+
+  app.setDraining = (flag) => {
+    draining = Boolean(flag);
+  };
+  app.isDraining = () => Boolean(draining || (typeof options.isDrainingFn === 'function' && options.isDrainingFn()));
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -100,11 +111,69 @@ export function createApp(db, options = {}) {
     next(err);
   });
 
-  // Correlation ID & Request tracking
+  // Correlation ID, Request Tracking & Edge Cache-Control Guards
   app.use((req, res, next) => {
     req.id = req.headers['x-request-id'] || crypto.randomUUID();
     res.setHeader('X-Request-Id', req.id);
+    if (req.path.startsWith('/api')) {
+      res.setHeader('Vary', 'Authorization, Accept-Encoding');
+      res.setHeader('Cache-Control', 'private, no-store');
+    }
     next();
+  });
+
+  // Load-balancer & Kubernetes Readiness Probe (returns 503 while draining or DB offline)
+  app.get(['/api/v1/ready', '/readyz'], async (req, res) => {
+    if (app.isDraining()) {
+      return res.status(503).json({
+        status: 'draining',
+        ready: false,
+        draining: true,
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    try {
+      const dbCheck = await db.query('SELECT 1 AS alive;');
+      const isAlive = dbCheck.rows.length > 0 && dbCheck.rows[0].alive === 1;
+      if (!isAlive) {
+        return res.status(503).json({
+          status: 'not_ready',
+          ready: false,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      if (isProd) {
+        return res.status(200).json({
+          status: 'ready',
+          ready: true,
+          draining: false,
+          timestamp: new Date().toISOString(),
+        });
+      }
+
+      return res.status(200).json({
+        status: 'ready',
+        ready: true,
+        draining: false,
+        timestamp: new Date().toISOString(),
+        database: getDbStats(db),
+        cache: getAppCache().getStats(),
+        circuitBreakers: getCircuitBreakerSnapshot(),
+        pdfWorkerPool: getPdfWorkerPoolStats(),
+        outboxWorker: getOutboxWorkerStats(),
+      });
+    } catch (err) {
+      return res.status(503).json({
+        status: 'not_ready',
+        ready: false,
+        error: {
+          code: 'DATABASE_DISCONNECTED',
+          message: 'Database readiness probe failed.',
+        },
+      });
+    }
   });
 
   const authenticate = createAuthMiddleware(db);

@@ -1,5 +1,6 @@
 import express from 'express';
 import crypto from 'crypto';
+import { withTransaction } from '../db/connection.js';
 import {
   allocateOrgRecordId,
   generatePublicId,
@@ -8,16 +9,17 @@ import {
   resolveCustomerId,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { publishOutboxEvent } from '../services/outboxService.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 
 export function createPaymentsRouter(db, authenticate) {
   const router = express.Router();
 
-  async function resolveCompanyInvoice(companyId, { invoiceId, invoiceNumber }, extraWhere = '') {
+  async function resolveCompanyInvoice(companyId, { invoiceId, invoiceNumber }, extraWhere = '', dbOrClient = db) {
     if (invoiceId) {
       const lookup = buildRecordLookup(invoiceId, '', 1);
       if (lookup.isValid) {
-        const res = await db.query(
+        const res = await dbOrClient.query(
           `SELECT * FROM invoices WHERE ${lookup.clause} AND company_id = $2${extraWhere};`,
           [lookup.param, companyId]
         );
@@ -25,7 +27,7 @@ export function createPaymentsRouter(db, authenticate) {
       }
     }
     if (invoiceNumber) {
-      const res = await db.query(
+      const res = await dbOrClient.query(
         `SELECT * FROM invoices WHERE invoice_number = $1 AND company_id = $2${extraWhere};`,
         [invoiceNumber, companyId]
       );
@@ -432,113 +434,135 @@ export function createPaymentsRouter(db, authenticate) {
 
       const unallocatedAmount = Math.max(0, totalPaymentAmount - totalAllocated);
 
-      // Generate sequence payment number (uses Settings -> Document Sequences RECEIPT when configured)
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const paySeqAlloc = await allocateDocumentNumber(db, companyId, 'RECEIPT', {
-        tableName: 'payments',
-        numberColumn: 'payment_number',
-        fallbackPrefix: `PAY-${todayStr}-`,
-        fallbackPaddingWidth: 4,
-        manualNumber: req.body.paymentNumber || null,
-      });
-      const paymentNumber = paySeqAlloc.number;
+      // Atomically allocate numbers, insert payment + allocations, update invoice balances, audit & outbox
+      const txResult = await withTransaction(db, async (tx) => {
+        // Generate sequence payment number (uses Settings -> Document Sequences RECEIPT when configured)
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const paySeqAlloc = await allocateDocumentNumber(tx, companyId, 'RECEIPT', {
+          tableName: 'payments',
+          numberColumn: 'payment_number',
+          fallbackPrefix: `PAY-${todayStr}-`,
+          fallbackPaddingWidth: 4,
+          manualNumber: req.body.paymentNumber || null,
+        });
+        const paymentNumber = paySeqAlloc.number;
 
-      const orgRecordId = await allocateOrgRecordId(companyId, 'payments', db);
-      const publicId = generatePublicId();
+        const orgRecordId = await allocateOrgRecordId(companyId, 'payments', tx);
+        const publicId = generatePublicId();
 
-      // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
-      const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, db);
+        // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
+        const resolvedCustomerId = await resolveCustomerId(companyId, customerId, customerName, tx);
 
-      // Insert payment record
-      const insertPaymentRes = await db.query(
-        `INSERT INTO payments (
-          company_id, payment_number, customer_id, customer_name,
-          invoice_id, invoice_number, amount, unallocated_amount,
-          payment_method, receiving_account_id, reference_number,
-          payment_date, status, source_type, idempotency_key, created_by_user_id, notes,
-          public_id, org_record_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, CURRENT_DATE), 'COMPLETED', $13, $14, $15, $16, $17, $18)
-        RETURNING *;`,
-        [
-          companyId,
-          paymentNumber,
-          resolvedCustomerId,
-          customerName.trim(),
-          validatedAllocations.length === 1 ? validatedAllocations[0].invoiceId : null,
-          validatedAllocations.length === 1 ? validatedAllocations[0].invoiceNumber : (validatedAllocations.length > 1 ? 'MULTI-INVOICE' : null),
-          totalPaymentAmount,
-          unallocatedAmount,
-          paymentMethod,
-          receivingAccountId || null,
-          referenceNumber.trim() || null,
-          paymentDate || null,
-          sourceType,
-          idempotencyKey,
-          userId,
-          notes,
-          publicId,
-          orgRecordId,
-        ]
-      );
-      const createdPayment = insertPaymentRes.rows[0];
-
-      // Insert allocations and update each invoice's amount_paid and balance_due
-      const insertedAllocations = [];
-      for (const alloc of validatedAllocations) {
-        const allocRes = await db.query(
-          `INSERT INTO payment_allocations (
-            company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes
-          ) VALUES ($1, $2, $3, $4, $5, $6)
+        // Insert payment record
+        const insertPaymentRes = await tx.query(
+          `INSERT INTO payments (
+            company_id, payment_number, customer_id, customer_name,
+            invoice_id, invoice_number, amount, unallocated_amount,
+            payment_method, receiving_account_id, reference_number,
+            payment_date, status, source_type, idempotency_key, created_by_user_id, notes,
+            public_id, org_record_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12, CURRENT_DATE), 'COMPLETED', $13, $14, $15, $16, $17, $18)
           RETURNING *;`,
           [
             companyId,
-            createdPayment.id,
-            alloc.invoiceId,
-            alloc.invoiceNumber,
-            alloc.allocatedAmount,
-            `Allocated from payment ${paymentNumber}`,
+            paymentNumber,
+            resolvedCustomerId,
+            customerName.trim(),
+            validatedAllocations.length === 1 ? validatedAllocations[0].invoiceId : null,
+            validatedAllocations.length === 1 ? validatedAllocations[0].invoiceNumber : (validatedAllocations.length > 1 ? 'MULTI-INVOICE' : null),
+            totalPaymentAmount,
+            unallocatedAmount,
+            paymentMethod,
+            receivingAccountId || null,
+            referenceNumber.trim() || null,
+            paymentDate || null,
+            sourceType,
+            idempotencyKey,
+            userId,
+            notes,
+            publicId,
+            orgRecordId,
           ]
         );
-        insertedAllocations.push(allocRes.rows[0]);
+        const createdPayment = insertPaymentRes.rows[0];
 
-        // Update invoice balance and status
-        await db.query(
-          `UPDATE invoices
-           SET amount_paid = amount_paid + $1,
-               balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
-               status = CASE 
-                 WHEN (amount_paid + $1) >= grand_total THEN 'PAID'
-                 WHEN (amount_paid + $1) > 0 THEN 'PARTIALLY_PAID'
-                 ELSE status
-               END,
-               updated_at = now()
-           WHERE id = $2;`,
-          [alloc.allocatedAmount, alloc.invoiceId]
+        // Insert allocations and update each invoice's amount_paid and balance_due
+        const insertedAllocations = [];
+        for (const alloc of validatedAllocations) {
+          const allocRes = await tx.query(
+            `INSERT INTO payment_allocations (
+              company_id, payment_id, invoice_id, invoice_number, allocated_amount, notes
+            ) VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING *;`,
+            [
+              companyId,
+              createdPayment.id,
+              alloc.invoiceId,
+              alloc.invoiceNumber,
+              alloc.allocatedAmount,
+              `Allocated from payment ${paymentNumber}`,
+            ]
+          );
+          insertedAllocations.push(allocRes.rows[0]);
+
+          // Update invoice balance and status
+          await tx.query(
+            `UPDATE invoices
+             SET amount_paid = amount_paid + $1,
+                 balance_due = GREATEST(0, grand_total - (amount_paid + $1)),
+                 status = CASE 
+                   WHEN (amount_paid + $1) >= grand_total THEN 'PAID'
+                   WHEN (amount_paid + $1) > 0 THEN 'PARTIALLY_PAID'
+                   ELSE status
+                 END,
+                 updated_at = now()
+             WHERE id = $2;`,
+            [alloc.allocatedAmount, alloc.invoiceId]
+          );
+        }
+
+        // Record Audit Event
+        await tx.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, 'payment.created', 'payment', $3, $4);`,
+          [
+            companyId,
+            userId,
+            createdPayment.id,
+            JSON.stringify({
+              paymentNumber,
+              amount: totalPaymentAmount,
+              paymentMethod,
+              allocatedCount: validatedAllocations.length,
+              unallocatedAmount,
+            })
+          ]
         );
-      }
 
-      // Record Audit Event
-      await db.query(
-        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-         VALUES ($1, $2, 'payment.created', 'payment', $3, $4);`,
-        [
+        // Publish Transactional Outbox event
+        await publishOutboxEvent(tx, {
           companyId,
-          userId,
-          createdPayment.id,
-          JSON.stringify({
+          aggregateType: 'payment',
+          aggregateId: createdPayment.id,
+          eventType: 'PAYMENT_RECORDED',
+          deduplicationKey: `payment-recorded:${createdPayment.id}`,
+          payload: {
+            paymentId: createdPayment.id,
             paymentNumber,
             amount: totalPaymentAmount,
             paymentMethod,
-            allocatedCount: validatedAllocations.length,
-            unallocatedAmount,
-          })
-        ]
-      );
+            customerId: resolvedCustomerId,
+            allocations: validatedAllocations,
+          },
+        });
+
+        return { createdPayment, insertedAllocations };
+      });
 
       return res.status(201).json({
         data: {
-          ...serializeRecord(createdPayment),
-          allocations: insertedAllocations,
+          ...serializeRecord(txResult.createdPayment),
+          allocations: txResult.insertedAllocations,
         }
       });
     } catch (err) {
@@ -597,71 +621,90 @@ export function createPaymentsRouter(db, authenticate) {
         });
       }
 
-      // Generate refund number
-      const refCountRes = await db.query(`SELECT COUNT(*) FROM payment_refunds WHERE company_id = $1;`, [companyId]);
-      const nextRefNum = parseInt(refCountRes.rows[0].count) + 1;
-      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-      const refundNumber = `REF-${todayStr}-${String(nextRefNum).padStart(4, '0')}`;
+      const refund = await withTransaction(db, async (tx) => {
+        // Generate refund number
+        const refCountRes = await tx.query(`SELECT COUNT(*) FROM payment_refunds WHERE company_id = $1;`, [companyId]);
+        const nextRefNum = parseInt(refCountRes.rows[0].count) + 1;
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const refundNumber = `REF-${todayStr}-${String(nextRefNum).padStart(4, '0')}`;
 
-      const refundOrgRecordId = await allocateOrgRecordId(companyId, 'payment_refunds', db);
-      const refundPublicId = generatePublicId();
+        const refundOrgRecordId = await allocateOrgRecordId(companyId, 'payment_refunds', tx);
+        const refundPublicId = generatePublicId();
 
-      // Insert refund record
-      const insertRefundRes = await db.query(
-        `INSERT INTO payment_refunds (
-          company_id, refund_number, payment_id, amount, reason, reference_number, status,
-          public_id, org_record_id
-        ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $7, $8)
-        RETURNING *;`,
-        [companyId, refundNumber, paymentInternalId, refundAmount, reason.trim(), referenceNumber || null, refundPublicId, refundOrgRecordId]
-      );
-      const refund = insertRefundRes.rows[0];
+        // Insert refund record
+        const insertRefundRes = await tx.query(
+          `INSERT INTO payment_refunds (
+            company_id, refund_number, payment_id, amount, reason, reference_number, status,
+            public_id, org_record_id
+          ) VALUES ($1, $2, $3, $4, $5, $6, 'COMPLETED', $7, $8)
+          RETURNING *;`,
+          [companyId, refundNumber, paymentInternalId, refundAmount, reason.trim(), referenceNumber || null, refundPublicId, refundOrgRecordId]
+        );
+        const createdRefund = insertRefundRes.rows[0];
 
-      // Revert allocations on affected invoices
-      const allocsRes = await db.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [paymentInternalId]);
-      let remainingToRevert = refundAmount;
+        // Revert allocations on affected invoices
+        const allocsRes = await tx.query(`SELECT * FROM payment_allocations WHERE payment_id = $1;`, [paymentInternalId]);
+        let remainingToRevert = refundAmount;
 
-      for (const alloc of allocsRes.rows) {
-        if (remainingToRevert <= 0) break;
-        const revertAmt = Math.min(parseFloat(alloc.allocated_amount), remainingToRevert);
+        for (const alloc of allocsRes.rows) {
+          if (remainingToRevert <= 0) break;
+          const revertAmt = Math.min(parseFloat(alloc.allocated_amount), remainingToRevert);
 
-        await db.query(
-          `UPDATE invoices
-           SET amount_paid = GREATEST(0, amount_paid - $1),
-               balance_due = LEAST(grand_total, balance_due + $1),
-               status = CASE 
-                 WHEN (amount_paid - $1) <= 0 THEN 'ISSUED'
-                 ELSE 'PARTIALLY_PAID'
-               END,
-               updated_at = now()
-           WHERE id = $2;`,
-          [revertAmt, alloc.invoice_id]
+          await tx.query(
+            `UPDATE invoices
+             SET amount_paid = GREATEST(0, amount_paid - $1),
+                 balance_due = LEAST(grand_total, balance_due + $1),
+                 status = CASE 
+                   WHEN (amount_paid - $1) <= 0 THEN 'ISSUED'
+                   ELSE 'PARTIALLY_PAID'
+                 END,
+                 updated_at = now()
+             WHERE id = $2;`,
+            [revertAmt, alloc.invoice_id]
+          );
+
+          remainingToRevert -= revertAmt;
+        }
+
+        // If entire payment amount refunded, update payment status
+        if (Math.abs(totalRefundedAlready + refundAmount - parseFloat(payment.amount)) < 0.01) {
+          await tx.query(`UPDATE payments SET status = 'REFUNDED' WHERE id = $1;`, [paymentInternalId]);
+        }
+
+        // Record Audit Event
+        await tx.query(
+          `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+           VALUES ($1, $2, 'payment.refunded', 'payment', $3, $4);`,
+          [
+            companyId,
+            userId,
+            paymentInternalId,
+            JSON.stringify({
+              refundNumber,
+              refundAmount,
+              reason,
+              originalPaymentNumber: payment.payment_number,
+            })
+          ]
         );
 
-        remainingToRevert -= revertAmt;
-      }
-
-      // If entire payment amount refunded, update payment status
-      if (Math.abs(totalRefundedAlready + refundAmount - parseFloat(payment.amount)) < 0.01) {
-        await db.query(`UPDATE payments SET status = 'REFUNDED' WHERE id = $1;`, [paymentInternalId]);
-      }
-
-      // Record Audit Event
-      await db.query(
-        `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
-         VALUES ($1, $2, 'payment.refunded', 'payment', $3, $4);`,
-        [
+        await publishOutboxEvent(tx, {
           companyId,
-          userId,
-          paymentInternalId,
-          JSON.stringify({
+          aggregateType: 'payment_refund',
+          aggregateId: createdRefund.id,
+          eventType: 'PAYMENT_REFUNDED',
+          deduplicationKey: `payment-refunded:${createdRefund.id}`,
+          payload: {
+            refundId: createdRefund.id,
             refundNumber,
+            paymentId: paymentInternalId,
             refundAmount,
-            reason,
-            originalPaymentNumber: payment.payment_number,
-          })
-        ]
-      );
+            reason: reason.trim(),
+          },
+        });
+
+        return createdRefund;
+      });
 
       return res.status(201).json({ data: serializeRecord(refund) });
     } catch (err) {

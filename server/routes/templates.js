@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import QRCode from 'qrcode';
+import { getScopedCache } from '../lib/cache.js';
 import { buildUpiUri } from '../lib/upiHelper.js';
 import { requirePermission } from '../middleware/auth.js';
 import {
@@ -55,6 +56,7 @@ async function sanitizeTemplateHtmlImages(html, companyId, db) {
 
 export function createTemplatesRouter(db, authenticate) {
   const router = express.Router();
+  const cache = getScopedCache(db);
 
   // 0a. Public GET /api/v1/templates/images/:id (Serve template image assets to browsers and PDF engines without requiring auth headers)
   router.get('/images/:id', async (req, res, next) => {
@@ -227,22 +229,47 @@ export function createTemplatesRouter(db, authenticate) {
       query += ` ORDER BY t.is_default DESC, t.updated_at DESC LIMIT $${pIdx++} OFFSET $${pIdx++}`;
       params.push(parseInt(limit, 10) || 50, parseInt(offset, 10) || 0);
 
-      const result = await db.query(query, params);
+      const hasFilters = Boolean(search && search.trim()) || parseInt(offset, 10) > 0 || (parseInt(limit, 10) || 50) !== 50;
+      const cacheKey = `templates:${companyId}:list:${rawModule || 'all'}:${purpose || 'all'}:${format || 'all'}:${status}`;
 
-      // Total count
-      const countRes = await db.query(
-        `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
-        [companyId]
-      );
+      const payload = hasFilters
+        ? await (async () => {
+            const result = await db.query(query, params);
+            const countRes = await db.query(
+              `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
+              [companyId]
+            );
+            return {
+              data: serializeRecord(result.rows),
+              pagination: {
+                total: parseInt(countRes.rows[0].count, 10),
+                limit: parseInt(limit, 10) || 50,
+                offset: parseInt(offset, 10) || 0,
+              },
+            };
+          })()
+        : await cache.getOrSet(
+            cacheKey,
+            120,
+            async () => {
+              const result = await db.query(query, params);
+              const countRes = await db.query(
+                `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
+                [companyId]
+              );
+              return {
+                data: serializeRecord(result.rows),
+                pagination: {
+                  total: parseInt(countRes.rows[0].count, 10),
+                  limit: parseInt(limit, 10) || 50,
+                  offset: parseInt(offset, 10) || 0,
+                },
+              };
+            },
+            { jitterRatio: 0.1 }
+          );
 
-      return res.status(200).json({
-        data: serializeRecord(result.rows),
-        pagination: {
-          total: parseInt(countRes.rows[0].count, 10),
-          limit: parseInt(limit, 10) || 50,
-          offset: parseInt(offset, 10) || 0,
-        },
-      });
+      return res.status(200).json(payload);
     } catch (err) {
       next(err);
     }
@@ -449,6 +476,7 @@ export function createTemplatesRouter(db, authenticate) {
         [companyId, template.id, resolvedContentHtml, contentCss, headerHtml, footerHtml, changeSummary, userId]
       );
 
+      await cache.delByPrefix(`templates:${companyId}:`);
       return res.status(201).json({ data: serializeRecord(template) });
     } catch (err) {
       next(err);
@@ -603,6 +631,7 @@ export function createTemplatesRouter(db, authenticate) {
         );
       }
 
+      await cache.delByPrefix(`templates:${companyId}:`);
       return res.status(200).json({ data: serializeRecord(updated) });
     } catch (err) {
       next(err);
@@ -681,6 +710,7 @@ export function createTemplatesRouter(db, authenticate) {
         [companyId, copy.id, copy.content_html, copy.content_css, copy.header_html, copy.footer_html, src.name, userId]
       );
 
+      await cache.delByPrefix(`templates:${companyId}:`);
       return res.status(201).json({ data: serializeRecord(copy) });
     } catch (err) {
       next(err);
@@ -1378,6 +1408,7 @@ export function createTemplatesRouter(db, authenticate) {
         });
       }
 
+      await cache.delByPrefix(`templates:${companyId}:`);
       return res.status(200).json({
         data: {
           id: delRes.rows[0].public_id || delRes.rows[0].id,

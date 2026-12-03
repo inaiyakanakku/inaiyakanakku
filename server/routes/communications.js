@@ -1,4 +1,5 @@
 import express from 'express';
+import { processPendingOutboxEvents } from '../services/outboxService.js';
 import crypto from 'crypto';
 import { requirePermission } from '../middleware/auth.js';
 import {
@@ -1076,6 +1077,56 @@ export function createCommunicationsRouter(db, authenticate) {
     } catch (err) {
       console.error('[CommunicationsRoute] Template delete error:', err);
       return res.status(500).json({ error: { code: 'TEMPLATE_DELETE_ERROR', message: 'Failed to delete template.' } });
+    }
+  });
+
+  // 12. GET /api/v1/communications/outbox - View tenant outbox event backlog & dead letters
+  router.get('/outbox', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit || '30', 10)));
+      const status = req.query.status ? String(req.query.status).toUpperCase() : null;
+
+      const listRes = await db.query(
+        `SELECT id, aggregate_type, aggregate_id, event_type, payload, status, attempts, max_attempts,
+                next_attempt_at, last_error, processed_at, created_at
+         FROM outbox_events
+         WHERE company_id = $1
+           ${status ? 'AND status = $3' : ''}
+         ORDER BY created_at DESC
+         LIMIT $2;`,
+        status ? [companyId, limit, status] : [companyId, limit]
+      );
+
+      const summaryRes = await db.query(
+        `SELECT status, COUNT(*)::int AS count
+         FROM outbox_events
+         WHERE company_id = $1
+         GROUP BY status;`,
+        [companyId]
+      );
+
+      return res.status(200).json({
+        data: {
+          events: listRes.rows,
+          summary: summaryRes.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Outbox list error:', err);
+      return res.status(500).json({ error: { code: 'OUTBOX_LIST_ERROR', message: 'Failed to inspect outbox events.' } });
+    }
+  });
+
+  // 13. POST /api/v1/communications/outbox/process - Trigger an immediate outbox relay batch
+  router.post('/outbox/process', async (req, res) => {
+    try {
+      const batchSize = Math.min(50, Math.max(1, parseInt(req.body?.batchSize || '20', 10)));
+      const result = await processPendingOutboxEvents(db, { batchSize });
+      return res.status(200).json({ data: result });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Outbox process error:', err);
+      return res.status(500).json({ error: { code: 'OUTBOX_PROCESS_ERROR', message: 'Failed to process outbox events.' } });
     }
   });
 

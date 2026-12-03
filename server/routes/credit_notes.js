@@ -1,4 +1,5 @@
 import express from 'express';
+import { withTransaction } from '../db/connection.js';
 import {
   allocateOrgRecordId,
   generatePublicId,
@@ -6,6 +7,7 @@ import {
   serializeRecord,
 } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
+import { publishOutboxEvent } from '../services/outboxService.js';
 
 export function createCreditNotesRouter(db, authenticate) {
   const router = express.Router();
@@ -126,78 +128,93 @@ export function createCreditNotesRouter(db, authenticate) {
 
       const normalizedNoteType = noteType.toUpperCase();
       const prefix = normalizedNoteType === 'DEBIT' ? 'DN' : 'CN';
-      const noteSeqAlloc = await allocateDocumentNumber(
-        db,
-        companyId,
-        normalizedNoteType === 'CREDIT' ? 'CREDIT_NOTE' : null,
-        {
-          tableName: 'credit_notes',
-          numberColumn: 'note_number',
-          fallbackFilterColumn: 'note_type',
-          fallbackFilterValue: normalizedNoteType,
-          fallbackPrefix: `${prefix}-${new Date().getFullYear()}-`,
-          fallbackPaddingWidth: 4,
-          manualNumber: req.body.noteNumber || null,
-        }
-      );
-      const noteNumber = noteSeqAlloc.number;
-
       const finalGrandTotal = grandTotal !== undefined ? parseFloat(grandTotal) : (parseFloat(subtotal) || 0) + (parseFloat(taxTotal) || 0);
 
-      const publicId = generatePublicId();
-      const orgRecordId = await allocateOrgRecordId(companyId, 'credit_notes', db);
-
-      const insertRes = await db.query(
-        `INSERT INTO credit_notes (
-          company_id, note_number, note_type, invoice_id, invoice_number,
-          customer_id, customer_name, issue_date, reason, reason_details,
-          items, subtotal, tax_total, grand_total, status, notes,
-          public_id, org_record_id
-        ) VALUES (
-          $1, $2, $3, $4, $5,
-          $6, $7, CURRENT_DATE, $8, $9,
-          $10, $11, $12, $13, 'ISSUED', $14,
-          $15, $16
-        )
-        RETURNING *;`,
-        [
+      const createdNote = await withTransaction(db, async (tx) => {
+        const noteSeqAlloc = await allocateDocumentNumber(
+          tx,
           companyId,
-          noteNumber,
-          noteType.toUpperCase(),
-          invoice.id,
-          invoice.invoice_number,
-          invoice.customer_id,
-          invoice.customer_name,
-          reason,
-          reasonDetails,
-          JSON.stringify(items || []),
-          parseFloat(subtotal) || 0,
-          parseFloat(taxTotal) || 0,
-          finalGrandTotal,
-          notes,
-          publicId,
-          orgRecordId,
-        ]
-      );
+          normalizedNoteType === 'CREDIT' ? 'CREDIT_NOTE' : null,
+          {
+            tableName: 'credit_notes',
+            numberColumn: 'note_number',
+            fallbackFilterColumn: 'note_type',
+            fallbackFilterValue: normalizedNoteType,
+            fallbackPrefix: `${prefix}-${new Date().getFullYear()}-`,
+            fallbackPaddingWidth: 4,
+            manualNumber: req.body.noteNumber || null,
+          }
+        );
+        const noteNumber = noteSeqAlloc.number;
 
-      const createdNote = insertRes.rows[0];
+        const publicId = generatePublicId();
+        const orgRecordId = await allocateOrgRecordId(companyId, 'credit_notes', tx);
 
-      // Audit event
-      try {
-        await db.query(
+        const insertRes = await tx.query(
+          `INSERT INTO credit_notes (
+            company_id, note_number, note_type, invoice_id, invoice_number,
+            customer_id, customer_name, issue_date, reason, reason_details,
+            items, subtotal, tax_total, grand_total, status, notes,
+            public_id, org_record_id
+          ) VALUES (
+            $1, $2, $3, $4, $5,
+            $6, $7, CURRENT_DATE, $8, $9,
+            $10, $11, $12, $13, 'ISSUED', $14,
+            $15, $16
+          )
+          RETURNING *;`,
+          [
+            companyId,
+            noteNumber,
+            normalizedNoteType,
+            invoice.id,
+            invoice.invoice_number,
+            invoice.customer_id,
+            invoice.customer_name,
+            reason,
+            reasonDetails,
+            JSON.stringify(items || []),
+            parseFloat(subtotal) || 0,
+            parseFloat(taxTotal) || 0,
+            finalGrandTotal,
+            notes,
+            publicId,
+            orgRecordId,
+          ]
+        );
+
+        const noteRow = insertRes.rows[0];
+
+        await tx.query(
           `INSERT INTO audit_events (
             company_id, actor_user_id, action, target_type, target_id, details
           ) VALUES ($1, $2, 'CREDIT_NOTE_CREATED', 'credit_notes', $3, $4);`,
           [
             companyId,
             req.user?.id || null,
-            createdNote.id,
+            noteRow.id,
             JSON.stringify({ noteNumber, invoiceNumber: invoice.invoice_number, noteType, grandTotal: finalGrandTotal }),
           ]
         );
-      } catch (auditErr) {
-        console.warn('[CreditNotesRoute] Audit logging error:', auditErr);
-      }
+
+        await publishOutboxEvent(tx, {
+          companyId,
+          aggregateType: 'credit_note',
+          aggregateId: noteRow.id,
+          eventType: 'CREDIT_NOTE_ISSUED',
+          deduplicationKey: `credit-note-issued:${noteRow.id}`,
+          payload: {
+            creditNoteId: noteRow.id,
+            noteNumber,
+            noteType: normalizedNoteType,
+            invoiceId: invoice.id,
+            invoiceNumber: invoice.invoice_number,
+            grandTotal: finalGrandTotal,
+          },
+        });
+
+        return noteRow;
+      });
 
       return res.status(201).json({ data: serializeRecord(createdNote) });
     } catch (err) {

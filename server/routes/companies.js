@@ -1,6 +1,7 @@
 import express from 'express';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
+import { getScopedCache } from '../lib/cache.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { validateGSTIN } from '../lib/gst.js';
@@ -8,6 +9,7 @@ import { validateUpiId } from '../lib/upiHelper.js';
 
 export function createCompaniesRouter(db, authenticate) {
   const router = express.Router();
+  const cache = getScopedCache(db);
 
   // Middleware to ensure caller has membership in the target company
   async function ensureCompanyAccess(req, res, next) {
@@ -89,6 +91,8 @@ export function createCompaniesRouter(db, authenticate) {
         ipAddress: req.ip
       });
 
+      await cache.del(`company:profile:${req.params.companyId}`);
+      await cache.delByPrefix('auth:ctx:');
       return res.status(200).json({ data: result.rows[0] });
     } catch (err) {
       console.error('[CompaniesRoute] Update company error:', err);
@@ -263,19 +267,27 @@ export function createCompaniesRouter(db, authenticate) {
   // 3. GET /api/v1/companies/:companyId/profile (Extended profile & address)
   router.get('/:companyId/profile', authenticate, ensureCompanyAccess, async (req, res) => {
     try {
-      const result = await db.query(
-        `SELECT cp.*, c.legal_name, c.display_name, c.base_currency, c.timezone, c.country_code
-         FROM companies c
-         LEFT JOIN company_profiles cp ON c.id = cp.company_id
-         WHERE c.id = $1;`,
-        [req.params.companyId]
+      const profile = await cache.getOrSet(
+        `company:profile:${req.params.companyId}`,
+        180,
+        async () => {
+          const result = await db.query(
+            `SELECT cp.*, c.legal_name, c.display_name, c.base_currency, c.timezone, c.country_code
+             FROM companies c
+             LEFT JOIN company_profiles cp ON c.id = cp.company_id
+             WHERE c.id = $1;`,
+            [req.params.companyId]
+          );
+          return result.rows[0] || null;
+        },
+        { jitterRatio: 0.1 }
       );
 
-      if (result.rows.length === 0) {
+      if (!profile) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Company not found.' } });
       }
 
-      return res.status(200).json({ data: result.rows[0] });
+      return res.status(200).json({ data: profile });
     } catch (err) {
       console.error('[CompaniesRoute] Get profile error:', err);
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch company profile.' } });
@@ -341,6 +353,8 @@ export function createCompaniesRouter(db, authenticate) {
         ipAddress: req.ip
       });
 
+      await cache.del(`company:profile:${req.params.companyId}`);
+      await cache.delByPrefix('auth:ctx:');
       return res.status(200).json({ data: result.rows[0] });
     } catch (err) {
       console.error('[CompaniesRoute] Update profile error:', err);
@@ -550,6 +564,8 @@ export function createCompaniesRouter(db, authenticate) {
         ipAddress: req.ip
       });
 
+      await cache.del(`company:profile:${req.params.companyId}`);
+      await cache.delByPrefix('auth:ctx:');
       return res.status(200).json({ data: result.rows[0] });
     } catch (err) {
       console.error('[CompaniesRoute] Update GST profile error:', err);
@@ -930,6 +946,7 @@ export function createCompaniesRouter(db, authenticate) {
         ipAddress: req.ip
       });
 
+      await cache.del(`auth:ctx:${userId}:${companyId}`);
       return res.status(200).json({ data: { success: true, userId, status, roleId } });
     } catch (err) {
       await db.exec('ROLLBACK;');
@@ -993,6 +1010,7 @@ export function createCompaniesRouter(db, authenticate) {
         ipAddress: req.ip
       });
 
+      await cache.del(`auth:ctx:${userId}:${companyId}`);
       return res.status(200).json({ data: { success: true, message: 'Member access removed successfully.' } });
     } catch (err) {
       await db.exec('ROLLBACK;');
