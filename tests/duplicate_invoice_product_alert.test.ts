@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import { findDuplicateInvoiceItem, type InvoiceItem } from '../src/components/views/CreateInvoiceView';
 
 describe('Duplicate Product Detection in Invoice Line Items', () => {
@@ -54,5 +56,21 @@ describe('Duplicate Product Detection in Invoice Line Items', () => {
       product_name: 'Wheat Bhadhusha 250g',
     });
     expect(match).toBeNull();
+  });
+
+  it('shows a single error alert dialog and cancels duplicate addition without qty adjustment buttons', () => {
+    const createInvoicePath = path.resolve(__dirname, '../src/components/views/CreateInvoiceView.tsx');
+    const content = fs.readFileSync(createInvoicePath, 'utf8');
+
+    const dupBlock = content.slice(
+      content.indexOf('const addItemFromProduct = (prod: any) => {'),
+      content.indexOf('const duplicateDialog =') > -1
+        ? content.indexOf('const duplicateDialog =')
+        : content.indexOf('const productName = prod.product_name')
+    );
+
+    expect(dupBlock).not.toContain('notifyWarning');
+    expect(content).toContain('Addition was cancelled — edit the existing row instead.');
+    expect(content).not.toContain('Increase Qty');
   });
 });

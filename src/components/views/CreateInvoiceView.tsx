@@ -423,10 +423,7 @@ export function CreateInvoiceView({
   const [duplicateProductAlert, setDuplicateProductAlert] = useState<{
     productName: string;
     rowNumber: number;
-    itemIndex: number;
-    itemId: string;
     existingQty: number;
-    qtyToAdd: number;
     unit: string;
     unitPrice: number;
     discountPercent: number;
@@ -691,28 +688,7 @@ export function CreateInvoiceView({
             billing_frequency: Number(p.billing_frequency || 0),
           }));
           setProducts(normalized);
-          // Default initial items ONLY when creating fresh (not editing)
-          if (!initialInvoice && normalized.length > 0) {
-            const first = normalized[0];
-            setItems([
-              {
-                id: 'item-1',
-                productId: first.id,
-                productName: first.product_name,
-                description: '',
-                hsnSac: first.hsn_code,
-                quantity: 2,
-                unit: first.unit_of_measure,
-                unitPrice: first.selling_price,
-                sellingPrice: first.selling_price,
-                taxPercent: isRegisteredGst ? Number(first.tax_rate || 0) : 0,
-                isTaxInclusive: isRegisteredGst ? Boolean(first.is_tax_inclusive) : false,
-                discountPercent: 0,
-                stock: 82,
-                total: 2 * first.selling_price,
-              },
-            ]);
-          } else if (initialInvoice && normalized.length > 0) {
+          if (initialInvoice && normalized.length > 0) {
             setItems((prev) =>
               prev.map((it) => {
                 if (it.isTaxInclusive !== undefined) return it;
@@ -924,7 +900,6 @@ export function CreateInvoiceView({
   const addItemFromProduct = (prod: any) => {
     const duplicate = findDuplicateInvoiceItem(items, prod);
     if (duplicate) {
-      const qtyToAdd = quickQty !== '' && Number(quickQty) > 0 ? Number(quickQty) : 1;
       const existingQty = Number(duplicate.item.quantity || 0);
       const existingUnit = duplicate.item.unit || prod.unit_of_measure || prod.unit_label || 'BOX';
       const existingName = duplicate.item.productName || prod.product_name || prod.name || 'Product Item';
@@ -932,24 +907,18 @@ export function CreateInvoiceView({
 
       setProductSearchQuery('');
       setStagedProduct(null);
+      setQuickQty(1);
       setProductDropdownOpen(false);
       setHighlightedItemId(duplicate.item.id);
       setDuplicateProductAlert({
         productName: existingName,
         rowNumber: duplicate.index + 1,
-        itemIndex: duplicate.index,
-        itemId: duplicate.item.id,
         existingQty,
-        qtyToAdd,
         unit: existingUnit,
         unitPrice: Number(duplicate.item.unitPrice || prod.selling_price || prod.unit_rate || 0),
         discountPercent: Number(duplicate.item.discountPercent || 0),
         lineTotal: existingTotal,
       });
-      notifyWarning(
-        `"${existingName}" is already in this invoice (Row #${duplicate.index + 1}).`,
-        `Current Qty: ${existingQty} ${existingUnit} • Line Total: ${currencySymbol}${existingTotal.toFixed(2)}. Update the quantity on that row instead.`
-      );
       return;
     }
 
@@ -3843,7 +3812,7 @@ export function CreateInvoiceView({
         </div>
       )}
 
-      {/* Duplicate Product Alert Dialog */}
+      {/* Duplicate Product Error Alert Dialog */}
       <Dialog
         open={Boolean(duplicateProductAlert)}
         onOpenChange={(open) => {
@@ -3854,15 +3823,15 @@ export function CreateInvoiceView({
           role="alertdialog"
           size="sm"
           title="Product Already in Invoice"
-          description="This product is already added as a line item. Edit the existing row or increase its quantity instead of adding a duplicate entry."
+          description="This product is already added as a line item. Addition was cancelled — edit the existing row instead."
         >
           {duplicateProductAlert && (
-            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 p-3.5 space-y-2 text-xs">
-              <div className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
-                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/30 p-3.5 space-y-2 text-xs">
+              <div className="flex items-center gap-2 font-semibold text-rose-900 dark:text-rose-200">
+                <AlertCircle className="h-4 w-4 text-rose-600 shrink-0" />
                 <span className="truncate">{duplicateProductAlert.productName}</span>
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-amber-900/85 dark:text-amber-200/85 pl-6">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-rose-900/85 dark:text-rose-200/85 pl-6">
                 <div>
                   <span className="text-muted-foreground">Invoice Row:</span>{' '}
                   <span className="font-semibold text-foreground">#{duplicateProductAlert.rowNumber}</span>
@@ -3897,27 +3866,11 @@ export function CreateInvoiceView({
           <DialogFooter>
             <Button
               type="button"
-              variant="outline"
+              variant="destructive"
               onClick={() => setDuplicateProductAlert(null)}
             >
-              Keep Existing Row
+              OK
             </Button>
-            {duplicateProductAlert && (
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  const nextQty = duplicateProductAlert.existingQty + duplicateProductAlert.qtyToAdd;
-                  updateItem(duplicateProductAlert.itemIndex, { quantity: nextQty });
-                  notifySuccess(
-                    `Updated "${duplicateProductAlert.productName}" (Row #${duplicateProductAlert.rowNumber}) quantity to ${nextQty} ${duplicateProductAlert.unit}.`
-                  );
-                  setDuplicateProductAlert(null);
-                }}
-              >
-                Increase Qty (+{duplicateProductAlert.qtyToAdd} {duplicateProductAlert.unit})
-              </Button>
-            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

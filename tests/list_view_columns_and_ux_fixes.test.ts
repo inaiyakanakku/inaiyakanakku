@@ -201,4 +201,10 @@ describe('List View Column Persistence & UX Fixes', () => {
     }
     expect(offenders).toEqual([]);
   });
+
+  it('10. CreateInvoiceView does not auto-add a default product when creating a new invoice', () => {
+    const content = fs.readFileSync(path.join(viewsDir, 'CreateInvoiceView.tsx'), 'utf8');
+    expect(content).not.toContain("id: 'item-1'");
+    expect(content).toContain('No items added yet. Use the search bar above to add products to this bill.');
+  });
 });
