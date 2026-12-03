@@ -68,15 +68,15 @@ function resolveResponsiveLayout(width: number): {
   rootPx: string;
   containerClass: string;
 } {
-  if (width <= 1300) {
+  if (width < 1220) {
     return {
-      rootPx: '15px',
-      containerClass: 'max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-10',
+      rootPx: '14.5px',
+      containerClass: 'max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10',
     };
   }
-  if (width <= 1500) {
+  if (width <= 1600) {
     return {
-      rootPx: '14px',
+      rootPx: '13px',
       containerClass: 'max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12',
     };
   }
