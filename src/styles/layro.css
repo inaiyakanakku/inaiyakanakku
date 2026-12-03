@@ -652,3 +652,31 @@ html:not([data-font]) [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6
 [data-font="lato"] [data-app-shell] .font-semibold:not(h1, h2, h3, h4, h5, h6, th, strong, b, button, [role="tab"], .btn-save, .font-bold, [data-canvas-paper] *, [contenteditable] *, .invoice-template-render-container *, .invoice-tab-preview-container *, .invoice-template-body-wrap *, .swipe-invoice-sheet *, .template-builder-preview-sheet *, [data-template-preview] *, [data-document-preview] *, [data-pdf-content] *) {
   font-weight: 400;
 }
+
+/* Public SaaS Landing Page — Inter / Manrope typography & brand palette scoped cleanly pre-login */
+html [data-landing-page],
+html [data-landing-page] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide) {
+  font-family: 'Inter', 'Manrope', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.light [data-landing-page],
+[data-landing-page]:not(.dark) {
+  --primary: #047857;
+  --primary-foreground: #FFFFFF;
+  --ring: rgba(4, 120, 87, 0.35);
+  --background: #F4F8F6;
+  --foreground: #11221C;
+  --card: #FFFFFF;
+  --card-foreground: #11221C;
+  --popover: #FFFFFF;
+  --popover-foreground: #11221C;
+  --border: #DFEAE4;
+  --input: #C6D8CE;
+  --muted: #ECF3EF;
+  --muted-foreground: #5E7268;
+  --muted-foreground-2: #3F5249;
+  --secondary: #DCFCE7;
+  --secondary-foreground: #047857;
+  --accent: #ECF3EF;
+  --accent-foreground: #11221C;
+}

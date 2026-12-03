@@ -1032,10 +1032,10 @@ export default function App() {
   // Theme & Appearance Synchronization across the entire application
   useEffect(() => {
     const isAuthenticatedSession = Boolean(token && user);
-    // Home / Sign-In / Sign-Up pages always use the brand Cyan/Teal + Orange theme;
+    // Home / Sign-In / Sign-Up pages use the finalized Emerald Ledger theme;
     // after login, the authenticated user's saved theme preset & custom color take effect.
-    const activeThemePreset = isAuthenticatedSession ? themePreset : 'cyan';
-    const activeCustomPrimary = isAuthenticatedSession ? customPrimary : '#0891b2';
+    const activeThemePreset = isAuthenticatedSession ? themePreset : 'emerald';
+    const activeCustomPrimary = isAuthenticatedSession ? customPrimary : '#047857';
     const activeSaveBtnTheme = isAuthenticatedSession ? saveButtonTheme : 'primary';
     const activeCancelBtnTheme = isAuthenticatedSession ? cancelButtonTheme : 'outline_neutral';
 
@@ -2447,14 +2447,14 @@ export default function App() {
     );
   }
 
-  // Render Authentication Screen & Full Marketing Landing Experience (Ocean Teal + Orange brand theme)
+  // Render Authentication Screen & Full Marketing Landing Experience (Emerald Ledger default)
   if (!token || !user) {
     return (
       <LandingAndAuthView
         theme={theme}
         setTheme={setTheme}
-        themePreset="cyan"
-        customPrimary="#0891b2"
+        themePreset="emerald"
+        customPrimary="#047857"
         authMode={authMode}
         setAuthMode={setAuthMode}
         handleLogin={handleLogin}
