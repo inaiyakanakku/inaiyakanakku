@@ -2437,7 +2437,7 @@ export default function App() {
           <img
             src={appLogoSrc}
             alt="Inaiya Kanakku — Billing + Business"
-            className="h-14 w-auto object-contain drop-shadow-sm select-none"
+            className="h-16 sm:h-20 w-auto object-contain drop-shadow-sm select-none"
             draggable={false}
           />
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-primary border-t-transparent" />

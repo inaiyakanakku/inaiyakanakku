@@ -68,18 +68,18 @@ function resolveResponsiveLayout(width: number): {
 } {
   if (width <= 1300) {
     return {
-      rootPx: '16px',
+      rootPx: '14.5px',
       containerClass: 'max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10',
     };
   }
   if (width <= 1450) {
     return {
-      rootPx: '18px',
+      rootPx: '15px',
       containerClass: 'max-w-[1480px] mx-auto px-5 sm:px-8 lg:px-12',
     };
   }
   return {
-    rootPx: '18px',
+    rootPx: '15.5px',
     containerClass: 'max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-14',
   };
 }
