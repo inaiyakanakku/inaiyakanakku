@@ -115,19 +115,19 @@ export function resolveEffectiveBrandPreset(themePreset?: string, customPrimary?
 export function getBrandLogoSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
   const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
   const mode = isDark ? 'dark' : 'light';
-  return `/themes/logo-${preset}-${mode}.png?v=5`;
+  return `/themes/logo-${preset}-${mode}.png?v=6`;
 }
 
 export function getBrandIconSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
   const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
   const mode = isDark ? 'dark' : 'light';
-  return `/themes/icon-${preset}-${mode}.png?v=5`;
+  return `/themes/icon-${preset}-${mode}.png?v=6`;
 }
 
 export function getBrandFaviconSrc(themePreset?: string, isDark = false, size: 16 | 32 = 32, customPrimary?: string): string {
   const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
   const mode = isDark ? 'dark' : 'light';
-  return `/themes/favicon-${preset}-${mode}-${size}.png?v=5`;
+  return `/themes/favicon-${preset}-${mode}-${size}.png?v=6`;
 }
 
 // Dynamic client-side tint cache for arbitrary Custom Brand Colors

@@ -450,7 +450,7 @@ export function LandingAndAuthView({
             <img
               src={logoSrc}
               alt="INAIYA KANAKKU — இணையக் கணக்கு"
-              className="h-9 sm:h-10 w-auto object-contain select-none"
+              className="h-11 sm:h-12 w-auto object-contain select-none"
               draggable={false}
             />
             <span className="hidden sm:inline-block h-5 w-px bg-border" aria-hidden />
@@ -1614,7 +1614,7 @@ export function LandingAndAuthView({
               <img
                 src={logoSrc}
                 alt="INAIYA KANAKKU — இணையக் கணக்கு"
-                className="h-8 w-auto object-contain"
+                className="h-9 sm:h-10 w-auto object-contain"
               />
               <span className="text-border">|</span>
               <span className="text-[0.8438rem] font-medium text-foreground">
