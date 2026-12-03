@@ -62,6 +62,7 @@ import {
   Mail,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useThemeBrandAssets } from '@/lib/brandTheme';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Badge } from '../ui/badge';
@@ -410,6 +411,12 @@ export function SettingsView({
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
+  const isDarkThemeSurface = theme === 'dark' || sidebarStyle === 'contrast';
+  const { logoSrc: themePreviewLogoSrc, iconSrc: themePreviewIconSrc } = useThemeBrandAssets({
+    themePreset,
+    isDark: isDarkThemeSurface,
+    customPrimary,
+  });
   const [savingPosToggle, setSavingPosToggle] = useState(false);
   const [localPosEnabled, setLocalPosEnabled] = useState<boolean>(posBillingEnabled);
   const [localGstCompliance, setLocalGstCompliance] = useState<GstComplianceConfig>(gstComplianceConfig);
@@ -4744,7 +4751,16 @@ export function SettingsView({
 
                         {/* Curated Modern Theme Presets: Dropdown list showing selected alone in UI */}
                         {(() => {
-                          const currentPreset = THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
+                          const currentPreset =
+                            themePreset === 'custom'
+                              ? {
+                                  id: 'custom',
+                                  name: 'Custom Brand Color',
+                                  primaryHex: customPrimary || '#4f46e5',
+                                  accentHex: customPrimary || '#818cf8',
+                                  badge: 'Custom',
+                                }
+                              : THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
                           return (
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
                               <label className="text-xs font-semibold text-foreground">Curated Theme Preset</label>
@@ -4823,16 +4839,53 @@ export function SettingsView({
                             <input
                               type="color"
                               value={customPrimary}
-                              onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                              onChange={(e) => {
+                                setThemePreset && setThemePreset('custom');
+                                setCustomPrimary && setCustomPrimary(e.target.value);
+                              }}
                               className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
                             />
                             <input
                               type="text"
                               value={customPrimary}
-                              onChange={(e) => setCustomPrimary && setCustomPrimary(e.target.value)}
+                              onChange={(e) => {
+                                setThemePreset && setThemePreset('custom');
+                                setCustomPrimary && setCustomPrimary(e.target.value);
+                              }}
                               placeholder="#4f46e5"
                               className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
                             />
+                          </div>
+                        </div>
+
+                        {/* Live Matched Logo & Browser Title Icon Preview */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
+                          <div>
+                            <div className="text-xs font-semibold text-foreground">Matched Theme Logo &amp; Title Icon</div>
+                            <div className="text-[11px] text-muted-foreground">Sidebar logo and browser tab icon update automatically with your active theme.</div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div
+                              className="px-3 py-1.5 rounded-lg border border-border flex items-center gap-2.5 shadow-2xs"
+                              style={{ background: isDarkThemeSurface ? '#0f172a' : '#ffffff' }}
+                            >
+                              <img
+                                src={themePreviewLogoSrc}
+                                alt="Matched Theme Logo"
+                                className="h-7 w-auto object-contain"
+                              />
+                            </div>
+                            <div
+                              className="p-1.5 rounded-lg border border-border flex items-center justify-center shadow-2xs"
+                              title="Browser Tab Title Icon"
+                              style={{ background: theme === 'dark' ? '#0f172a' : '#ffffff' }}
+                            >
+                              <img
+                                src={themePreviewIconSrc}
+                                alt="Matched Title Icon"
+                                className="h-6 w-6 object-contain"
+                              />
+                            </div>
                           </div>
                         </div>
                       </div>

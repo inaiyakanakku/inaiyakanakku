@@ -31,10 +31,13 @@ import { appAlert } from '@/lib/appDialog';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
+import { useThemeBrandAssets } from '@/lib/brandTheme';
 
 export interface LandingAndAuthViewProps {
   theme: 'dark' | 'light';
   setTheme: (theme: 'dark' | 'light') => void;
+  themePreset?: string;
+  customPrimary?: string;
   authMode: 'login' | 'register';
   setAuthMode: (mode: 'login' | 'register') => void;
   handleLogin: (creds: { email: string; password: string }) => Promise<void>;
@@ -63,6 +66,8 @@ export interface LandingAndAuthViewProps {
 export function LandingAndAuthView({
   theme,
   setTheme,
+  themePreset,
+  customPrimary,
   authMode,
   setAuthMode,
   handleLogin,
@@ -82,6 +87,16 @@ export function LandingAndAuthView({
   oidcConfig,
   ssoError,
 }: LandingAndAuthViewProps) {
+  const effectivePreset =
+    themePreset || (typeof window !== 'undefined' ? localStorage.getItem('app-theme-preset') || 'indigo' : 'indigo');
+  const effectiveCustomPrimary =
+    customPrimary || (typeof window !== 'undefined' ? localStorage.getItem('app-custom-primary') || '#4f46e5' : '#4f46e5');
+  const { logoSrc, iconSrc } = useThemeBrandAssets({
+    themePreset: effectivePreset,
+    isDark: theme === 'dark',
+    customPrimary: effectiveCustomPrimary,
+  });
+
   // Compact landing page login state
   const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
   const [loginPassword, setLoginPassword] = useState('Password123!');
@@ -156,8 +171,8 @@ export function LandingAndAuthView({
           {/* Left: Brand Logo + India Country Pill */}
           <div className="flex items-center gap-3 sm:gap-4">
             <img
-              src={theme === 'dark' ? '/kanakku-logo-dark.png' : '/kanakku-logo-full.png'}
-              alt="Kanakku Pro — Smart Billing & GST Invoicing"
+              src={logoSrc}
+              alt="Inaiya Kanakku — Billing + Business"
               className="h-10 sm:h-11 w-auto object-contain select-none cursor-pointer"
               draggable={false}
               onClick={() => {
@@ -313,7 +328,7 @@ export function LandingAndAuthView({
                   <div className="flex items-center justify-between border-b border-border pb-2">
                     <div className="flex items-center gap-2">
                       <img
-                        src="/kanakku-icon.png"
+                        src={iconSrc}
                         alt="Logo"
                         className="h-6 w-6 rounded object-contain shadow-2xs"
                       />
@@ -1237,12 +1252,12 @@ export function LandingAndAuthView({
           <div className="flex flex-col md:flex-row items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <img
-                src={theme === 'dark' ? '/kanakku-logo-dark.png' : '/kanakku-logo-full.png'}
-                alt="Kanakku Pro"
+                src={logoSrc}
+                alt="Inaiya Kanakku — Billing + Business"
                 className="h-8 w-auto object-contain"
               />
               <span className="text-muted-foreground">|</span>
-              <span className="text-[11px] text-muted-foreground">Smart GST Billing &amp; Inventory Platform</span>
+              <span className="text-[11px] text-muted-foreground">Billing + Business Platform</span>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-[11px]">
               <a href="mailto:kanakkupro@gmail.com" className="hover:text-primary transition-colors flex items-center gap-1">

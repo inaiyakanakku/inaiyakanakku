@@ -79,6 +79,7 @@ import {
 } from 'lucide-react';
 
 import { cn, getCurrencySymbol } from '@/lib/utils';
+import { syncDocumentThemeBranding, useThemeBrandAssets } from '@/lib/brandTheme';
 import {
   Sidebar,
   SidebarDrawer,
@@ -1137,6 +1138,9 @@ export default function App() {
     document.documentElement.style.setProperty('--app-content-custom-width', `${customContentWidth}px`);
     localStorage.setItem('app-content-width', contentWidthMode);
     localStorage.setItem('app-content-custom-width', String(customContentWidth));
+
+    // 9. Keep browser tab title image (favicon) & meta theme-color matched to active theme
+    syncDocumentThemeBranding({ theme, themePreset, customPrimary });
   }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode, customContentWidth]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
@@ -2340,14 +2344,26 @@ export default function App() {
     return 'member';
   };
 
+  const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
+  const { logoSrc: appLogoSrc } = useThemeBrandAssets({
+    themePreset,
+    isDark: theme === 'dark',
+    customPrimary,
+  });
+  const { logoSrc: sidebarLogoSrc, iconSrc: sidebarIconSrc } = useThemeBrandAssets({
+    themePreset,
+    isDark: isDarkSidebar,
+    customPrimary,
+  });
+
   // Render Loading Splash
   if (initializing) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-background text-foreground">
         <div className="flex flex-col items-center gap-4">
           <img
-            src={theme === 'dark' ? '/kanakku-logo-dark.png' : '/kanakku-logo-full.png'}
-            alt="Kanakku Pro"
+            src={appLogoSrc}
+            alt="Inaiya Kanakku — Billing + Business"
             className="h-14 w-auto object-contain drop-shadow-sm select-none"
             draggable={false}
           />
@@ -2364,6 +2380,8 @@ export default function App() {
       <LandingAndAuthView
         theme={theme}
         setTheme={setTheme}
+        themePreset={themePreset}
+        customPrimary={customPrimary}
         authMode={authMode}
         setAuthMode={setAuthMode}
         handleLogin={handleLogin}
@@ -2385,8 +2403,6 @@ export default function App() {
       />
     );
   }
-
-  const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
 
   const sidebarModuleIcons: Record<string, React.ReactNode> = {
     customers: <Users className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />,
@@ -2561,8 +2577,8 @@ export default function App() {
         header={
           <div className="flex items-center min-w-0 py-2.5 px-3">
             <img
-              src={isDarkSidebar ? '/kanakku-logo-dark.png' : '/kanakku-logo-full.png'}
-              alt="Kanakku Pro — Billing & Inventory"
+              src={sidebarLogoSrc}
+              alt="Inaiya Kanakku — Billing + Business"
               className="h-10 w-auto max-w-[200px] object-contain object-left drop-shadow-xs select-none"
               draggable={false}
             />
@@ -2594,16 +2610,16 @@ export default function App() {
             {sidebarCollapsed ? (
               /* Collapsed: brand app icon */
               <img
-                src={isDarkSidebar ? '/kanakku-icon-dark.png' : '/kanakku-icon-light.png'}
-                alt="Kanakku Pro"
+                src={sidebarIconSrc}
+                alt="Inaiya Kanakku"
                 className="h-10 w-10 shrink-0 object-contain drop-shadow-xs mx-auto transition-transform hover:scale-105 select-none"
                 draggable={false}
               />
             ) : (
               /* Expanded: prominent, clear, theme-matched brand logo */
               <img
-                src={isDarkSidebar ? '/kanakku-logo-dark.png' : '/kanakku-logo-full.png'}
-                alt="Kanakku Pro — Billing & Inventory"
+                src={sidebarLogoSrc}
+                alt="Inaiya Kanakku — Billing + Business"
                 className="h-11 w-auto max-w-[215px] object-contain object-left drop-shadow-xs transition-all select-none"
                 draggable={false}
               />
