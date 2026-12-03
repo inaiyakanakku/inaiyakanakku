@@ -277,7 +277,7 @@ export function Sidebar({
           data-collapsed={collapsed || undefined}
           style={{ "--sidebar-width": `${width}px`, "--sidebar-rail": `${railWidth}px`, ...style } as React.CSSProperties}
           className={cn(
-            "flex h-full flex-col bg-[var(--sidebar-bg,var(--card))] text-foreground transition-[width] duration-200 ease-out",
+            "flex h-full shrink-0 flex-col bg-[var(--sidebar-bg,var(--card))] text-foreground transition-[width] duration-200 ease-out",
             collapsed ? "w-[var(--sidebar-rail)]" : "w-[var(--sidebar-width)]",
             className,
           )}

@@ -24,10 +24,10 @@ describe('Per-Theme Brand Logos & Title Images', () => {
 
     for (const preset of BRAND_THEME_PRESETS) {
       for (const isDark of [false, true]) {
-        const logoRel = getBrandLogoSrc(preset, isDark).replace(/^\//, '');
-        const iconRel = getBrandIconSrc(preset, isDark).replace(/^\//, '');
-        const fav32Rel = getBrandFaviconSrc(preset, isDark, 32).replace(/^\//, '');
-        const fav16Rel = getBrandFaviconSrc(preset, isDark, 16).replace(/^\//, '');
+        const logoRel = getBrandLogoSrc(preset, isDark).replace(/^\//, '').split('?')[0];
+        const iconRel = getBrandIconSrc(preset, isDark).replace(/^\//, '').split('?')[0];
+        const fav32Rel = getBrandFaviconSrc(preset, isDark, 32).replace(/^\//, '').split('?')[0];
+        const fav16Rel = getBrandFaviconSrc(preset, isDark, 16).replace(/^\//, '').split('?')[0];
 
         for (const rel of [logoRel, iconRel, fav32Rel, fav16Rel]) {
           const fullPath = path.join(publicDir, rel);
@@ -44,7 +44,7 @@ describe('Per-Theme Brand Logos & Title Images', () => {
     expect(resolveNearestPresetForHex('#0891b2')).toBe('cyan');
     expect(resolveNearestPresetForHex('#7c3aed')).toBe('violet');
     expect(resolveNearestPresetForHex('#18181b')).toBe('obsidian');
-    expect(getBrandLogoSrc('custom', true, '#e11d48')).toBe('/themes/logo-rose-dark.png');
-    expect(getBrandFaviconSrc('custom', false, 32, '#059669')).toBe('/themes/favicon-emerald-light-32.png');
+    expect(getBrandLogoSrc('custom', true, '#e11d48').split('?')[0]).toBe('/themes/logo-rose-dark.png');
+    expect(getBrandFaviconSrc('custom', false, 32, '#059669').split('?')[0]).toBe('/themes/favicon-emerald-light-32.png');
   });
 });

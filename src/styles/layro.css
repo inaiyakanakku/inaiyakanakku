@@ -49,6 +49,13 @@
   --secondary-foreground: #0f172a;
   --muted: #f1f5f9;
   --muted-foreground: #64748b;
+  --muted-foreground-2: #475569;
+  --placeholder: #94a3b8;
+  --shell: #f8fafc;
+  --edge: 0 0 0 0.5px rgb(0 0 0 / 0.06), 0 1px 1px -1px rgb(0 0 0 / 0.1), 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --control-edge: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 1px 2px 0 rgb(0 0 0 / 0.04);
+  --field: rgb(0 0 0 / 0.03);
+  --field-edge: inset 0 0 0 0.5px rgb(0 0 0 / 0.06);
   --accent: #f1f5f9;
   --accent-foreground: #0f172a;
 
@@ -59,13 +66,17 @@
 
   --destructive: #c0272c;
   --destructive-foreground: #f8fafc;
+  --destructive-soft: oklch(0.955 0.03 18);
   --success: #15803d;
   --success-foreground: #f8fafc;
+  --success-soft: oklch(0.963 0.032 152);
   --warning: #b45309;
   --warning-fill: #f59e0b;
   --warning-foreground: #18181b;
+  --warning-soft: oklch(0.962 0.042 78);
   --info: #2563eb;
   --info-foreground: #f8fafc;
+  --info-soft: oklch(0.956 0.027 262);
 
   --chart-1: var(--info);
   --chart-2: color-mix(in srgb, var(--info) 72%, var(--card));
@@ -90,6 +101,13 @@
   --secondary-foreground: #f4f4f5;
   --muted: #27272a;
   --muted-foreground: #a1a1aa;
+  --muted-foreground-2: #d4d4d8;
+  --placeholder: #71717a;
+  --shell: #141417;
+  --edge: 0 0 0 0.5px rgb(255 255 255 / 0.1), 0 1px 2px 0 rgb(0 0 0 / 0.4);
+  --control-edge: 0 0 0 0.5px rgb(255 255 255 / 0.14), 0 1px 2px 0 rgb(0 0 0 / 0.3);
+  --field: rgb(255 255 255 / 0.04);
+  --field-edge: inset 0 0 0 0.5px rgb(255 255 255 / 0.1);
   --accent: #27272a;
   --accent-foreground: #f4f4f5;
 
@@ -99,13 +117,17 @@
 
   --destructive: #e5484d;
   --destructive-foreground: #f8fafc;
+  --destructive-soft: color-mix(in oklab, var(--destructive) 16%, var(--card));
   --success: #4ade80;
   --success-foreground: #18181b;
+  --success-soft: color-mix(in oklab, var(--success) 14%, var(--card));
   --warning: #fbbf24;
   --warning-fill: #f59e0b;
   --warning-foreground: #18181b;
+  --warning-soft: color-mix(in oklab, var(--warning) 14%, var(--card));
   --info: #60a5fa;
   --info-foreground: #18181b;
+  --info-soft: color-mix(in oklab, var(--info) 16%, var(--card));
 
   --chart-1: var(--info);
   --chart-2: color-mix(in srgb, var(--info) 74%, var(--card));
@@ -133,6 +155,9 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-muted-foreground-2: var(--muted-foreground-2);
+  --color-placeholder: var(--placeholder);
+  --color-field: var(--field);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-border: var(--border);
@@ -140,13 +165,17 @@
   --color-ring: var(--ring);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-soft: var(--destructive-soft);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
   --color-warning-fill: var(--warning-fill);
   --color-warning-foreground: var(--warning-foreground);
+  --color-warning-soft: var(--warning-soft);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
+  --color-info-soft: var(--info-soft);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

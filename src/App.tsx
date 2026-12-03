@@ -725,6 +725,63 @@ export function parseRouteFromLocation(): ParsedRoute {
   return { tab: 'overview', subTab: 'profile' };
 }
 
+function ResponsiveSidebarBrand({
+  collapsed,
+  logoSrc,
+  iconSrc,
+}: {
+  collapsed: boolean;
+  logoSrc: string;
+  iconSrc: string;
+}) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [narrowContainer, setNarrowContainer] = useState(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const check = (width: number) => {
+      if (width > 0) setNarrowContainer(width < 120);
+    };
+    check(el.getBoundingClientRect().width);
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        check(entry.contentRect.width);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  const showCompactIcon = collapsed || narrowContainer;
+
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        'flex items-center min-w-0 w-full',
+        showCompactIcon ? 'justify-center py-1 px-0' : 'py-2 px-2.5'
+      )}
+    >
+      {showCompactIcon ? (
+        <img
+          src={iconSrc}
+          alt="Inaiya Kanakku"
+          className="h-9 w-9 shrink-0 object-contain drop-shadow-xs mx-auto transition-transform hover:scale-105 select-none"
+          draggable={false}
+        />
+      ) : (
+        <img
+          src={logoSrc}
+          alt="Inaiya Kanakku — Billing + Business"
+          className="h-11 w-auto max-w-[200px] object-contain object-left drop-shadow-xs transition-all select-none"
+          draggable={false}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('auth_token'));
   const [user, setUser] = useState<User | null>(null);
@@ -974,6 +1031,14 @@ export default function App() {
 
   // Theme & Appearance Synchronization across the entire application
   useEffect(() => {
+    const isAuthenticatedSession = Boolean(token && user);
+    // Home / Sign-In / Sign-Up pages always use the brand Cyan/Teal + Orange theme;
+    // after login, the authenticated user's saved theme preset & custom color take effect.
+    const activeThemePreset = isAuthenticatedSession ? themePreset : 'cyan';
+    const activeCustomPrimary = isAuthenticatedSession ? customPrimary : '#0891b2';
+    const activeSaveBtnTheme = isAuthenticatedSession ? saveButtonTheme : 'primary';
+    const activeCancelBtnTheme = isAuthenticatedSession ? cancelButtonTheme : 'outline_neutral';
+
     // 1. Light vs Dark Mode
     if (theme === 'dark') {
       document.documentElement.classList.add('dark');
@@ -985,17 +1050,17 @@ export default function App() {
     localStorage.setItem('app-theme-mode', theme);
 
     // 2. Preset or Custom Accent
-    if (themePreset !== 'custom') {
-      document.documentElement.setAttribute('data-theme', themePreset);
+    if (activeThemePreset !== 'custom') {
+      document.documentElement.setAttribute('data-theme', activeThemePreset);
       document.documentElement.style.removeProperty('--primary');
       document.documentElement.style.removeProperty('--primary-foreground');
       document.documentElement.style.removeProperty('--ring');
     } else {
       document.documentElement.removeAttribute('data-theme');
-      document.documentElement.style.setProperty('--primary', customPrimary);
-      document.documentElement.style.setProperty('--ring', customPrimary);
+      document.documentElement.style.setProperty('--primary', activeCustomPrimary);
+      document.documentElement.style.setProperty('--ring', activeCustomPrimary);
       // Auto-contrast foreground calculation
-      const hex = customPrimary.replace('#', '');
+      const hex = activeCustomPrimary.replace('#', '');
       const r = parseInt(hex.substring(0, 2), 16) || 0;
       const g = parseInt(hex.substring(2, 4), 16) || 0;
       const b = parseInt(hex.substring(4, 6), 16) || 0;
@@ -1005,8 +1070,10 @@ export default function App() {
         yiq >= 150 ? '#0f172a' : '#ffffff'
       );
     }
-    localStorage.setItem('app-theme-preset', themePreset);
-    localStorage.setItem('app-custom-primary', customPrimary);
+    if (isAuthenticatedSession) {
+      localStorage.setItem('app-theme-preset', themePreset);
+      localStorage.setItem('app-custom-primary', customPrimary);
+    }
 
     // 3. Navigation Sidebar Surface Theme (Always Light, Crisp & Highly Customizable)
     const effectiveSidebarStyle =
@@ -1111,15 +1178,17 @@ export default function App() {
 
     // 6. Save & Cancel Action Button Cohesion
     applyButtonThemes({
-      saveTheme: saveButtonTheme,
+      saveTheme: activeSaveBtnTheme,
       saveCustomHex: saveButtonCustom,
-      cancelTheme: cancelButtonTheme,
+      cancelTheme: activeCancelBtnTheme,
       cancelCustomHex: cancelButtonCustom,
     });
-    localStorage.setItem('app-save-btn-theme', saveButtonTheme);
-    localStorage.setItem('app-save-btn-custom', saveButtonCustom);
-    localStorage.setItem('app-cancel-btn-theme', cancelButtonTheme);
-    localStorage.setItem('app-cancel-btn-custom', cancelButtonCustom);
+    if (isAuthenticatedSession) {
+      localStorage.setItem('app-save-btn-theme', saveButtonTheme);
+      localStorage.setItem('app-save-btn-custom', saveButtonCustom);
+      localStorage.setItem('app-cancel-btn-theme', cancelButtonTheme);
+      localStorage.setItem('app-cancel-btn-custom', cancelButtonCustom);
+    }
 
     // 7. Freeze Screen & Modal Overlay Customization
     applyFreezeScreenTheme({
@@ -1140,8 +1209,12 @@ export default function App() {
     localStorage.setItem('app-content-custom-width', String(customContentWidth));
 
     // 9. Keep browser tab title image (favicon) & meta theme-color matched to active theme
-    syncDocumentThemeBranding({ theme, themePreset, customPrimary });
-  }, [theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode, customContentWidth]);
+    syncDocumentThemeBranding({
+      theme,
+      themePreset: activeThemePreset,
+      customPrimary: activeCustomPrimary,
+    });
+  }, [token, user, theme, themePreset, customPrimary, radiusPreset, fontPreset, fontSizePreset, saveButtonTheme, saveButtonCustom, cancelButtonTheme, cancelButtonCustom, sidebarStyle, sidebarActiveStyle, sidebarIconStyle, sidebarWidthPreset, sidebarShowGroupLabels, sidebarHeaderStyle, freezeScreenPreset, freezeScreenCustom, freezeScreenOpacity, freezeScreenBlur, contentWidthMode, customContentWidth]);
   // SPA Browser History & Navigation
   const navigateToTab = useCallback(
     (tab: AppTab, subTab?: SettingsSubTab, options?: { replace?: boolean }) => {
@@ -2374,14 +2447,14 @@ export default function App() {
     );
   }
 
-  // Render Authentication Screen & Full Marketing Landing Experience
+  // Render Authentication Screen & Full Marketing Landing Experience (Ocean Teal + Orange brand theme)
   if (!token || !user) {
     return (
       <LandingAndAuthView
         theme={theme}
         setTheme={setTheme}
-        themePreset={themePreset}
-        customPrimary={customPrimary}
+        themePreset="cyan"
+        customPrimary="#0891b2"
         authMode={authMode}
         setAuthMode={setAuthMode}
         handleLogin={handleLogin}
@@ -2575,14 +2648,11 @@ export default function App() {
         headerStyle={sidebarHeaderStyle}
         className="bg-[var(--sidebar-bg)] text-foreground select-none"
         header={
-          <div className="flex items-center min-w-0 py-2.5 px-3">
-            <img
-              src={sidebarLogoSrc}
-              alt="Inaiya Kanakku — Billing + Business"
-              className="h-10 w-auto max-w-[200px] object-contain object-left drop-shadow-xs select-none"
-              draggable={false}
-            />
-          </div>
+          <ResponsiveSidebarBrand
+            collapsed={false}
+            logoSrc={sidebarLogoSrc}
+            iconSrc={sidebarIconSrc}
+          />
         }
         footer={sidebarFooterContent}
       >
@@ -2606,25 +2676,11 @@ export default function App() {
           sidebarStyle === 'lyte-glass' && "backdrop-blur-md"
         )}
         header={
-          <div className="flex items-center min-w-0 py-2.5 px-3">
-            {sidebarCollapsed ? (
-              /* Collapsed: brand app icon */
-              <img
-                src={sidebarIconSrc}
-                alt="Inaiya Kanakku"
-                className="h-10 w-10 shrink-0 object-contain drop-shadow-xs mx-auto transition-transform hover:scale-105 select-none"
-                draggable={false}
-              />
-            ) : (
-              /* Expanded: prominent, clear, theme-matched brand logo */
-              <img
-                src={sidebarLogoSrc}
-                alt="Inaiya Kanakku — Billing + Business"
-                className="h-11 w-auto max-w-[215px] object-contain object-left drop-shadow-xs transition-all select-none"
-                draggable={false}
-              />
-            )}
-          </div>
+          <ResponsiveSidebarBrand
+            collapsed={sidebarCollapsed}
+            logoSrc={sidebarLogoSrc}
+            iconSrc={sidebarIconSrc}
+          />
         }
         footer={sidebarFooterContent}
       >

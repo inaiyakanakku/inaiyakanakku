@@ -17,19 +17,20 @@ import {
   Users,
   Check,
   CreditCard,
-  Sun,
-  Moon,
-  Eye,
-  EyeOff,
   Building2,
   User,
-  ArrowRight,
-  TrendingUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { appAlert } from '@/lib/appDialog';
-import { Input } from '@/components/ui/input';
+import { Input, PasswordInput } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Badge } from '@/components/ui/badge';
+import { Field } from '@/components/ui/field';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectItem } from '@/components/ui/select';
+import { Alert } from '@/components/ui/alert';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { cn } from '@/lib/utils';
 import { useThemeBrandAssets } from '@/lib/brandTheme';
 
@@ -87,10 +88,9 @@ export function LandingAndAuthView({
   oidcConfig,
   ssoError,
 }: LandingAndAuthViewProps) {
-  const effectivePreset =
-    themePreset || (typeof window !== 'undefined' ? localStorage.getItem('app-theme-preset') || 'indigo' : 'indigo');
-  const effectiveCustomPrimary =
-    customPrimary || (typeof window !== 'undefined' ? localStorage.getItem('app-custom-primary') || '#4f46e5' : '#4f46e5');
+  // Home / Sign-In / Sign-Up always reflect the Ocean Teal + Orange brand logo theme prior to login
+  const effectivePreset = themePreset || 'cyan';
+  const effectiveCustomPrimary = customPrimary || '#0891b2';
   const { logoSrc, iconSrc } = useThemeBrandAssets({
     themePreset: effectivePreset,
     isDark: theme === 'dark',
@@ -100,7 +100,6 @@ export function LandingAndAuthView({
   // Compact landing page login state
   const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
   const [loginPassword, setLoginPassword] = useState('Password123!');
-  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -181,11 +180,11 @@ export function LandingAndAuthView({
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
             />
-            <div className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-muted dark:bg-muted text-foreground border border-border">
+            <Badge tone="outline" className="hidden sm:inline-flex gap-1.5 px-2.5 py-1 h-auto rounded-full bg-muted text-foreground">
               <span className="text-sm leading-none">🇮🇳</span>
-              <span>IN</span>
+              <span className="font-semibold">IN</span>
               <span className="text-[10px] text-muted-foreground font-mono">GST Edition</span>
-            </div>
+            </Badge>
           </div>
 
           {/* Center: Navigation Links */}
@@ -221,37 +220,34 @@ export function LandingAndAuthView({
           </nav>
 
           {/* Right: Theme Toggle & Quick Action Buttons */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              title="Toggle light / dark theme"
-              className="h-8.5 w-8.5 p-0 rounded-lg text-muted-foreground hover:text-foreground dark:hover:text-foreground"
-            >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </Button>
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <ThemeToggle
+              theme={theme}
+              onThemeChange={(next) => setTheme(next === 'dark' ? 'dark' : 'light')}
+            />
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant={authMode === 'login' ? 'secondary' : 'ghost'}
               onClick={() => { setAuthMode('login'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
               className={cn(
-                "px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
-                authMode === 'login'
-                  ? "text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40"
-                  : "text-foreground dark:text-slate-200 hover:text-blue-600 dark:hover:text-blue-400"
+                "text-xs font-semibold",
+                authMode === 'login' && "text-primary bg-primary/10 border border-primary/25 hover:bg-primary/15"
               )}
             >
               Login
-            </button>
+            </Button>
 
-            <button
+            <Button
               type="button"
+              size="sm"
+              variant="primary"
               onClick={() => { setAuthMode('register'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-              className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-xs transition-all cursor-pointer hover:shadow-sm"
+              className="text-xs font-semibold"
             >
               Sign up
-            </button>
+            </Button>
           </div>
         </div>
       </header>
@@ -266,16 +262,19 @@ export function LandingAndAuthView({
           <div className="lg:col-span-7 xl:col-span-7 space-y-6">
             
             {/* Trust Badge */}
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 border border-emerald-300/80 dark:border-emerald-800/80 shadow-2xs">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <Badge
+              tone="outline"
+              className="gap-2 px-3 py-1 h-auto rounded-full text-xs font-semibold bg-primary/8 text-primary ring-primary/25"
+            >
+              <ShieldCheck className="h-3.5 w-3.5 text-orange-500 dark:text-orange-400" />
               <span>100% Safe &amp; Secure | GST Compliant</span>
-            </div>
+            </Badge>
 
             {/* Main Headline */}
             <div className="space-y-2.5">
               <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold text-foreground dark:text-white tracking-tight leading-[1.15]">
-                Simple <span className="text-blue-600 dark:text-blue-400">Invoicing</span>
-                <span className="inline-block w-2.5 h-2.5 rounded-full bg-blue-500 ml-1.5 align-baseline" />
+                Simple <span className="text-[#0e7490] dark:text-cyan-400">Invoicing</span>
+                <span className="inline-block w-2.5 h-2.5 rounded-full bg-orange-500 ml-1.5 align-baseline" />
               </h1>
               <p className="text-sm sm:text-base text-muted-foreground leading-relaxed font-normal">
                 Create <strong className="font-semibold text-foreground dark:text-white">invoices for free in 10 seconds ⚡</strong><br />
@@ -286,41 +285,41 @@ export function LandingAndAuthView({
             {/* Feature Highlights Quick Strip */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card border border-border font-medium text-foreground dark:text-slate-200 shadow-2xs">
-                <Zap className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                <Zap className="h-3.5 w-3.5 text-orange-500 shrink-0" />
                 <span>10s POS Billing</span>
               </div>
               <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card border border-border font-medium text-foreground dark:text-slate-200 shadow-2xs">
-                <Send className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
+                <Send className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                 <span>WhatsApp QR Bills</span>
               </div>
               <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card border border-border font-medium text-foreground dark:text-slate-200 shadow-2xs">
-                <ShieldCheck className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+                <ShieldCheck className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>Auto GST Split</span>
               </div>
               <div className="flex items-center gap-1.5 p-2 rounded-lg bg-card border border-border font-medium text-foreground dark:text-slate-200 shadow-2xs">
-                <Boxes className="h-3.5 w-3.5 text-purple-500 shrink-0" />
+                <Boxes className="h-3.5 w-3.5 text-orange-500 shrink-0" />
                 <span>Live Stock Sync</span>
               </div>
             </div>
 
             {/* Visual Product Ecosystem & Live Preview */}
             <div className="relative">
-              <div className="absolute -inset-3 bg-gradient-to-tr from-blue-100 to-indigo-100 dark:from-blue-950/30 dark:to-indigo-950/20 rounded-3xl blur-2xl -z-10" />
+              <div className="absolute -inset-3 bg-gradient-to-tr from-cyan-100/90 via-teal-50/70 to-orange-100/80 dark:from-cyan-950/35 dark:via-teal-950/20 dark:to-orange-950/25 rounded-3xl blur-2xl -z-10" />
 
               <div className="relative bg-card border border-border/90 dark:border-border rounded-2xl shadow-xl p-4 sm:p-5 space-y-3.5 overflow-hidden">
                 
                 {/* Floating Badge: WhatsApp Sent */}
-                <div className="flex items-center justify-between p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/50 shadow-2xs">
+                <div className="flex items-center justify-between p-2.5 rounded-xl bg-cyan-50/80 dark:bg-cyan-950/40 border border-cyan-200/80 dark:border-cyan-800/50 shadow-2xs">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                       <Send className="h-3.5 w-3.5" />
                     </div>
                     <div>
                       <div className="text-xs font-bold text-foreground">Invoice Sent on WhatsApp!</div>
-                      <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">PDF bill + 1-click UPI QR Code</div>
+                      <div className="text-[10px] text-[#0e7490] dark:text-cyan-300 font-medium">PDF bill + 1-click UPI QR Code</div>
                     </div>
                   </div>
-                  <span className="text-[9px] font-bold uppercase tracking-wider bg-emerald-200/60 dark:bg-emerald-900/80 text-emerald-800 dark:text-emerald-200 px-2 py-0.5 rounded-full">Delivered</span>
+                  <Badge tone="warning" size="sm" className="uppercase tracking-wider font-bold text-[9px]">Delivered</Badge>
                 </div>
 
                 {/* Central Tax Invoice Mockup */}
@@ -337,9 +336,9 @@ export function LandingAndAuthView({
                         <div className="text-[10px] text-muted-foreground font-mono">#INV-2026-0048</div>
                       </div>
                     </div>
-                    <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded">
-                      <Check className="h-3 w-3 stroke-[3]" /> PAID
-                    </span>
+                    <Badge tone="success" size="sm" dot className="font-bold text-[10px]">
+                      PAID
+                    </Badge>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 text-[10px]">
@@ -390,15 +389,15 @@ export function LandingAndAuthView({
                     </div>
                     <div className="text-right">
                       <span className="text-[11px] font-bold text-muted-foreground mr-1.5">Total:</span>
-                      <span className="text-sm font-extrabold text-blue-600 dark:text-blue-400">₹10,620.00</span>
+                      <span className="text-sm font-extrabold text-primary">₹10,620.00</span>
                     </div>
                   </div>
                 </div>
 
                 {/* Floating Highlights (Grid of 2) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-900/50 shadow-2xs">
-                    <div className="w-6.5 h-6.5 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-cyan-50/70 dark:bg-cyan-950/30 border border-cyan-200/70 dark:border-cyan-900/50 shadow-2xs">
+                    <div className="w-6.5 h-6.5 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0">
                       <CreditCard className="h-3 w-3" />
                     </div>
                     <div>
@@ -407,8 +406,8 @@ export function LandingAndAuthView({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 p-2 rounded-xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-900/50 shadow-2xs">
-                    <div className="w-6.5 h-6.5 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2 p-2 rounded-xl bg-orange-50/70 dark:bg-orange-950/30 border border-orange-200/70 dark:border-orange-900/50 shadow-2xs">
+                    <div className="w-6.5 h-6.5 rounded-lg bg-orange-500 text-white flex items-center justify-center shrink-0">
                       <Receipt className="h-3 w-3" />
                     </div>
                     <div>
@@ -422,10 +421,10 @@ export function LandingAndAuthView({
                 <div className="flex items-center justify-between pt-1 border-t border-border text-[10px] text-muted-foreground">
                   <span className="font-semibold text-foreground">Integrates with:</span>
                   <div className="flex items-center gap-1.5">
-                    <span className="px-2 py-0.5 rounded-full bg-muted dark:bg-muted font-mono font-semibold text-[9px] text-foreground dark:text-slate-300">Tally</span>
-                    <span className="px-2 py-0.5 rounded-full bg-muted dark:bg-muted font-mono font-semibold text-[9px] text-foreground dark:text-slate-300">GST Portal</span>
-                    <span className="px-2 py-0.5 rounded-full bg-muted dark:bg-muted font-mono font-semibold text-[9px] text-foreground dark:text-slate-300">WhatsApp</span>
-                    <span className="px-2 py-0.5 rounded-full bg-muted dark:bg-muted font-mono font-semibold text-[9px] text-foreground dark:text-slate-300">Shopify</span>
+                    <Badge size="sm" tone="neutral" className="font-mono text-[9px]">Tally</Badge>
+                    <Badge size="sm" tone="neutral" className="font-mono text-[9px]">GST Portal</Badge>
+                    <Badge size="sm" tone="neutral" className="font-mono text-[9px]">WhatsApp</Badge>
+                    <Badge size="sm" tone="neutral" className="font-mono text-[9px]">Shopify</Badge>
                   </div>
                 </div>
 
@@ -460,109 +459,86 @@ export function LandingAndAuthView({
 
           {/* Right Column: Spacious, Professional Sign In / Sign Up Card */}
           <div className="lg:col-span-5 xl:col-span-5 relative flex justify-center lg:justify-end self-start">
-            <div className="bg-card border border-border/90 dark:border-border rounded-3xl shadow-2xl p-7 sm:p-9 max-w-[500px] w-full space-y-6">
+            <div className="bg-card border border-cyan-200/70 dark:border-cyan-900/50 rounded-3xl shadow-2xl p-7 sm:p-9 max-w-[500px] w-full space-y-6">
               
-              {/* Roomy Mode Switcher */}
-              <div className="flex items-center p-1.5 bg-muted dark:bg-muted/80 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('login')}
-                  className={cn(
-                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2",
-                    authMode === 'login'
-                      ? "bg-card text-blue-600 dark:text-blue-400 shadow-xs"
-                      : "text-muted-foreground dark:text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Lock className="h-4 w-4" />
-                  <span>Sign In</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMode('register')}
-                  className={cn(
-                    "flex-1 py-3 text-xs sm:text-sm font-semibold rounded-lg transition-colors cursor-pointer flex items-center justify-center gap-2",
-                    authMode === 'register'
-                      ? "bg-card text-blue-600 dark:text-blue-400 shadow-xs"
-                      : "text-muted-foreground dark:text-muted-foreground hover:text-foreground"
-                  )}
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>Create Workspace</span>
-                </button>
-              </div>
+              {/* Liro Mode Switcher Tabs */}
+              <Tabs value={authMode} onValueChange={(v) => setAuthMode(v as 'login' | 'register')}>
+                <TabsList variant="segmented" className="w-full h-11 p-1 rounded-xl">
+                  <TabsTrigger value="login" className="flex-1 gap-2 rounded-lg text-xs sm:text-sm">
+                    <Lock className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="register" className="flex-1 gap-2 rounded-lg text-xs sm:text-sm">
+                    <Sparkles className="h-3.5 w-3.5 text-orange-500" />
+                    <span>Create Workspace</span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
 
               {authMode === 'login' ? (
                 /* Spacious, Clean Login Form */
                 <div className="space-y-5">
                   <form onSubmit={onCompactLoginSubmit} className="space-y-4">
-                    <div>
-                      <div className="relative">
-                        <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          type="email"
-                          required
-                          placeholder="Email address (e.g. admin@akmillets.com)"
-                          value={loginEmail}
-                          onChange={(e) => setLoginEmail(e.target.value)}
-                          className="h-12 pl-11 pr-4 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                        />
-                      </div>
-                    </div>
+                    <Field label="Work Email" required>
+                      <Input
+                        type="email"
+                        name="email"
+                        autoComplete="username"
+                        spellCheck={false}
+                        enterKeyHint="next"
+                        size="lg"
+                        leading={<Mail />}
+                        placeholder="Email address (e.g. admin@akmillets.com)"
+                        value={loginEmail}
+                        onChange={(e) => setLoginEmail(e.target.value)}
+                        wrapperClassName="h-11 rounded-xl"
+                      />
+                    </Field>
 
-                    <div>
-                      <div className="relative">
-                        <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                        <Input
-                          type={showPassword ? 'text' : 'password'}
-                          required
-                          placeholder="Password"
-                          value={loginPassword}
-                          onChange={(e) => setLoginPassword(e.target.value)}
-                          className="h-12 pl-11 pr-11 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-200 cursor-pointer p-0.5"
-                          tabIndex={-1}
-                          title={showPassword ? "Hide password" : "Show password"}
-                        >
-                          {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                        </button>
-                      </div>
-                    </div>
+                    <Field label="Password" required>
+                      <PasswordInput
+                        name="password"
+                        autoComplete="current-password"
+                        enterKeyHint="done"
+                        size="lg"
+                        leading={<Lock />}
+                        placeholder="Password"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        wrapperClassName="h-11 rounded-xl"
+                      />
+                    </Field>
 
                     {/* Remember me & Forgot Password */}
-                    <div className="flex items-center justify-between text-xs pt-1">
-                      <label className="flex items-center gap-2 text-muted-foreground cursor-pointer select-none font-medium">
+                    <div className="flex items-center justify-between text-xs pt-0.5">
+                      <Field inline label="Keep me signed in" className="text-xs [&_label]:text-xs [&_label]:font-medium [&_label]:text-muted-foreground">
                         <Checkbox
                           checked={rememberMe}
                           onCheckedChange={(checked) => setRememberMe(!!checked)}
-                          className="h-4 w-4 rounded-md"
                         />
-                        <span>Keep me signed in</span>
-                      </label>
-                      <button
+                      </Field>
+                      <Button
                         type="button"
+                        variant="link"
                         onClick={() => void appAlert({ title: 'Password Reset', message: 'Password reset link has been dispatched to your email address.', variant: 'info' })}
-                        className="text-blue-600 dark:text-blue-400 font-medium hover:underline cursor-pointer"
+                        className="text-xs font-medium text-primary"
                       >
                         Forgot?
-                      </button>
+                      </Button>
                     </div>
 
                     {(loginError || ssoError) && (
-                      <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive">
+                      <Alert tone="destructive" size="sm">
                         {loginError || ssoError}
-                      </div>
+                      </Alert>
                     )}
 
                     <Button
                       type="submit"
-                      size="sm"
+                      variant="primary"
+                      size="lg"
                       loading={loginBusy}
-                      className="w-full h-12 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
+                      className="w-full h-11 font-bold text-sm rounded-xl"
                     >
                       Sign in
                     </Button>
@@ -580,13 +556,13 @@ export function LandingAndAuthView({
                         <Button
                           type="button"
                           variant="outline"
-                          size="sm"
+                          size="lg"
                           onClick={() => {
                             window.location.href = '/api/v1/auth/oidc/login';
                           }}
-                          className="w-full h-11 font-semibold text-xs sm:text-sm rounded-xl border-border hover:bg-accent gap-2 cursor-pointer"
+                          className="w-full h-11 font-semibold text-xs sm:text-sm rounded-xl gap-2"
                         >
-                          <ShieldCheck className="h-4 w-4 text-emerald-600" />
+                          <ShieldCheck className="h-4 w-4 text-primary" />
                           <span>Continue with {oidcConfig.providerName || 'SSO'}</span>
                         </Button>
                       </>
@@ -597,174 +573,161 @@ export function LandingAndAuthView({
                   <div className="pt-3.5 border-t border-border/60 space-y-2.5">
                     <div className="flex items-center justify-between text-xs text-muted-foreground mb-1">
                       <span className="font-semibold text-foreground flex items-center gap-1.5">
-                        <ShieldCheck className="h-3.5 w-3.5 text-blue-600" /> Instant 1-Click Demo Accounts:
+                        <ShieldCheck className="h-3.5 w-3.5 text-primary" /> Instant 1-Click Demo Accounts:
                       </span>
                     </div>
                     <div className="grid gap-2">
-                      <button
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="md"
                         onClick={() => triggerOneClick('admin@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-blue-50/70 hover:bg-blue-100/80 dark:bg-blue-950/40 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800 transition-colors cursor-pointer text-left"
+                        className="w-full h-10 justify-between px-3.5 rounded-xl text-xs font-semibold border-cyan-200/80 dark:border-cyan-800 bg-cyan-50/70 hover:bg-cyan-100/80 dark:bg-cyan-950/40 dark:hover:bg-cyan-900/50 text-[#155e75] dark:text-cyan-300"
                         title="Login as Owner (AK Millet)"
                       >
                         <span className="flex items-center gap-1.5">👑 admin@akmillets.com (Owner)</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-200/60 dark:bg-blue-800 text-blue-800 dark:text-blue-100">AK Millet</span>
-                      </button>
-                      <button
+                        <Badge tone="warning" size="sm" className="font-bold text-[10px]">AK Millet</Badge>
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="md"
                         onClick={() => triggerOneClick('staff@akmillets.com', 'Password123!')}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-muted/40 hover:bg-accent dark:bg-muted/50 dark:hover:bg-muted text-foreground dark:text-slate-300 border border-border/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="w-full h-10 justify-between px-3.5 rounded-xl text-xs font-semibold"
                         title="Login as Staff (AK Millet)"
                       >
                         <span className="flex items-center gap-1.5">💼 staff@akmillets.com (Staff)</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700 text-foreground dark:text-slate-200">AK Millet</span>
-                      </button>
-                      <button
+                        <Badge tone="neutral" size="sm" className="font-bold text-[10px]">AK Millet</Badge>
+                      </Button>
+                      <Button
                         type="button"
+                        variant="outline"
+                        size="md"
                         onClick={() => triggerOneClick('zenith.admin@zenith.com', 'Password123!')}
-                        className="flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-muted/40 hover:bg-accent dark:bg-muted/50 dark:hover:bg-muted text-foreground dark:text-slate-300 border border-border/60 dark:border-border transition-colors cursor-pointer text-left"
+                        className="w-full h-10 justify-between px-3.5 rounded-xl text-xs font-semibold"
                         title="Login as Admin (Zenith Enterprise)"
                       >
                         <span className="flex items-center gap-1.5">🏢 zenith.admin@zenith.com (Admin)</span>
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-200/80 dark:bg-slate-700 text-foreground dark:text-slate-200">Zenith</span>
-                      </button>
+                        <Badge tone="neutral" size="sm" className="font-bold text-[10px]">Zenith</Badge>
+                      </Button>
                     </div>
                   </div>
 
-                  <div className="text-center pt-2">
-                    <button
-                  type="button"
-                  onClick={() => setAuthMode('register')}
-                  className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                >
-                  Don't have an account? Sign up for free &rarr;
-                </button>
-              </div>
-            </div>
+                  <div className="text-center pt-1">
+                    <Button
+                      type="button"
+                      variant="link"
+                      onClick={() => setAuthMode('register')}
+                      className="text-xs sm:text-sm font-semibold text-primary"
+                    >
+                      Don&apos;t have an account? Sign up for free &rarr;
+                    </Button>
+                  </div>
+                </div>
               ) : (
                 /* Spacious Register Mode - Fields Strictly One After Another */
                 <form onSubmit={handleRegister} className="space-y-4">
-                  {/* Field 1: Business / Company Name */}
-                  <div>
-                    <label className="text-xs font-semibold text-foreground dark:text-slate-300 mb-1.5 block">
-                      Business or Company Name *
-                    </label>
-                    <div className="relative">
-                      <Building2 className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        required
-                        placeholder="e.g. Acme Retailers Pvt Ltd"
-                        value={regCompany}
-                        onChange={(e) => setRegCompany(e.target.value)}
-                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                      />
-                    </div>
-                  </div>
+                  <Field label="Business or Company Name" required>
+                    <Input
+                      name="organization"
+                      autoComplete="organization"
+                      enterKeyHint="next"
+                      size="lg"
+                      leading={<Building2 />}
+                      placeholder="e.g. Acme Retailers Pvt Ltd"
+                      value={regCompany}
+                      onChange={(e) => setRegCompany(e.target.value)}
+                      wrapperClassName="h-11 rounded-xl"
+                    />
+                  </Field>
 
-                  {/* Field 2: Full Name */}
-                  <div>
-                    <label className="text-xs font-semibold text-foreground dark:text-slate-300 mb-1.5 block">
-                      Full Name *
-                    </label>
-                    <div className="relative">
-                      <User className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        required
-                        placeholder="e.g. Anand Kumar"
-                        value={regName}
-                        onChange={(e) => setRegName(e.target.value)}
-                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                      />
-                    </div>
-                  </div>
+                  <Field label="Full Name" required>
+                    <Input
+                      name="name"
+                      autoComplete="name"
+                      enterKeyHint="next"
+                      size="lg"
+                      leading={<User />}
+                      placeholder="e.g. Anand Kumar"
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      wrapperClassName="h-11 rounded-xl"
+                    />
+                  </Field>
 
-                  {/* Field 3: Work Email Address */}
-                  <div>
-                    <label className="text-xs font-semibold text-foreground dark:text-slate-300 mb-1.5 block">
-                      Work Email Address *
-                    </label>
-                    <div className="relative">
-                      <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type="email"
-                        required
-                        placeholder="name@company.com"
-                        value={regEmail}
-                        onChange={(e) => setRegEmail(e.target.value)}
-                        className="h-12 pl-11 pr-4 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                      />
-                    </div>
-                  </div>
+                  <Field label="Work Email Address" required>
+                    <Input
+                      type="email"
+                      name="email"
+                      autoComplete="username"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      size="lg"
+                      leading={<Mail />}
+                      placeholder="name@company.com"
+                      value={regEmail}
+                      onChange={(e) => setRegEmail(e.target.value)}
+                      wrapperClassName="h-11 rounded-xl"
+                    />
+                  </Field>
 
-                  {/* Field 4: Password with visibility toggle */}
-                  <div>
-                    <label className="text-xs font-semibold text-foreground dark:text-slate-300 mb-1.5 block">
-                      Create Password (8+ characters) *
-                    </label>
-                    <div className="relative">
-                      <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                      <Input
-                        type={showPassword ? 'text' : 'password'}
-                        required
-                        placeholder="••••••••••••"
-                        value={regPassword}
-                        onChange={(e) => setRegPassword(e.target.value)}
-                        className="h-12 pl-11 pr-11 text-sm rounded-xl border-border focus:ring-2 focus:ring-blue-500/20"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowPassword(!showPassword)}
-                        className="absolute right-3.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-muted-foreground dark:hover:text-slate-200 cursor-pointer p-0.5"
-                        tabIndex={-1}
-                        title={showPassword ? "Hide password" : "Show password"}
-                      >
-                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
+                  <Field label="Create Password (8+ characters)" required>
+                    <PasswordInput
+                      name="new-password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      enterKeyHint="done"
+                      size="lg"
+                      leading={<Lock />}
+                      placeholder="••••••••••••"
+                      value={regPassword}
+                      onChange={(e) => setRegPassword(e.target.value)}
+                      wrapperClassName="h-11 rounded-xl"
+                    />
+                  </Field>
 
-                  {/* Field 5: Base Accounting Currency */}
-                  <div>
-                    <label className="text-xs font-semibold text-foreground dark:text-slate-300 mb-1.5 block">
-                      Base Accounting Currency
-                    </label>
-                    <select
+                  <Field label="Base Accounting Currency">
+                    <Select
                       value={regCurrency}
-                      onChange={(e) => setRegCurrency(e.target.value)}
-                      className="w-full h-12 rounded-xl border border-border bg-background px-3.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition-all cursor-pointer"
+                      onValueChange={setRegCurrency}
+                      size="lg"
+                      placeholder="Select accounting currency"
+                      className="h-11 rounded-xl"
                     >
-                      <option value="INR">INR (₹) - Indian Rupee (GST Ready)</option>
-                      <option value="USD">USD ($) - US Dollar</option>
-                      <option value="EUR">EUR (€) - Euro</option>
-                      <option value="GBP">GBP (£) - British Pound</option>
-                      <option value="AED">AED (د.إ) - UAE Dirham</option>
-                      <option value="SGD">SGD ($) - Singapore Dollar</option>
-                    </select>
-                  </div>
+                      <SelectItem value="INR" hint="Indian Rupee • GST Ready">INR (₹) - Indian Rupee</SelectItem>
+                      <SelectItem value="USD" hint="US Dollar">USD ($) - US Dollar</SelectItem>
+                      <SelectItem value="EUR" hint="Euro">EUR (€) - Euro</SelectItem>
+                      <SelectItem value="GBP" hint="British Pound">GBP (£) - British Pound</SelectItem>
+                      <SelectItem value="AED" hint="UAE Dirham">AED (د.إ) - UAE Dirham</SelectItem>
+                      <SelectItem value="SGD" hint="Singapore Dollar">SGD ($) - Singapore Dollar</SelectItem>
+                    </Select>
+                  </Field>
 
                   {regError && (
-                    <div className="rounded-xl bg-destructive/10 border border-destructive/20 p-3 text-xs text-destructive">
+                    <Alert tone="destructive" size="sm">
                       {regError}
-                    </div>
+                    </Alert>
                   )}
 
                   <Button
                     type="submit"
-                    size="sm"
+                    variant="primary"
+                    size="lg"
                     loading={regBusy}
-                    className="w-full h-12 font-bold text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-xs transition-all cursor-pointer"
+                    className="w-full h-11 font-bold text-sm rounded-xl"
                   >
                     Create Workspace &amp; Start Free
                   </Button>
 
-                  <div className="text-center pt-2">
-                    <button
+                  <div className="text-center pt-1">
+                    <Button
                       type="button"
+                      variant="link"
                       onClick={() => setAuthMode('login')}
-                      className="text-xs sm:text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className="text-xs sm:text-sm font-semibold text-primary"
                     >
                       &larr; Already have an account? Sign in
-                    </button>
+                    </Button>
                   </div>
                 </form>
               )}
@@ -776,10 +739,10 @@ export function LandingAndAuthView({
         {/* SECTION 1: FEATURES */}
         <section id="features" className="pt-12 border-t border-border scroll-mt-20">
           <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-900">
-              <Zap className="h-3.5 w-3.5 text-blue-600" />
+            <Badge tone="outline" className="gap-1.5 px-3 py-1 h-auto rounded-full text-xs font-semibold bg-primary/8 text-primary ring-primary/25">
+              <Zap className="h-3.5 w-3.5 text-orange-500" />
               <span>Powerful Platform Features</span>
-            </div>
+            </Badge>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground dark:text-white tracking-tight">
               Designed for Speed, Accuracy &amp; Indian Commerce
             </h2>
@@ -791,7 +754,7 @@ export function LandingAndAuthView({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             
             <div className="bg-card border border-border rounded-xl p-5 shadow-xs hover:shadow-md transition-all space-y-2.5">
-              <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <div className="w-9 h-9 rounded-lg bg-cyan-100 dark:bg-cyan-950/60 text-[#0e7490] dark:text-cyan-400 flex items-center justify-center">
                 <Receipt className="h-4.5 w-4.5" />
               </div>
               <h3 className="text-sm font-bold text-foreground">10-Second Counter Billing &amp; POS</h3>
@@ -856,10 +819,10 @@ export function LandingAndAuthView({
         {/* SECTION 2: GST & INVOICING */}
         <section id="gst-invoicing" className="pt-12 border-t border-border scroll-mt-20">
           <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+            <Badge tone="success" className="gap-1.5 px-3 py-1 h-auto rounded-full text-xs font-semibold ring-1 ring-success/25">
+              <ShieldCheck className="h-3.5 w-3.5" />
               <span>100% Tax Compliant</span>
-            </div>
+            </Badge>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground dark:text-white tracking-tight">
               Automated GST Compliance. Zero Accounting Headaches.
             </h2>
@@ -881,13 +844,13 @@ export function LandingAndAuthView({
                 </div>
               </div>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                When creating an invoice, Kanakku Pro automatically checks the buyer's GSTIN state code against your company location. Intra-state bills get CGST + SGST while inter-state bills get IGST — eliminating human calculation errors completely.
+                When creating an invoice, Inaiya Kanakku automatically checks the buyer's GSTIN state code against your company location. Intra-state bills get CGST + SGST while inter-state bills get IGST — eliminating human calculation errors completely.
               </p>
             </div>
 
             <div className="bg-card border border-border rounded-xl p-5 shadow-xs space-y-3">
               <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold text-xs">
+                <div className="w-9 h-9 rounded-lg bg-cyan-100 dark:bg-cyan-950/60 text-[#0e7490] dark:text-cyan-400 flex items-center justify-center font-bold text-xs">
                   02
                 </div>
                 <div>
@@ -936,10 +899,10 @@ export function LandingAndAuthView({
         {/* SECTION 3: PRICING */}
         <section id="pricing" className="pt-12 border-t border-border scroll-mt-20">
           <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-900">
-              <Star className="h-3.5 w-3.5 text-indigo-600" />
+            <Badge tone="outline" className="gap-1.5 px-3 py-1 h-auto rounded-full text-xs font-semibold bg-primary/8 text-primary ring-primary/25">
+              <Star className="h-3.5 w-3.5 text-orange-500" />
               <span>Transparent Plans</span>
-            </div>
+            </Badge>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground dark:text-white tracking-tight">
               Simple Plans Built for Indian MSMEs &amp; Growing Businesses
             </h2>
@@ -993,12 +956,15 @@ export function LandingAndAuthView({
             </div>
 
             {/* Plan 2: Growth Plan (Most Popular) */}
-            <div className="bg-card border-2 border-blue-600 dark:border-blue-500 rounded-xl p-6 shadow-lg flex flex-col justify-between space-y-4 relative">
-              <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 rounded-full bg-blue-600 text-white font-bold text-[10px] uppercase tracking-wider">
+            <div className="bg-card border-2 border-primary rounded-xl p-6 shadow-lg flex flex-col justify-between space-y-4 relative">
+              <Badge
+                tone="primary"
+                className="absolute -top-3 left-1/2 -translate-x-1/2 px-3 py-0.5 h-auto rounded-full font-bold text-[10px] uppercase tracking-wider shadow-xs"
+              >
                 Most Popular
-              </div>
+              </Badge>
               <div>
-                <div className="text-xs font-bold text-blue-600 uppercase tracking-wider">Growth Business</div>
+                <div className="text-xs font-bold text-[#0e7490] dark:text-cyan-400 uppercase tracking-wider">Growth Business</div>
                 <div className="flex items-baseline gap-1 mt-1">
                   <span className="text-3xl font-extrabold text-foreground">₹499</span>
                   <span className="text-xs text-muted-foreground">/ month</span>
@@ -1009,35 +975,37 @@ export function LandingAndAuthView({
                 
                 <ul className="space-y-2 text-xs text-muted-foreground">
                   <li className="flex items-center gap-2 font-semibold text-foreground">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>Unlimited GST Invoices &amp; Bills</span>
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>3 Multi-Company Workspaces</span>
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>Live Inventory, Batches &amp; Barcodes</span>
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>1-Click GSTR-1, 3B &amp; E-Way Bill Exports</span>
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>5 Staff Users with Granular RBAC</span>
                   </li>
                   <li className="flex items-center gap-2">
-                    <Check className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                    <Check className="h-3.5 w-3.5 text-[#0891b2] shrink-0" />
                     <span>Quotations &amp; Sales Orders Pipeline</span>
                   </li>
                 </ul>
               </div>
 
               <Button
+                variant="primary"
+                size="md"
                 onClick={() => { setAuthMode('register'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-                className="w-full text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-xs cursor-pointer"
+                className="w-full text-xs font-bold"
               >
                 Start 14-Day Free Trial
               </Button>
@@ -1079,12 +1047,9 @@ export function LandingAndAuthView({
                 </ul>
               </div>
 
-              <a
-                href="#contact"
-                className="w-full inline-flex items-center justify-center h-9 px-4 rounded-lg border border-border text-xs font-semibold hover:bg-accent transition-colors text-center"
-              >
-                Contact Enterprise Sales
-              </a>
+              <Button variant="outline" size="md" asChild className="w-full text-xs font-semibold">
+                <a href="#contact">Contact Enterprise Sales</a>
+              </Button>
             </div>
 
           </div>
@@ -1093,10 +1058,10 @@ export function LandingAndAuthView({
         {/* SECTION 4: CONTACT & SUPPORT */}
         <section id="contact" className="pt-12 border-t border-border scroll-mt-20">
           <div className="text-center max-w-2xl mx-auto mb-10 space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900">
-              <Phone className="h-3.5 w-3.5 text-emerald-600" />
+            <Badge tone="success" className="gap-1.5 px-3 py-1 h-auto rounded-full text-xs font-semibold ring-1 ring-success/25">
+              <Phone className="h-3.5 w-3.5" />
               <span>Contact Details &amp; Support</span>
-            </div>
+            </Badge>
             <h2 className="text-2xl sm:text-3xl font-extrabold text-foreground dark:text-white tracking-tight">
               We're Here to Help Your Business Grow
             </h2>
@@ -1112,14 +1077,14 @@ export function LandingAndAuthView({
               
               {/* Email Card */}
               <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-xs flex items-start gap-4">
-                <div className="w-10 h-10 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0">
+                <div className="w-10 h-10 rounded-lg bg-cyan-50 dark:bg-cyan-950/60 text-[#0e7490] dark:text-cyan-400 flex items-center justify-center shrink-0">
                   <Mail className="h-5 w-5" />
                 </div>
                 <div className="space-y-1">
                   <div className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Email Support &amp; Queries</div>
                   <a
                     href="mailto:kanakkupro@gmail.com"
-                    className="text-sm sm:text-base font-bold text-blue-600 dark:text-blue-400 hover:underline block"
+                    className="text-sm sm:text-base font-bold text-[#0e7490] dark:text-cyan-400 hover:underline block"
                   >
                     kanakkupro@gmail.com
                   </a>
@@ -1176,64 +1141,65 @@ export function LandingAndAuthView({
               </div>
 
               {contactSubmitted ? (
-                <div className="p-4 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 text-center space-y-1">
-                  <CheckCircle2 className="h-6 w-6 text-emerald-600 mx-auto" />
-                  <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">Message Received!</div>
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                    Thank you. We will reach out to you on {contactPhone || contactEmail || 'your contact'} shortly.
-                  </p>
-                </div>
+                <Alert tone="success" title="Message Received!">
+                  Thank you. We will reach out to you on {contactPhone || contactEmail || 'your contact'} shortly.
+                </Alert>
               ) : (
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     setContactSubmitted(true);
                   }}
-                  className="space-y-2.5"
+                  className="space-y-3"
                 >
-                  <div>
+                  <Field label="Your Name / Business" required className="[&_label]:text-xs">
                     <Input
-                      required
+                      name="name"
+                      autoComplete="name"
+                      size="sm"
                       placeholder="Your Name / Business"
                       value={contactName}
                       onChange={(e) => setContactName(e.target.value)}
-                      className="h-8.5 text-xs rounded-lg"
                     />
-                  </div>
-                  <div>
+                  </Field>
+                  <Field label="Email Address" required className="[&_label]:text-xs">
                     <Input
                       type="email"
-                      required
+                      name="email"
+                      autoComplete="email"
+                      spellCheck={false}
+                      size="sm"
                       placeholder="Email Address"
                       value={contactEmail}
                       onChange={(e) => setContactEmail(e.target.value)}
-                      className="h-8.5 text-xs rounded-lg"
                     />
-                  </div>
-                  <div>
+                  </Field>
+                  <Field label="Mobile Number" required className="[&_label]:text-xs">
                     <Input
                       type="tel"
-                      required
+                      name="tel"
+                      autoComplete="tel"
+                      size="sm"
                       placeholder="Mobile Number (e.g. 8939308053)"
                       value={contactPhone}
                       onChange={(e) => setContactPhone(e.target.value)}
-                      className="h-8.5 text-xs rounded-lg"
                     />
-                  </div>
-                  <div>
-                    <textarea
-                      required
+                  </Field>
+                  <Field label="Message" required className="[&_label]:text-xs">
+                    <Textarea
+                      name="message"
                       rows={3}
                       placeholder="How can we help your business?"
                       value={contactMessage}
                       onChange={(e) => setContactMessage(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-background p-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                      className="text-xs"
                     />
-                  </div>
+                  </Field>
                   <Button
                     type="submit"
+                    variant="primary"
                     size="sm"
-                    className="w-full h-8.5 text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow-2xs cursor-pointer"
+                    className="w-full text-xs font-bold"
                   >
                     Send Inquiry
                   </Button>
@@ -1273,7 +1239,7 @@ export function LandingAndAuthView({
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-3 border-t border-border text-[11px] text-muted-foreground">
             <div>
-              © {new Date().getFullYear()} Kanakku Pro. Built for Indian Businesses, MSMEs &amp; Retailers.
+              © {new Date().getFullYear()} Inaiya Kanakku. Built for Indian Businesses, MSMEs &amp; Retailers.
             </div>
             <div className="flex items-center gap-3">
               <a

@@ -18,7 +18,7 @@
   },
   "registries": {
     "@liro": {
-      "url": "https://liro.dev/r/{name}",
+      "url": "https://liro.dev/r/{name}?ns=liro",
       "headers": {
         "Authorization": "Bearer ${LIRO_KEY}"
       }
