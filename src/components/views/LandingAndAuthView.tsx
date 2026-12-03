@@ -76,7 +76,7 @@ function resolveResponsiveLayout(width: number): {
   }
   if (width <= 1600) {
     return {
-      rootPx: '13px',
+      rootPx: '13.5px',
       containerClass: 'max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12',
     };
   }
@@ -97,6 +97,7 @@ const LANDING_FONTS = [
 const LANDING_FONT_SIZES = [
   { id: 'auto', label: 'Auto', rootPx: '' },
   { id: '13', label: '13px', rootPx: '13px' },
+  { id: '13.5', label: '13.5px', rootPx: '13.5px' },
   { id: '14', label: '14px', rootPx: '14px' },
   { id: '14.5', label: '14.5px', rootPx: '14.5px' },
   { id: '15', label: '15px', rootPx: '15px' },
