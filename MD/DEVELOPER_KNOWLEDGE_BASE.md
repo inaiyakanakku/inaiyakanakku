@@ -7463,3 +7463,9 @@ Eliminated silent client PDF fallback regressions, Preview Modal loading/bottom-
 - Updated [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) (`addItemFromProduct` and the Duplicate Product dialog):
   - Removed the redundant `notifyWarning(...)` toast inside `addItemFromProduct` so only a single error alert modal appears.
   - Styled the alert as an error dialog (`AlertCircle` / rose destructive accent + `"OK"` button), cancelled the addition (`setStagedProduct(null)`, `setProductSearchQuery('')`, `setQuickQty(1)`), and removed the `Increase Qty (+...)` action button.
+
+---
+
+## 104. System Design Architectural Reference Added to Repository (`MD/SYSTEM_DESIGN_CONCEPTS.md`)
+- Added [`MD/SYSTEM_DESIGN_CONCEPTS.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/MD/SYSTEM_DESIGN_CONCEPTS.md) documenting the 18 core System Design concepts (Load Balancing, Caching, CDN, API Gateway, Microservices, Monolith, Sharding, Replication, Partitioning, Message Queues, Rate Limiting, Consistent Hashing, CAP Theorem, Horizontal/Vertical Scaling, Fault Tolerance, Circuit Breaker, and Event-Driven Architecture) with Mermaid flowcharts, failure-mode mitigations, and Billing/ERP examples.
+- Updated [`GEMINI.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/GEMINI.md) so future updates keep `MD/SYSTEM_DESIGN_CONCEPTS.md` continuously maintained alongside `MD/DEVELOPER_KNOWLEDGE_BASE.md`.
