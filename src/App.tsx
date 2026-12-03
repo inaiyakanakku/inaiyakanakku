@@ -767,14 +767,14 @@ function ResponsiveSidebarBrand({
         <img
           src={iconSrc}
           alt="Inaiya Kanakku"
-          className="h-9 w-9 shrink-0 object-contain drop-shadow-xs mx-auto transition-transform hover:scale-105 select-none"
+          className="h-10 w-10 shrink-0 object-contain drop-shadow-xs mx-auto transition-transform hover:scale-105 select-none"
           draggable={false}
         />
       ) : (
         <img
           src={logoSrc}
           alt="Inaiya Kanakku — Billing + Business"
-          className="h-11 w-auto max-w-[200px] object-contain object-left drop-shadow-xs transition-all select-none"
+          className="h-[52px] w-auto max-w-[216px] object-contain object-left drop-shadow-xs transition-all select-none"
           draggable={false}
         />
       )}
@@ -2804,25 +2804,26 @@ export default function App() {
 
           {/* Right: Company selector, + Create action, Notifications, User */}
           <div className="flex items-center gap-2 sm:gap-3">
-            {/* Company / Workspace Switcher with Org ID & Delete */}
-            <div className="relative z-50">
-              <button
-                type="button"
-                onClick={() => setOrgMenuOpen(!orgMenuOpen)}
-                title={activeCompany?.id ? `${activeCompany.displayName} • Org ID: ${activeCompany.id}` : 'Organizations'}
-                className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted hover:bg-accent border border-border rounded-lg px-2.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
-              >
-                <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
-                {activeCompany?.id && (
-                  <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
-                    {activeCompany.id.slice(0, 8)}
-                  </span>
-                )}
-                <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
-              </button>
+            {/* Company / Workspace Switcher with Org ID & Delete (dropdown only when >1 org) */}
+            {companies.length > 1 ? (
+              <div className="relative z-50">
+                <button
+                  type="button"
+                  onClick={() => setOrgMenuOpen(!orgMenuOpen)}
+                  title={activeCompany?.id ? `${activeCompany.displayName} • Org ID: ${activeCompany.id}` : 'Organizations'}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted hover:bg-accent border border-border rounded-lg px-2.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
+                >
+                  <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                  <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
+                  {activeCompany?.id && (
+                    <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
+                      {activeCompany.id.slice(0, 8)}
+                    </span>
+                  )}
+                  <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
+                </button>
 
-              {orgMenuOpen && (
+                {orgMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setOrgMenuOpen(false)} />
                   <div className="absolute right-0 top-10 w-[340px] max-w-[calc(100vw-24px)] bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
@@ -2929,7 +2930,21 @@ export default function App() {
                   </div>
                 </>
               )}
-            </div>
+              </div>
+            ) : (
+              <div
+                title={activeCompany?.id ? `${activeCompany.displayName} • Org ID: ${activeCompany.id}` : 'Organization'}
+                className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted border border-border rounded-lg px-2.5 py-1.5 shadow-2xs"
+              >
+                <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
+                <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
+                {activeCompany?.id && (
+                  <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
+                    {activeCompany.id.slice(0, 8)}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Prominent + Create Button with Dropdown (themed & customizable button) */}
             <div className="relative z-50">
