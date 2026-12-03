@@ -77,6 +77,7 @@ import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdm
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { generatePaymentQrCode, validateUpiId, type UpiValidationResult } from '@/lib/qrCodeHelper';
 import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 import {
@@ -657,7 +658,7 @@ export function SettingsView({
   };
 
   const handleDeleteSignatureAsset = async (id: string) => {
-    if (!window.confirm('Delete this signature asset?')) return;
+    if (!(await appConfirm({ title: 'Delete Signature', message: 'Delete this signature asset?', confirmLabel: 'Delete' }))) return;
     try {
       const res = await fetch(`/api/v1/signatures/${id}`, {
         method: 'DELETE',
@@ -802,13 +803,13 @@ export function SettingsView({
     });
   };
 
-  const handleDeletePaymentMethod = (id: string) => {
+  const handleDeletePaymentMethod = async (id: string) => {
     if (paymentMethods.length <= 1) {
       showToast('At least one payment method is required.', true);
       return;
     }
     const target = paymentMethods.find((m) => m.id === id);
-    if (!window.confirm(`Are you sure you want to delete "${target?.name || 'this payment method'}"?`)) {
+    if (!(await appConfirm({ title: 'Delete Payment Method', message: `Are you sure you want to delete "${target?.name || 'this payment method'}"?`, confirmLabel: 'Delete' }))) {
       return;
     }
     setPaymentMethods((prev) => {
@@ -822,8 +823,8 @@ export function SettingsView({
     showToast('Payment method removed.');
   };
 
-  const handleResetDefaultPaymentMethods = () => {
-    if (!window.confirm('Reset payment methods to standard defaults (Bank, Cash pay, UPI)?')) {
+  const handleResetDefaultPaymentMethods = async () => {
+    if (!(await appConfirm({ title: 'Reset Payment Methods', message: 'Reset payment methods to standard defaults (Bank, Cash pay, UPI)?', confirmLabel: 'Reset' }))) {
       return;
     }
     setPaymentMethods(DEFAULT_PAYMENT_METHODS);
@@ -1084,9 +1085,9 @@ export function SettingsView({
   }, [activeTab]);
 
   // Enhanced selection: immediately loads the selected setting in the visible area at the top
-  const selectSection = (id: string) => {
+  const selectSection = async (id: string) => {
     if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty && id !== 'templates') {
-      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+      const confirmLeave = await appConfirm({ title: 'Unsaved Changes', message: 'You have unsaved changes. Are you sure you want to leave without saving?', confirmLabel: 'Leave', cancelLabel: 'Stay' });
       if (!confirmLeave) return;
       setIsTemplateDirty(false);
     }
@@ -2150,7 +2151,7 @@ export function SettingsView({
             {isFullScreenSection ? (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (currentSection === 'modules' && moduleStudioMode === 'builder') {
                     setModuleStudioMode('list');
                     if (typeof window !== 'undefined' && window.location.hash.startsWith('#/settings/modules/')) {
@@ -2162,7 +2163,7 @@ export function SettingsView({
                     }
                   } else if (currentSection === 'templates' && templateStudioMode !== 'manager') {
                     if (isTemplateDirty) {
-                      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                      const confirmLeave = await appConfirm({ title: 'Unsaved Changes', message: 'You have unsaved changes. Are you sure you want to leave without saving?', confirmLabel: 'Leave', cancelLabel: 'Stay' });
                       if (!confirmLeave) return;
                     }
                     setIsTemplateDirty(false);
@@ -2188,9 +2189,9 @@ export function SettingsView({
             ) : (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (currentSection === 'templates' && templateStudioMode !== 'manager' && isTemplateDirty) {
-                    const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+                    const confirmLeave = await appConfirm({ title: 'Unsaved Changes', message: 'You have unsaved changes. Are you sure you want to leave without saving?', confirmLabel: 'Leave', cancelLabel: 'Stay' });
                     if (!confirmLeave) return;
                     setIsTemplateDirty(false);
                   }

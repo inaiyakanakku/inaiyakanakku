@@ -29,6 +29,7 @@ import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
@@ -472,8 +473,8 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete vendor '${selectedVendor.display_name}'?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Vendor', message: `Are you sure you want to delete vendor '${selectedVendor.display_name}'?`, confirmLabel: 'Delete Vendor' })) {
                     const toDelete = selectedVendor;
                     closeVendorDetail();
                     handleDeleteVendor(toDelete);

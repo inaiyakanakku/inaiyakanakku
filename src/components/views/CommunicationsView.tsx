@@ -35,6 +35,7 @@ import { BulkActionBar, BulkActionButton } from '@/components/ui/bulk-action-bar
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { cn, exportToCSV } from '@/lib/utils';
 
 type DispatchStatus =
@@ -2268,8 +2269,8 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => {
-                    if (confirm(`Are you sure you want to delete dispatch log #${selectedDispatch.dispatch_number}?`)) {
+                  onClick={async () => {
+                    if (await appConfirm({ title: 'Delete Dispatch Log', message: `Are you sure you want to delete dispatch log #${selectedDispatch.dispatch_number}?`, confirmLabel: 'Delete Log' })) {
                       handleDeleteDispatch(selectedDispatch.id);
                     }
                   }}

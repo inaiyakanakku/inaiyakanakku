@@ -32,6 +32,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
@@ -720,8 +721,8 @@ export function PaymentsView({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to void payment #${selectedPayment.payment_number}? This will restore invoice balances.`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Void Payment', message: `Are you sure you want to void payment #${selectedPayment.payment_number}? This will restore invoice balances.`, confirmLabel: 'Void Payment' })) {
                     handleDeletePayment(selectedPayment.id);
                   }
                 }}

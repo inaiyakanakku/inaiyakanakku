@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { appConfirm } from '@/lib/appDialog';
 import {
   Upload,
   Image as ImageIcon,
@@ -455,7 +456,7 @@ export const CompanyLogoSettingsView: React.FC<CompanyLogoSettingsViewProps> = (
   };
 
   const handleRemoveLogo = async () => {
-    if (!confirm('Are you sure you want to remove the company logo? This will revert back to the default icon across invoices and navigation.')) {
+    if (!(await appConfirm({ title: 'Remove Company Logo', message: 'Are you sure you want to remove the company logo? This will revert back to the default icon across invoices and navigation.', confirmLabel: 'Remove Logo' }))) {
       return;
     }
 

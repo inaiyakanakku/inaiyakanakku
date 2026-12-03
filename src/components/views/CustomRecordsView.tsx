@@ -38,6 +38,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { exportToCSV, parseCSV, cn } from '@/lib/utils';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 
@@ -489,8 +490,8 @@ export function CustomRecordsView({
     }
   };
 
-  const handleArchive = async (id: string, recordNum?: string) => {
-    if (!confirm(`Delete record ${recordNum || id} and move to Recycle Bin?`)) return;
+  const handleArchive = async (id: string, recordNum?: string, skipConfirm = false) => {
+    if (!skipConfirm && !(await appConfirm({ title: 'Delete Record', message: `Delete record ${recordNum || id} and move to Recycle Bin?`, confirmLabel: 'Move to Recycle Bin' }))) return;
     try {
       const res = await fetch(`/api/v1/modules/${selectedModuleApi}/records/${id}`, {
         method: 'DELETE',
@@ -1258,7 +1259,7 @@ export function CustomRecordsView({
                           viewLabel="View Record Details"
                           onEdit={() => handleOpenEditModal(rec)}
                           editLabel="Edit Record"
-                          onDelete={() => handleArchive(rec.id, rec.record_number)}
+                          onDelete={() => handleArchive(rec.id, rec.record_number, true)}
                           deleteLabel="Delete Record"
                           deleteConfirmMessage={`Move record #${rec.record_number || rec.id.slice(0, 8)} to the Recycle Bin?`}
                           extraItems={[
@@ -1370,9 +1371,9 @@ export function CustomRecordsView({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    if (confirm(`Are you sure you want to archive record #${drawerRecord.record_number || drawerRecord.id.slice(0, 8)}?`)) {
-                      handleArchive(drawerRecord.id, drawerRecord.record_number);
+                  onClick={async () => {
+                    if (await appConfirm({ title: 'Archive Record', message: `Are you sure you want to archive record #${drawerRecord.record_number || drawerRecord.id.slice(0, 8)}?`, confirmLabel: 'Archive' })) {
+                      handleArchive(drawerRecord.id, drawerRecord.record_number, true);
                       closeDrawer();
                     }
                   }}

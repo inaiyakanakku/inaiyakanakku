@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { RichDocumentEditor, RichDocumentEditorHandle, optimizeHtmlImages } from './RichDocumentEditor';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
 import {
   TEMPLATE_GALLERY_PRESETS,
@@ -299,10 +300,10 @@ export function TemplateBuilderView({
   // Studio Flow Modes: Manager (hub table) -> Gallery (presets for selected module) -> Designer (canvas)
   const [templateViewMode, setTemplateViewMode] = useState<'manager' | 'gallery' | 'designer'>(mode || 'manager');
 
-  const handleExitDesigner = (force?: boolean | React.MouseEvent) => {
+  const handleExitDesigner = async (force?: boolean | React.MouseEvent) => {
     const isForced = force === true;
     if (!isForced && isEditorDirty) {
-      const confirmLeave = window.confirm('You have unsaved changes. Are you sure you want to leave without saving?');
+      const confirmLeave = await appConfirm({ title: 'Unsaved Changes', message: 'You have unsaved changes. Are you sure you want to leave without saving?', confirmLabel: 'Leave', cancelLabel: 'Stay' });
       if (!confirmLeave) return;
     }
     setTemplateViewMode('manager');
@@ -610,7 +611,7 @@ export function TemplateBuilderView({
   // Delete template
   const handleDeleteTemplate = async (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation();
-    if (!window.confirm('Are you sure you want to delete this template?')) return;
+    if (!(await appConfirm({ title: 'Delete Template', message: 'Are you sure you want to delete this template?', confirmLabel: 'Delete' }))) return;
     try {
       const res = await fetch(`/api/v1/templates/${id}/delete`, {
         method: 'DELETE',

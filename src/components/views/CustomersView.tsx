@@ -39,6 +39,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appAlert, appConfirm } from '@/lib/appDialog';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
@@ -481,8 +482,8 @@ const handleSearchSubmit = (e: React.FormEvent) => {
   loadCustomers();
 };
 
-const handleArchive = async (id: string, name: string) => {
-  if (!confirm(`Delete customer '${name}' and move to Recycle Bin?`)) return;
+const handleArchive = async (id: string, name: string, skipConfirm = false) => {
+  if (!skipConfirm && !(await appConfirm({ title: 'Delete Customer', message: `Delete customer '${name}' and move to Recycle Bin?`, confirmLabel: 'Move to Recycle Bin' }))) return;
   try {
     const res = await fetch(`/api/v1/customers/${id}`, {
       method: 'DELETE',
@@ -782,7 +783,7 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
 const handleFetchGSTIN = () => {
   const cleanGst = form.gstin.trim().toUpperCase();
   if (cleanGst.length !== 15) {
-    alert('Please enter a valid 15-character Indian GSTIN.');
+    void appAlert({ title: 'Invalid GSTIN', message: 'Please enter a valid 15-character Indian GSTIN.', variant: 'warning' });
     return;
   }
   // Extract State code & PAN
@@ -795,7 +796,7 @@ const handleFetchGSTIN = () => {
       customerType: 'WHOLESALE',
     }));
   }
-  alert(`GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`);
+  void appAlert({ title: 'GSTIN Validated', message: `GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`, variant: 'success' });
 };
 
 // -------------------------------------------------------------
@@ -1648,7 +1649,7 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                               viewLabel="View Customer Details"
                                               onEdit={() => handleEditCustomer(cust)}
                                               editLabel="Edit Customer"
-                                              onDelete={() => handleArchive(cust.id, cust.display_name)}
+                                              onDelete={() => handleArchive(cust.id, cust.display_name, true)}
                                               deleteLabel="Delete Customer"
                                               deleteConfirmMessage={`Move customer '${cust.display_name}' to the Recycle Bin?`}
                                               extraItems={

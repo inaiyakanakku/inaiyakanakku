@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 
 export interface SalesPersonItem {
   id: string;
@@ -268,7 +269,7 @@ export const SalesPersonsSettingsView: React.FC<SalesPersonsSettingsViewProps> =
 
   // 5. Delete Sales Person
   const handleDelete = async (item: SalesPersonItem) => {
-    if (!window.confirm(`Are you sure you want to delete sales person "${item.name}"?`)) return;
+    if (!(await appConfirm({ title: 'Delete Sales Person', message: `Are you sure you want to delete sales person "${item.name}"?`, confirmLabel: 'Delete' }))) return;
 
     try {
       const res = await fetch(`/api/v1/sales-persons/${item.id}`, {

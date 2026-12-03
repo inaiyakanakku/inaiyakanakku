@@ -175,4 +175,30 @@ describe('List View Column Persistence & UX Fixes', () => {
     expect(onCreatedBlock).not.toContain('notifySuccess');
     expect(onUpdatedBlock).not.toContain('notifySuccess');
   });
+
+  it('9. Product-wide source code never invokes native browser alert(), confirm(), or prompt()', () => {
+    const srcDir = path.resolve(__dirname, '../src');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(ts|tsx|js|jsx)$/.test(entry.name)) files.push(full);
+      }
+    };
+    walk(srcDir);
+
+    const nativePattern = /(^|[^a-zA-Z0-9_$.])(window\.)?(alert|confirm|prompt)\s*\(/;
+    const offenders: string[] = [];
+    for (const file of files) {
+      const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
+      lines.forEach((line, idx) => {
+        if (/^\s*(\/\/|\*)/.test(line)) return;
+        if (nativePattern.test(line)) {
+          offenders.push(`${path.relative(srcDir, file)}:${idx + 1}`);
+        }
+      });
+    }
+    expect(offenders).toEqual([]);
+  });
 });

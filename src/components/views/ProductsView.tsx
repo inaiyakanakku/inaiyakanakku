@@ -45,6 +45,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { InlineError } from '@/components/ui/inline-error';
@@ -464,7 +465,7 @@ export function ProductsView({
   };
 
   const handleDeleteCategory = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete category '${name}'?`)) return;
+    if (!(await appConfirm({ title: 'Delete Category', message: `Are you sure you want to delete category '${name}'?`, confirmLabel: 'Delete' }))) return;
     try {
       const res = await fetch(`/api/v1/products/categories/${id}`, {
         method: 'DELETE',
@@ -1039,8 +1040,8 @@ export function ProductsView({
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (confirm(`Delete '${drawerProduct.name}' and move to Recycle Bin?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Product', message: `Delete '${drawerProduct.name}' and move to Recycle Bin?`, confirmLabel: 'Move to Recycle Bin' })) {
                     handleDeleteProduct(drawerProduct);
                     closeProductDetail();
                   }

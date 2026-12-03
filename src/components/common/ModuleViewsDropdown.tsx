@@ -26,6 +26,7 @@ import {
   evaluateRecordAgainstCriteria,
 } from '@/lib/savedViews';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 
 interface ModuleViewsDropdownProps {
   entityType: string;
@@ -174,7 +175,7 @@ export function ModuleViewsDropdown({
       notifyError('Default system views cannot be deleted.');
       return;
     }
-    if (!confirm(`Are you sure you want to delete view "${view.name}"?`)) return;
+    if (!(await appConfirm({ title: 'Delete View', message: `Are you sure you want to delete view "${view.name}"?`, confirmLabel: 'Delete View' }))) return;
 
     try {
       const res = await fetch(`/api/v1/saved-views/${view.id}`, {

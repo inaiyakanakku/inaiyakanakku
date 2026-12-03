@@ -70,6 +70,7 @@ import {
   getSavedDateFormat,
 } from '@/lib/filenameFormula';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
 import {
@@ -1117,7 +1118,7 @@ export function InvoicesView({
   };
 
   const handleDeleteInvoice = async (inv: Invoice) => {
-    if (!confirm(`Are you sure you want to delete invoice ${inv.invoice_number}? This cannot be undone.`)) return;
+    if (!(await appConfirm({ title: 'Delete Invoice', message: `Are you sure you want to delete invoice ${inv.invoice_number}? This cannot be undone.`, confirmLabel: 'Delete Invoice' }))) return;
     try {
       const res = await fetch(`/api/v1/invoices/${inv.id}`, {
         method: 'DELETE',

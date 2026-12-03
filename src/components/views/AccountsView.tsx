@@ -34,6 +34,7 @@ import { exportToCSV } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { InlineError } from '@/components/ui/inline-error';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
@@ -577,8 +578,8 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete account ${selectedAccount.account_name} (${selectedAccount.account_code})?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Account', message: `Are you sure you want to delete account ${selectedAccount.account_name} (${selectedAccount.account_code})?`, confirmLabel: 'Delete' })) {
                     const toDelete = selectedAccount;
                     closeAccountDetail();
                     handleDeleteAccount(toDelete);

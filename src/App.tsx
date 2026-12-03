@@ -134,6 +134,7 @@ import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsV
 import { SettingsView } from '@/components/views/SettingsView';
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 
 interface User {
@@ -2312,7 +2313,7 @@ export default function App() {
 
   const handleRemoveMember = async (memberId: string) => {
     if (!token || !activeCompany) return;
-    if (!confirm('Are you sure you want to remove this member? Their active sessions will be revoked.')) return;
+    if (!(await appConfirm({ title: 'Remove Team Member', message: 'Are you sure you want to remove this member? Their active sessions will be revoked.', confirmLabel: 'Remove Member' }))) return;
 
     try {
       const res = await fetch(`/api/v1/companies/${activeCompany.id}/users/${memberId}`, {

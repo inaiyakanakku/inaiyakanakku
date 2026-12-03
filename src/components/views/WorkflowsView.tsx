@@ -35,6 +35,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface WorkflowExecution {
@@ -606,8 +607,8 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete workflow '${selectedWorkflow.name}'?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Workflow', message: `Are you sure you want to delete workflow '${selectedWorkflow.name}'?`, confirmLabel: 'Delete' })) {
                     handleDeleteWorkflow(selectedWorkflow);
                     closeWorkflowDetail();
                   }
@@ -1391,8 +1392,8 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete workflow '${selectedWorkflow.name}'?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Workflow', message: `Are you sure you want to delete workflow '${selectedWorkflow.name}'?`, confirmLabel: 'Delete Workflow' })) {
                     handleDeleteWorkflow(selectedWorkflow);
                   }
                 }}

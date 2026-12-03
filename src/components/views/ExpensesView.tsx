@@ -33,6 +33,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
@@ -671,8 +672,8 @@ export function ExpensesView({
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete expense #${selectedExpense.expense_number}?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Expense', message: `Are you sure you want to delete expense #${selectedExpense.expense_number}?`, confirmLabel: 'Delete' })) {
                     handleDeleteExpense(selectedExpense);
                     closeExpenseDetail();
                   }

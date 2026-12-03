@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu';
+import { appConfirm } from '@/lib/appDialog';
 
 export interface RowActionItem {
   id: string;
@@ -45,10 +46,10 @@ export function RowActionMenu({
   className = '',
   buttonClassName = '',
 }: RowActionMenuProps) {
-  const handleDeleteClick = (e: React.MouseEvent) => {
+  const handleDeleteClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (deleteConfirmMessage) {
-      if (window.confirm(deleteConfirmMessage)) {
+      if (await appConfirm({ title: 'Please Confirm', message: deleteConfirmMessage })) {
         onDelete?.();
       }
     } else {

@@ -26,6 +26,7 @@ import {
   Info,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { appConfirm } from '@/lib/appDialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -309,7 +310,7 @@ export function CopyCustomizationsSection({
 
   // Revoke invitation
   const handleRevoke = async (id: string) => {
-    if (!window.confirm('Are you sure you want to revoke this customization transfer? The recipient link will be invalidated.')) {
+    if (!(await appConfirm({ title: 'Revoke Transfer', message: 'Are you sure you want to revoke this customization transfer? The recipient link will be invalidated.', confirmLabel: 'Revoke' }))) {
       return;
     }
     try {

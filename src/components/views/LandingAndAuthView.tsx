@@ -27,6 +27,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { appAlert } from '@/lib/appDialog';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
@@ -529,7 +530,7 @@ export function LandingAndAuthView({
                       </label>
                       <button
                         type="button"
-                        onClick={() => alert('Password reset link has been dispatched to your email address.')}
+                        onClick={() => void appAlert({ title: 'Password Reset', message: 'Password reset link has been dispatched to your email address.', variant: 'info' })}
                         className="text-blue-600 dark:text-blue-400 font-medium hover:underline cursor-pointer"
                       >
                         Forgot?

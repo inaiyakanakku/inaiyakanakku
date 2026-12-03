@@ -85,6 +85,7 @@ import {
   type ModuleNavigationConfig,
 } from '@/lib/modulesConfig';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appPrompt } from '@/lib/appDialog';
 
 export type ModuleViewMode = 'create' | 'quick-create' | 'detail-view' | 'quick-view' | 'canvas-free-flow';
 
@@ -3120,8 +3121,14 @@ export function ModuleBuilderView({
 
                           <button
                             type="button"
-                            onClick={() => {
-                              const newName = prompt('Enter new section name:', sec.title);
+                            onClick={async () => {
+                              const newName = await appPrompt({
+                                title: 'Rename Section',
+                                message: 'Enter new section name:',
+                                defaultValue: sec.title,
+                                placeholder: 'Section title',
+                                confirmLabel: 'Rename',
+                              });
                               if (newName) {
                                 setCreateSections((prev) =>
                                   prev.map((s) => (s.id === sec.id ? { ...s, title: newName } : s))

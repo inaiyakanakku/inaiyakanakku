@@ -32,6 +32,7 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { exportToCSV, cn } from '@/lib/utils';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 
 export interface TaskItem {
   id: string;
@@ -522,8 +523,8 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete task '${selectedTaskForComments.title}'?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Task', message: `Are you sure you want to delete task '${selectedTaskForComments.title}'?`, confirmLabel: 'Delete Task' })) {
                     const toDelete = selectedTaskForComments;
                     closeTaskDetail();
                     handleDeleteTask(toDelete);

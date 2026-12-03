@@ -32,6 +32,7 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appConfirm } from '@/lib/appDialog';
 import { useListViewColumns } from '@/lib/listViewLayout';
 
 interface StockMovement {
@@ -1230,8 +1231,8 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
               <Button
                 size="sm"
                 variant="outline"
-                onClick={() => {
-                  if (confirm(`Are you sure you want to delete movement #${selectedMovement.movement_number}?`)) {
+                onClick={async () => {
+                  if (await appConfirm({ title: 'Delete Movement', message: `Are you sure you want to delete movement #${selectedMovement.movement_number}?`, confirmLabel: 'Delete Movement' })) {
                     handleDeleteMovement(selectedMovement.id);
                   }
                 }}

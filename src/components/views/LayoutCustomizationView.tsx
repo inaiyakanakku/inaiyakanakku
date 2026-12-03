@@ -55,6 +55,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { appAlert, appConfirm } from '@/lib/appDialog';
 import { DocumentLayoutSettingsContent, DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { DraggableFieldReorder, type ReorderableField } from '@/components/common/DraggableFieldReorder';
 import {
@@ -605,7 +606,7 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
   // 6. Reset to Factory Defaults
   const handleResetLayout = async () => {
     const targetMode = activeLayoutMode === 'CANVAS_DESIGNER' ? canvasLinkedView : activeLayoutMode;
-    if (!window.confirm(`Are you sure you want to reset the ${targetMode} layout for ${selectedEntity} to factory defaults?`)) {
+    if (!(await appConfirm({ title: 'Reset Layout', message: `Are you sure you want to reset the ${targetMode} layout for ${selectedEntity} to factory defaults?`, confirmLabel: 'Reset Layout' }))) {
       return;
     }
     setLoading(true);
@@ -748,7 +749,7 @@ export const LayoutCustomizationView: React.FC<LayoutCustomizationViewProps> = (
     const cleanKey = newFieldKey.toLowerCase().replace(/[^a-z0-9_]/g, '_');
     const existing = layout.fields.find((f) => f.key === cleanKey);
     if (existing) {
-      alert(`A field with key "${cleanKey}" already exists in this layout.`);
+      void appAlert({ title: 'Duplicate Field Key', message: `A field with key "${cleanKey}" already exists in this layout.`, variant: 'warning' });
       return;
     }
 
