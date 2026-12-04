@@ -4740,114 +4740,117 @@ export function SettingsView({
                           </div>
                         </div>
 
-                        {/* Curated Modern Theme Presets: Dropdown list showing selected alone in UI */}
+                        {/* Grouped Brand Theme: Curated Theme Preset + Custom Brand Color */}
                         {(() => {
                           const currentPreset =
                             themePreset === 'custom'
                               ? {
                                   id: 'custom',
                                   name: 'Custom Brand Color',
-                                  primaryHex: customPrimary || '#4f46e5',
-                                  accentHex: customPrimary || '#818cf8',
+                                  primaryHex: customPrimary || '#059669',
+                                  accentHex: customPrimary || '#34d399',
                                   badge: 'Custom',
                                 }
                               : THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
                           return (
-                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
-                              <label className="text-xs font-semibold text-foreground">Curated Theme Preset</label>
-                              <div className="relative" ref={themePresetDropdownRef}>
-                                <button
-                                  type="button"
-                                  onClick={() => setThemePresetDropdownOpen(!themePresetDropdownOpen)}
-                                  className="flex items-center gap-2.5 px-3 py-1.5 bg-background border border-border hover:border-primary/50 rounded-lg text-xs font-medium text-foreground transition-all cursor-pointer shadow-2xs min-w-[210px] justify-between"
-                                >
-                                  <div className="flex items-center gap-2">
-                                    <div className="flex items-center -space-x-1">
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
-                                        style={{ backgroundColor: currentPreset.primaryHex }}
-                                      />
-                                      <span
-                                        className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
-                                        style={{ backgroundColor: currentPreset.accentHex }}
-                                      />
-                                    </div>
-                                    <span>{currentPreset.name}</span>
-                                  </div>
-                                  <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                                </button>
+                            <div className="py-2.5">
+                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 rounded-xl bg-muted/30 border border-border/70">
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                  <label className="text-xs font-semibold text-foreground">Curated Theme Preset</label>
+                                  <div className="relative" ref={themePresetDropdownRef}>
+                                    <button
+                                      type="button"
+                                      onClick={() => setThemePresetDropdownOpen(!themePresetDropdownOpen)}
+                                      className="flex items-center gap-2.5 px-3 py-1.5 bg-background border border-border hover:border-primary/50 rounded-lg text-xs font-medium text-foreground transition-all cursor-pointer shadow-2xs min-w-[200px] justify-between"
+                                    >
+                                      <div className="flex items-center gap-2">
+                                        <div className="flex items-center -space-x-1">
+                                          <span
+                                            className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                            style={{ backgroundColor: currentPreset.primaryHex }}
+                                          />
+                                          <span
+                                            className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                            style={{ backgroundColor: currentPreset.accentHex }}
+                                          />
+                                        </div>
+                                        <span>{currentPreset.name}</span>
+                                      </div>
+                                      <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                                    </button>
 
-                                {themePresetDropdownOpen && (
-                                  <div className="absolute right-0 top-full mt-1.5 z-50 w-64 bg-card border border-border rounded-xl shadow-lg p-1.5 space-y-1 animate-in fade-in duration-100">
-                                    {THEME_PRESETS.map((preset) => {
-                                      const isSelected = themePreset === preset.id;
-                                      return (
-                                        <button
-                                          key={preset.id}
-                                          type="button"
-                                          onClick={() => {
-                                            setThemePreset && setThemePreset(preset.id);
-                                            setThemePresetDropdownOpen(false);
-                                          }}
-                                          className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors text-left cursor-pointer ${isSelected
-                                            ? 'bg-primary/10 text-primary font-semibold'
-                                            : 'hover:bg-muted text-foreground'
-                                            }`}
-                                        >
-                                          <div className="flex items-center gap-2.5">
-                                            <div className="flex items-center -space-x-1">
-                                              <span
-                                                className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
-                                                style={{ backgroundColor: preset.primaryHex }}
-                                              />
-                                              <span
-                                                className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
-                                                style={{ backgroundColor: preset.accentHex }}
-                                              />
-                                            </div>
-                                            <span>{preset.name}</span>
-                                          </div>
-                                          <div className="flex items-center gap-1.5">
-                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
-                                              {preset.badge}
-                                            </span>
-                                            {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
-                                          </div>
-                                        </button>
-                                      );
-                                    })}
+                                    {themePresetDropdownOpen && (
+                                      <div className="absolute right-0 top-full mt-1.5 z-50 w-64 bg-card border border-border rounded-xl shadow-lg p-1.5 space-y-1 animate-in fade-in duration-100">
+                                        {THEME_PRESETS.map((preset) => {
+                                          const isSelected = themePreset === preset.id;
+                                          return (
+                                            <button
+                                              key={preset.id}
+                                              type="button"
+                                              onClick={() => {
+                                                setThemePreset && setThemePreset(preset.id);
+                                                setThemePresetDropdownOpen(false);
+                                              }}
+                                              className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors text-left cursor-pointer ${isSelected
+                                                ? 'bg-primary/10 text-primary font-semibold'
+                                                : 'hover:bg-muted text-foreground'
+                                                }`}
+                                            >
+                                              <div className="flex items-center gap-2.5">
+                                                <div className="flex items-center -space-x-1">
+                                                  <span
+                                                    className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                                    style={{ backgroundColor: preset.primaryHex }}
+                                                  />
+                                                  <span
+                                                    className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                                    style={{ backgroundColor: preset.accentHex }}
+                                                  />
+                                                </div>
+                                                <span>{preset.name}</span>
+                                              </div>
+                                              <div className="flex items-center gap-1.5">
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
+                                                  {preset.badge}
+                                                </span>
+                                                {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                                              </div>
+                                            </button>
+                                          );
+                                        })}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
+                                </div>
+
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:border-l lg:border-border/60 lg:pl-4">
+                                  <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
+                                  <div className="flex items-center gap-2">
+                                    <input
+                                      type="color"
+                                      value={customPrimary}
+                                      onChange={(e) => {
+                                        setThemePreset && setThemePreset('custom');
+                                        setCustomPrimary && setCustomPrimary(e.target.value);
+                                      }}
+                                      className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
+                                    />
+                                    <input
+                                      type="text"
+                                      value={customPrimary}
+                                      onChange={(e) => {
+                                        setThemePreset && setThemePreset('custom');
+                                        setCustomPrimary && setCustomPrimary(e.target.value);
+                                      }}
+                                      placeholder="#059669"
+                                      className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
+                                    />
+                                  </div>
+                                </div>
                               </div>
                             </div>
                           );
                         })()}
-
-                        {/* Custom Primary Color */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">
-                          <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={customPrimary}
-                              onChange={(e) => {
-                                setThemePreset && setThemePreset('custom');
-                                setCustomPrimary && setCustomPrimary(e.target.value);
-                              }}
-                              className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
-                            />
-                            <input
-                              type="text"
-                              value={customPrimary}
-                              onChange={(e) => {
-                                setThemePreset && setThemePreset('custom');
-                                setCustomPrimary && setCustomPrimary(e.target.value);
-                              }}
-                              placeholder="#4f46e5"
-                              className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
-                            />
-                          </div>
-                        </div>
 
                         {/* Live Matched Logo & Browser Title Icon Preview */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-2.5">

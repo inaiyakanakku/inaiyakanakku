@@ -177,7 +177,7 @@ export function createLayoutsRouter(db, authenticate) {
               'lato',
               'arial',
             ]);
-            const resolvedFontPreset = supportedProductFonts.has(row.font_preset) ? row.font_preset : 'verdana';
+            const resolvedFontPreset = supportedProductFonts.has(row.font_preset) ? row.font_preset : 'segoe-ui';
             return {
               ...row,
               themePreset: row.theme_preset,
@@ -190,6 +190,9 @@ export function createLayoutsRouter(db, authenticate) {
               saveButtonCustomColor: row.save_button_custom_color,
               cancelButtonTheme: row.cancel_button_theme,
               cancelButtonCustomColor: row.cancel_button_custom_color,
+              sidebarIconStyle: extra.sidebarIconStyle || 'subtle',
+              sidebarHeaderStyle: extra.sidebarHeaderStyle || 'subtle',
+              fontSizePreset: extra.fontSizePreset || 'snug',
               ...extra,
               extra_settings: extra,
             };
