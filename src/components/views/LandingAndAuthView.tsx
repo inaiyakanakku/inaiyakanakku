@@ -12,11 +12,9 @@ import {
   Mail,
   MapPin,
   Menu,
-  MoveHorizontal,
   Phone,
   Receipt,
   ShieldCheck,
-  Type,
   User,
   Users,
   X,
@@ -85,33 +83,6 @@ function resolveResponsiveLayout(width: number): {
     containerClass: 'max-w-[1480px] mx-auto px-6 sm:px-10 lg:px-14',
   };
 }
-
-const LANDING_FONTS = [
-  { id: 'inter', label: 'Inter', stack: "'Inter', -apple-system, BlinkMacSystemFont, sans-serif" },
-  { id: 'plus-jakarta', label: 'Poppins', stack: "'Poppins', 'Inter', sans-serif" },
-  { id: 'ibm-plex', label: 'IBM Plex', stack: "'IBM Plex Sans', 'Inter', sans-serif" },
-  { id: 'manrope', label: 'Manrope', stack: "'Manrope', 'Inter', sans-serif" },
-  { id: 'dm-sans', label: 'Open Sans', stack: "'Open Sans', 'Inter', sans-serif" },
-] as const;
-
-const LANDING_FONT_SIZES = [
-  { id: 'auto', label: 'Auto', rootPx: '' },
-  { id: '13', label: '13px', rootPx: '13px' },
-  { id: '13.5', label: '13.5px', rootPx: '13.5px' },
-  { id: '14', label: '14px', rootPx: '14px' },
-  { id: '14.5', label: '14.5px', rootPx: '14.5px' },
-  { id: '15', label: '15px', rootPx: '15px' },
-  { id: '16', label: '16px', rootPx: '16px' },
-  { id: '18', label: '18px', rootPx: '18px' },
-] as const;
-
-const LANDING_SPACINGS = [
-  { id: 'auto', label: 'Auto', containerClass: '' },
-  { id: '1280', label: '1280px', containerClass: 'max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10' },
-  { id: '1360', label: '1360px', containerClass: 'max-w-[1360px] mx-auto px-5 sm:px-8 lg:px-12' },
-  { id: '1480', label: '1480px', containerClass: 'max-w-[1480px] mx-auto px-5 sm:px-8 lg:px-12' },
-  { id: '1600', label: '1600px', containerClass: 'max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-14' },
-] as const;
 
 const EMERALD_LEDGER_THEME = {
   id: 'emerald-ledger',
@@ -373,19 +344,7 @@ export function LandingAndAuthView({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const responsiveSpacing = resolveResponsiveLayout(viewportWidth);
-  const [selectedFontId, setSelectedFontId] = useState<(typeof LANDING_FONTS)[number]['id']>('inter');
-  const [selectedFontSizeId, setSelectedFontSizeId] = useState<(typeof LANDING_FONT_SIZES)[number]['id']>('auto');
-  const [selectedSpacingId, setSelectedSpacingId] = useState<(typeof LANDING_SPACINGS)[number]['id']>('auto');
-
-  const activeFont = LANDING_FONTS.find((f) => f.id === selectedFontId) || LANDING_FONTS[0];
-  const activeFontSizeOption = LANDING_FONT_SIZES.find((s) => s.id === selectedFontSizeId) || LANDING_FONT_SIZES[0];
-  const activeSpacingOption = LANDING_SPACINGS.find((w) => w.id === selectedSpacingId) || LANDING_SPACINGS[0];
-
-  const activeSpacing = {
-    rootPx: activeFontSizeOption.rootPx || responsiveSpacing.rootPx,
-    containerClass: activeSpacingOption.containerClass || responsiveSpacing.containerClass,
-  };
+  const activeSpacing = resolveResponsiveLayout(viewportWidth);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -422,7 +381,7 @@ export function LandingAndAuthView({
 
   const activeThemeCssVars = {
     ...(theme === 'dark' ? activeLandingTheme.darkVars : activeLandingTheme.lightVars),
-    '--landing-font-family': activeFont.stack,
+    '--landing-font-family': "'Inter', -apple-system, BlinkMacSystemFont, sans-serif",
   } as React.CSSProperties;
 
   const onCompactLoginSubmit = async (e: React.FormEvent) => {
@@ -475,76 +434,6 @@ export function LandingAndAuthView({
       style={activeThemeCssVars}
       className="min-h-screen w-full overflow-x-hidden bg-background text-foreground flex flex-col justify-between antialiased selection:bg-secondary selection:text-secondary-foreground"
     >
-      {/* Temporary Font, Size & Width Preview Bar */}
-      <div className="w-full border-b border-border bg-muted/60 px-4 py-1.5 text-[12px]">
-        <div className={cn(activeSpacing.containerClass, 'flex flex-wrap items-center justify-between gap-2')}>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-              <Type className="h-3.5 w-3.5 text-primary" />
-              Font:
-            </span>
-            {LANDING_FONTS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setSelectedFontId(f.id)}
-                className={cn(
-                  'px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer',
-                  selectedFontId === f.id
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-card text-foreground border-border hover:bg-accent'
-                )}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-semibold text-foreground">Size:</span>
-              {LANDING_FONT_SIZES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setSelectedFontSizeId(s.id)}
-                  className={cn(
-                    'px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer',
-                    selectedFontSizeId === s.id
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-foreground border-border hover:bg-accent'
-                  )}
-                >
-                  {s.id === 'auto' ? `Auto (${responsiveSpacing.rootPx})` : s.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 font-semibold text-foreground">
-                <MoveHorizontal className="h-3.5 w-3.5 text-primary" />
-                Width:
-              </span>
-              {LANDING_SPACINGS.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  onClick={() => setSelectedSpacingId(w.id)}
-                  className={cn(
-                    'px-2 py-0.5 rounded border text-[11px] font-medium transition-colors cursor-pointer',
-                    selectedSpacingId === w.id
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-card text-foreground border-border hover:bg-accent'
-                  )}
-                >
-                  {w.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-
       {/* Top Horizontal Navigation */}
       <header className="sticky top-0 z-40 w-full border-b border-border bg-card/95 backdrop-blur-md">
         <div className={cn(activeSpacing.containerClass, 'h-16 flex items-center justify-between gap-6')}>
