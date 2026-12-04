@@ -1530,7 +1530,7 @@ export function SettingsView({
   // FULLY IMPLEMENTED SETTINGS CATALOG WITH SEARCH KEYWORDS
   const ALL_IMPLEMENTED_GROUPS = [
     {
-      group: 'Profile',
+      group: 'Users & Profiles',
       items: [
         {
           id: 'company_details',
@@ -1549,6 +1549,12 @@ export function SettingsView({
           label: 'User Profile',
           icon: User,
           keywords: 'user profile credentials password email display name admin security',
+        },
+        {
+          id: 'users',
+          label: 'All Users & Roles',
+          icon: Users,
+          keywords: 'users team members roles rbac invite permissions access staff sales representatives',
         },
         {
           id: 'signatures',
@@ -1596,17 +1602,6 @@ export function SettingsView({
           label: 'Email & SMTP Delivery',
           icon: Mail,
           keywords: 'email smtp gmail app password brevo resend open click bounce hard soft bounce tracking webhook kanakkupro',
-        },
-      ],
-    },
-    {
-      group: 'Team & Staff',
-      items: [
-        {
-          id: 'users',
-          label: 'All Users & Roles',
-          icon: Users,
-          keywords: 'users team members roles rbac invite permissions access staff sales representatives',
         },
       ],
     },
