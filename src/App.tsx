@@ -1711,21 +1711,26 @@ export default function App() {
   };
 
   const handleLogout = async () => {
-    if (token) {
-      try {
-        await fetch('/api/v1/auth/logout', {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch (e) {
-        // Continue logout anyway
-      }
-    }
+    const activeToken = token || localStorage.getItem('auth_token');
     localStorage.removeItem('auth_token');
+    localStorage.removeItem('billing_active_tab');
+    localStorage.removeItem('billing_settings_subtab');
     setToken(null);
     setUser(null);
     setActiveCompany(null);
     setCompanies([]);
+    setInitializing(false);
+    setUserMenuOpen(false);
+    if (typeof window !== 'undefined' && window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+    if (activeToken) {
+      fetch('/api/v1/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${activeToken}` },
+        keepalive: true,
+      }).catch(() => {});
+    }
   };
 
   const handleSwitchCompany = async (companyId: string) => {
@@ -3236,8 +3241,8 @@ export default function App() {
                     <div className="h-px bg-border my-1" />
                     <button
                       type="button"
-                      onClick={() => { handleLogout(); setUserMenuOpen(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left font-medium"
+                      onClick={() => { setUserMenuOpen(false); void handleLogout(); }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-left font-medium cursor-pointer"
                     >
                       <LogOut className="h-3.5 w-3.5" />
                       <span>Sign Out</span>

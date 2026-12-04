@@ -100,7 +100,9 @@ describe('Email Delivery, Open/Click Tracking, and Hard/Soft Bounce Analytics', 
   it('defaults every company to Platform Default mailer without copying platform secrets, and supports custom overrides + reset', async () => {
     const prevSmtpPass = process.env.SMTP_PASS;
     const prevMailFrom = process.env.MAIL_FROM;
+    const prevMailFromName = process.env.MAIL_FROM_NAME;
     process.env.MAIL_FROM = 'kanakkupro@gmail.com';
+    process.env.MAIL_FROM_NAME = 'Kanakku Pro';
     process.env.SMTP_PASS = 'platform-app-password';
 
     try {
@@ -174,6 +176,8 @@ describe('Email Delivery, Open/Click Tracking, and Hard/Soft Bounce Analytics', 
       else process.env.SMTP_PASS = prevSmtpPass;
       if (prevMailFrom === undefined) delete process.env.MAIL_FROM;
       else process.env.MAIL_FROM = prevMailFrom;
+      if (prevMailFromName === undefined) delete process.env.MAIL_FROM_NAME;
+      else process.env.MAIL_FROM_NAME = prevMailFromName;
     }
   });
 

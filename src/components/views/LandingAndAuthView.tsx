@@ -359,7 +359,40 @@ export function LandingAndAuthView({
   const [rememberMe, setRememberMe] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [authSubMode, setAuthSubMode] = useState<'default' | 'forgot' | 'reset'>('default');
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotBusy, setForgotBusy] = useState(false);
+  const [forgotError, setForgotError] = useState<string | null>(null);
+  const [forgotSuccess, setForgotSuccess] = useState<string | null>(null);
+  const [resetToken, setResetToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resetConfirmPassword, setResetConfirmPassword] = useState('');
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const checkResetHash = () => {
+      const hash = window.location.hash || '';
+      if (hash.includes('reset-password')) {
+        const queryIdx = hash.indexOf('?');
+        const params = new URLSearchParams(queryIdx >= 0 ? hash.slice(queryIdx + 1) : window.location.search);
+        const t = params.get('token');
+        if (t) {
+          setAuthMode('login');
+          setAuthSubMode('reset');
+          setResetToken(t);
+          setResetError(null);
+          setResetSuccess(null);
+        }
+      }
+    };
+    checkResetHash();
+    window.addEventListener('hashchange', checkResetHash);
+    return () => window.removeEventListener('hashchange', checkResetHash);
+  }, [setAuthMode]);
 
   // Interactive preview controls
   const [invoiceFilter, setInvoiceFilter] = useState<'all' | 'Paid' | 'Pending'>('all');
@@ -394,6 +427,69 @@ export function LandingAndAuthView({
       setLoginError(err.message || 'Sign in failed. Please check your credentials.');
     } finally {
       setLoginBusy(false);
+    }
+  };
+
+  const onForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setForgotError(null);
+    setForgotSuccess(null);
+    setForgotBusy(true);
+    try {
+      const res = await fetch('/api/v1/auth/forgot-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: forgotEmail.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || 'Unable to send reset link.');
+      }
+      setForgotSuccess(json?.data?.message || 'If an account exists for that email, a password reset link has been sent.');
+    } catch (err: any) {
+      setForgotError(err?.message || 'Failed to send reset link.');
+    } finally {
+      setForgotBusy(false);
+    }
+  };
+
+  const onResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setResetError(null);
+    if (resetNewPassword.length < 6) {
+      setResetError('Password must be at least 6 characters.');
+      return;
+    }
+    if (resetNewPassword !== resetConfirmPassword) {
+      setResetError('Passwords do not match.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      const res = await fetch('/api/v1/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, password: resetNewPassword }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || 'Failed to reset password.');
+      }
+      if (json?.data?.email) {
+        setLoginEmail(json.data.email);
+      }
+      setLoginPassword('');
+      setResetNewPassword('');
+      setResetConfirmPassword('');
+      setResetSuccess(json?.data?.message || 'Password updated. You can now sign in.');
+      setAuthSubMode('default');
+      if (typeof window !== 'undefined' && window.location.hash.includes('reset-password')) {
+        window.history.replaceState(null, '', window.location.pathname);
+      }
+    } catch (err: any) {
+      setResetError(err?.message || 'Failed to reset password.');
+    } finally {
+      setResetBusy(false);
     }
   };
 
@@ -701,7 +797,13 @@ export function LandingAndAuthView({
                 <div className="w-full max-w-[460px] rounded-[22px] p-1.5 bg-foreground/[0.03] border border-border/80">
                   <div className="rounded-2xl bg-card border border-border shadow-[0_10px_30px_-10px_rgba(15,23,42,0.08)] p-5 sm:p-7 space-y-5">
                     {/* Liro Segmented Tabs for Sign In / Create Workspace */}
-                    <Tabs value={authMode} onValueChange={(v) => setAuthMode(v as 'login' | 'register')}>
+                    <Tabs
+                      value={authMode}
+                      onValueChange={(v) => {
+                        setAuthMode(v as 'login' | 'register');
+                        setAuthSubMode('default');
+                      }}
+                    >
                       <TabsList variant="segmented" className="w-full h-10 p-1 rounded-[10px]">
                         <TabsTrigger value="login" className="flex-1 text-[0.8438rem]">
                           Sign In
@@ -712,7 +814,143 @@ export function LandingAndAuthView({
                       </TabsList>
                     </Tabs>
 
-                    {authMode === 'login' ? (
+                    {authMode === 'login' && authSubMode === 'forgot' ? (
+                      <>
+                        <div className="space-y-0.5">
+                          <h2 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-foreground">
+                            Reset your password
+                          </h2>
+                          <p className="text-[0.8438rem] text-muted-foreground">
+                            We&apos;ll email you a secure link to set a new password
+                          </p>
+                        </div>
+
+                        <form onSubmit={onForgotSubmit} className="space-y-3.5 [&_label]:text-[0.8125rem]">
+                          <Field label="Email address" required>
+                            <Input
+                              type="email"
+                              name="forgot_email"
+                              autoComplete="email"
+                              spellCheck={false}
+                              size="lg"
+                              leading={<Mail />}
+                              placeholder="name@company.com"
+                              value={forgotEmail}
+                              onChange={(e) => setForgotEmail(e.target.value)}
+                              wrapperClassName="min-h-10.5 rounded-[10px]"
+                              className="text-[0.875rem]"
+                            />
+                          </Field>
+
+                          {forgotError && (
+                            <Alert tone="destructive" size="sm">
+                              {forgotError}
+                            </Alert>
+                          )}
+                          {forgotSuccess && (
+                            <Alert tone="success" size="sm">
+                              {forgotSuccess}
+                            </Alert>
+                          )}
+
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="lg"
+                            loading={forgotBusy}
+                            className="w-full min-h-10.5 text-[0.9062rem] font-semibold rounded-[10px]"
+                          >
+                            Send Reset Link
+                          </Button>
+
+                          <div className="text-center">
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() => {
+                                setAuthSubMode('default');
+                                setForgotError(null);
+                                setForgotSuccess(null);
+                              }}
+                              className="text-[0.8125rem] font-medium text-muted-foreground hover:text-foreground"
+                            >
+                              Back to Sign In
+                            </Button>
+                          </div>
+                        </form>
+                      </>
+                    ) : authMode === 'login' && authSubMode === 'reset' ? (
+                      <>
+                        <div className="space-y-0.5">
+                          <h2 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-foreground">
+                            Set a new password
+                          </h2>
+                          <p className="text-[0.8438rem] text-muted-foreground">
+                            Enter your new password below
+                          </p>
+                        </div>
+
+                        <form onSubmit={onResetPasswordSubmit} className="space-y-3.5 [&_label]:text-[0.8125rem]">
+                          <Field label="New Password" required>
+                            <PasswordInput
+                              name="new_password"
+                              autoComplete="new-password"
+                              size="lg"
+                              leading={<Lock />}
+                              placeholder="Minimum 6 characters"
+                              value={resetNewPassword}
+                              onChange={(e) => setResetNewPassword(e.target.value)}
+                              wrapperClassName="min-h-10.5 rounded-[10px]"
+                              className="text-[0.875rem]"
+                            />
+                          </Field>
+
+                          <Field label="Confirm Password" required>
+                            <PasswordInput
+                              name="confirm_password"
+                              autoComplete="new-password"
+                              size="lg"
+                              leading={<Lock />}
+                              placeholder="Re-enter new password"
+                              value={resetConfirmPassword}
+                              onChange={(e) => setResetConfirmPassword(e.target.value)}
+                              wrapperClassName="min-h-10.5 rounded-[10px]"
+                              className="text-[0.875rem]"
+                            />
+                          </Field>
+
+                          {resetError && (
+                            <Alert tone="destructive" size="sm">
+                              {resetError}
+                            </Alert>
+                          )}
+
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="lg"
+                            loading={resetBusy}
+                            className="w-full min-h-10.5 text-[0.9062rem] font-semibold rounded-[10px]"
+                          >
+                            Update Password
+                          </Button>
+
+                          <div className="text-center">
+                            <Button
+                              type="button"
+                              variant="link"
+                              onClick={() => {
+                                setAuthSubMode('default');
+                                setResetError(null);
+                              }}
+                              className="text-[0.8125rem] font-medium text-muted-foreground hover:text-foreground"
+                            >
+                              Back to Sign In
+                            </Button>
+                          </div>
+                        </form>
+                      </>
+                    ) : authMode === 'login' ? (
                       <>
                         <div className="space-y-0.5">
                           <h2 className="text-[1.25rem] font-semibold tracking-[-0.02em] text-foreground">
@@ -770,18 +1008,23 @@ export function LandingAndAuthView({
                             <Button
                               type="button"
                               variant="link"
-                              onClick={() =>
-                                void appAlert({
-                                  title: 'Password Reset',
-                                  message: 'Password reset link has been dispatched to your email address.',
-                                  variant: 'info',
-                                })
-                              }
+                              onClick={() => {
+                                setForgotEmail(loginEmail.trim());
+                                setForgotError(null);
+                                setForgotSuccess(null);
+                                setAuthSubMode('forgot');
+                              }}
                               className="text-[0.8125rem] font-medium text-primary"
                             >
                               Forgot password?
                             </Button>
                           </div>
+
+                          {resetSuccess && (
+                            <Alert tone="success" size="sm">
+                              {resetSuccess}
+                            </Alert>
+                          )}
 
                           {(loginError || ssoError) && (
                             <Alert tone="destructive" size="sm">

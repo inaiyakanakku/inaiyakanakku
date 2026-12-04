@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { generateToken, hashToken } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { sendEmail, resolveAppBaseUrl, escapeHtml } from '../services/emailService.js';
 import {
   getOidcConfig,
   resolveRedirectUri,
@@ -801,6 +802,169 @@ export function createAuthRouter(db, authenticate, options = {}) {
       console.error('[OIDC Exchange] Error issuing session:', err);
       return res.status(500).json({
         error: { code: 'OIDC_EXCHANGE_FAILED', message: 'Failed to complete SSO login.' },
+      });
+    }
+  });
+
+  // POST /api/v1/auth/forgot-password
+  router.post('/forgot-password', async (req, res) => {
+    const rawEmail = req.body?.email;
+    if (typeof rawEmail !== 'string' || !rawEmail.trim()) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Please enter your email address.' },
+      });
+    }
+
+    const emailNormalized = rawEmail.trim().toLowerCase();
+    if (emailNormalized.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalized)) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Please enter a valid email address.' },
+      });
+    }
+
+    try {
+      const userRes = await db.query(
+        `SELECT id, email_normalized, display_name, status FROM users WHERE email_normalized = $1;`,
+        [emailNormalized]
+      );
+
+      if (userRes.rows.length > 0 && userRes.rows[0].status === 'ACTIVE') {
+        const user = userRes.rows[0];
+        const rawResetToken = generateToken();
+        const resetTokenHash = hashToken(rawResetToken);
+
+        await db.query(
+          `UPDATE password_reset_tokens SET used_at = now() WHERE user_id = $1 AND used_at IS NULL;`,
+          [user.id]
+        );
+        await db.query(
+          `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+           VALUES ($1, $2, now() + interval '30 minutes');`,
+          [user.id, resetTokenHash]
+        );
+
+        const baseUrl = resolveAppBaseUrl(req);
+        const resetUrl = `${baseUrl}/#/reset-password?token=${encodeURIComponent(rawResetToken)}`;
+        const safeName = escapeHtml(user.display_name || user.email_normalized);
+        const safeUrl = escapeHtml(resetUrl);
+
+        const html = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; padding: 24px; color: #0f172a; background: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px;">
+            <h2 style="margin: 0 0 12px; color: #047857; font-size: 20px;">Reset your Inaiya Kanakku password</h2>
+            <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.6; color: #334155;">
+              Hi ${safeName},<br/><br/>
+              We received a request to reset the password for your Inaiya Kanakku account (<strong>${escapeHtml(user.email_normalized)}</strong>).
+            </p>
+            <div style="margin: 24px 0;">
+              <a href="${safeUrl}" style="display: inline-block; background: #047857; color: #ffffff; text-decoration: none; font-weight: 600; font-size: 14px; padding: 12px 22px; border-radius: 8px;">
+                Reset Password
+              </a>
+            </div>
+            <p style="margin: 0 0 12px; font-size: 12px; line-height: 1.6; color: #64748b;">
+              This link expires in 30 minutes. If the button doesn't work, copy and paste this URL into your browser:<br/>
+              <a href="${safeUrl}" style="color: #047857; word-break: break-all;">${safeUrl}</a>
+            </p>
+            <p style="margin: 16px 0 0; font-size: 12px; color: #94a3b8;">
+              If you didn't request this, you can safely ignore this email.
+            </p>
+          </div>
+        `;
+        const text = `Reset your Inaiya Kanakku password\n\nHi ${user.display_name || user.email_normalized},\n\nOpen this link to reset your password (expires in 30 minutes):\n${resetUrl}\n\nIf you didn't request this, you can safely ignore this email.`;
+
+        const mailResult = await sendEmail(db, null, {
+          to: user.email_normalized,
+          subject: 'Reset your Inaiya Kanakku password',
+          html,
+          text,
+        });
+
+        if (!mailResult.ok) {
+          console.error('[Forgot Password] Failed to send reset email:', mailResult.error);
+          return res.status(502).json({
+            error: {
+              code: 'EMAIL_DELIVERY_FAILED',
+              message: mailResult.error || 'Unable to send reset email right now. Please check email delivery configuration.',
+            },
+          });
+        }
+      }
+
+      return res.status(200).json({
+        data: {
+          message: 'If an account exists for that email, a password reset link has been sent.',
+        },
+      });
+    } catch (err) {
+      console.error('[Forgot Password] Error:', err);
+      return res.status(500).json({
+        error: { code: 'FORGOT_PASSWORD_ERROR', message: 'Failed to process password reset request.' },
+      });
+    }
+  });
+
+  // POST /api/v1/auth/reset-password
+  router.post('/reset-password', async (req, res) => {
+    const rawToken = typeof req.body?.token === 'string' ? req.body.token.trim() : '';
+    const newPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+
+    if (!rawToken || !newPassword) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Reset token and new password are required.' },
+      });
+    }
+    if (newPassword.length < 6 || newPassword.length > 256) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'Password must be between 6 and 256 characters.' },
+      });
+    }
+
+    try {
+      const tokenHash = hashToken(rawToken);
+      const tokenRes = await db.query(
+        `SELECT prt.id, prt.user_id, prt.expires_at, prt.used_at, u.email_normalized
+         FROM password_reset_tokens prt
+         JOIN users u ON u.id = prt.user_id
+         WHERE prt.token_hash = $1;`,
+        [tokenHash]
+      );
+
+      if (tokenRes.rows.length === 0) {
+        return res.status(400).json({
+          error: { code: 'INVALID_RESET_TOKEN', message: 'Invalid or expired password reset link.' },
+        });
+      }
+
+      const row = tokenRes.rows[0];
+      if (row.used_at || new Date(row.expires_at).getTime() <= Date.now()) {
+        return res.status(400).json({
+          error: { code: 'EXPIRED_RESET_TOKEN', message: 'This password reset link has expired. Please request a new one.' },
+        });
+      }
+
+      const passwordHash = await bcrypt.hash(newPassword, 12);
+      await db.query(
+        `UPDATE users SET password_hash = $1, updated_at = now() WHERE id = $2;`,
+        [passwordHash, row.user_id]
+      );
+      await db.query(
+        `UPDATE password_reset_tokens SET used_at = now() WHERE id = $1;`,
+        [row.id]
+      );
+      await db.query(
+        `DELETE FROM sessions WHERE user_id = $1;`,
+        [row.user_id]
+      );
+
+      return res.status(200).json({
+        data: {
+          message: 'Password updated successfully. You can now sign in with your new password.',
+          email: row.email_normalized,
+        },
+      });
+    } catch (err) {
+      console.error('[Reset Password] Error:', err);
+      return res.status(500).json({
+        error: { code: 'RESET_PASSWORD_ERROR', message: 'Failed to reset password.' },
       });
     }
   });
