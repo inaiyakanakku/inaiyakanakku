@@ -710,18 +710,7 @@ export function parseRouteFromLocation(): ParsedRoute {
     if (parsed) return parsed;
   }
 
-  // 2. Try localStorage (remember last visited tab upon reload if bare root)
-  try {
-    const savedTab = localStorage.getItem('billing_active_tab') as AppTab | null;
-    const savedSubTab = (localStorage.getItem('billing_settings_subtab') as SettingsSubTab) || 'profile';
-    if (savedTab && TAB_TO_ROUTE[savedTab]) {
-      return { tab: savedTab, subTab: savedSubTab };
-    }
-  } catch {
-    // Ignore storage error
-  }
-
-  // 3. Fallback default
+  // 2. Bare root URL (e.g. https://inaiyakanakku.com/) defaults to Dashboard (overview)
   return { tab: 'overview', subTab: 'profile' };
 }
 
@@ -851,6 +840,17 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [themePreset, setThemePreset] = useState<string>(() => {
+    try {
+      if (!localStorage.getItem('app-theme-v47-migrated')) {
+        if (localStorage.getItem('app-theme-preset') === 'indigo') {
+          localStorage.setItem('app-theme-preset', 'emerald');
+          localStorage.setItem('app-custom-primary', '#059669');
+        }
+        localStorage.setItem('app-theme-v47-migrated', '1');
+      }
+    } catch {
+      // Ignore storage error
+    }
     return localStorage.getItem('app-theme-preset') || 'emerald';
   });
   const [customPrimary, setCustomPrimary] = useState<string>(() => {
@@ -1032,10 +1032,11 @@ export default function App() {
   // Theme & Appearance Synchronization across the entire application
   useEffect(() => {
     const isAuthenticatedSession = Boolean(token && user);
+    const hasActiveSession = Boolean(token);
     // Home / Sign-In / Sign-Up pages use the finalized Emerald Ledger theme;
-    // after login, the authenticated user's saved theme preset & custom color take effect.
-    const activeThemePreset = isAuthenticatedSession ? themePreset : 'emerald';
-    const activeCustomPrimary = isAuthenticatedSession ? customPrimary : '#047857';
+    // during loading (initializing with token) and after login, use the user's theme preset.
+    const activeThemePreset = hasActiveSession ? themePreset : 'emerald';
+    const activeCustomPrimary = hasActiveSession ? customPrimary : '#047857';
     const activeSaveBtnTheme = isAuthenticatedSession ? saveButtonTheme : 'primary';
     const activeCancelBtnTheme = isAuthenticatedSession ? cancelButtonTheme : 'outline_neutral';
 
@@ -2419,9 +2420,9 @@ export default function App() {
 
   const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
   const { logoSrc: appLogoSrc } = useThemeBrandAssets({
-    themePreset,
+    themePreset: token ? themePreset : 'emerald',
     isDark: theme === 'dark',
-    customPrimary,
+    customPrimary: token ? customPrimary : '#059669',
   });
   const { logoSrc: sidebarLogoSrc, iconSrc: sidebarIconSrc } = useThemeBrandAssets({
     themePreset,

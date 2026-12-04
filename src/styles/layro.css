@@ -78,11 +78,11 @@
   --info-foreground: #f8fafc;
   --info-soft: oklch(0.956 0.027 262);
 
-  --chart-1: var(--info);
-  --chart-2: color-mix(in srgb, var(--info) 72%, var(--card));
-  --chart-3: color-mix(in srgb, var(--info) 50%, var(--card));
-  --chart-4: color-mix(in srgb, var(--info) 34%, var(--card));
-  --chart-5: color-mix(in srgb, var(--info) 22%, var(--card));
+  --chart-1: var(--primary);
+  --chart-2: color-mix(in srgb, var(--primary) 55%, var(--card));
+  --chart-3: var(--info);
+  --chart-4: var(--warning-fill);
+  --chart-5: #8b5cf6;
 
   color-scheme: light;
 }
@@ -129,11 +129,11 @@
   --info-foreground: #18181b;
   --info-soft: color-mix(in oklab, var(--info) 16%, var(--card));
 
-  --chart-1: var(--info);
-  --chart-2: color-mix(in srgb, var(--info) 74%, var(--card));
-  --chart-3: color-mix(in srgb, var(--info) 54%, var(--card));
-  --chart-4: color-mix(in srgb, var(--info) 40%, var(--card));
-  --chart-5: color-mix(in srgb, var(--info) 28%, var(--card));
+  --chart-1: var(--primary);
+  --chart-2: color-mix(in srgb, var(--primary) 58%, var(--card));
+  --chart-3: var(--info);
+  --chart-4: var(--warning-fill);
+  --chart-5: #a78bfa;
 
   color-scheme: dark;
 }

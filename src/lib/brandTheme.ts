@@ -106,10 +106,10 @@ export function resolveNearestPresetForHex(customHex: string): string {
 }
 
 export function resolveEffectiveBrandPreset(themePreset?: string, customPrimary?: string): string {
-  const norm = String(themePreset || 'indigo').trim().toLowerCase();
+  const norm = String(themePreset || 'emerald').trim().toLowerCase();
   if (BRAND_THEME_PRESETS.has(norm)) return norm;
   if (norm === 'custom' && customPrimary) return resolveNearestPresetForHex(customPrimary);
-  return 'indigo';
+  return 'emerald';
 }
 
 export function getBrandLogoSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
@@ -229,8 +229,8 @@ let syncSeq = 0;
  */
 export async function syncDocumentThemeBranding({
   theme = 'light',
-  themePreset = 'indigo',
-  customPrimary = '#4f46e5',
+  themePreset = 'emerald',
+  customPrimary = '#059669',
 }: {
   theme?: string;
   themePreset?: string;
