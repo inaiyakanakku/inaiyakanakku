@@ -871,19 +871,22 @@ export function createAuthRouter(db, authenticate, options = {}) {
         `;
         const text = `Reset your Inaiya Kanakku password\n\nHi ${user.display_name || user.email_normalized},\n\nOpen this link to reset your password (expires in 30 minutes):\n${resetUrl}\n\nIf you didn't request this, you can safely ignore this email.`;
 
-        const mailResult = await sendEmail(db, null, {
+        const mailResult = await sendEmail(db, {
+          companyId: null,
           to: user.email_normalized,
+          toName: user.display_name || '',
           subject: 'Reset your Inaiya Kanakku password',
           html,
           text,
+          baseUrl,
         });
 
-        if (!mailResult.ok) {
-          console.error('[Forgot Password] Failed to send reset email:', mailResult.error);
+        if (!mailResult?.sent) {
+          console.error('[Forgot Password] Failed to send reset email:', mailResult?.error || mailResult?.reason);
           return res.status(502).json({
             error: {
               code: 'EMAIL_DELIVERY_FAILED',
-              message: mailResult.error || 'Unable to send reset email right now. Please check email delivery configuration.',
+              message: mailResult?.error || mailResult?.reason || 'Unable to send reset email right now. Please check email delivery configuration.',
             },
           });
         }
