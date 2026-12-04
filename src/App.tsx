@@ -926,7 +926,7 @@ export default function App() {
     return 'left-curve-gradient';
   });
   const [sidebarIconStyle, setSidebarIconStyle] = useState<SidebarIconStyle>(() => {
-    return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'subtle';
+    return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'semantic';
   });
   const [sidebarWidthPreset, setSidebarWidthPreset] = useState<'compact' | 'balanced' | 'spacious'>(() => {
     return (localStorage.getItem('app-sidebar-width') as any) || 'balanced';
@@ -1698,7 +1698,7 @@ export default function App() {
       setCustomPrimary('#059669');
       setFontPreset('segoe-ui');
       setFontSizePreset('snug');
-      setSidebarIconStyle('subtle');
+      setSidebarIconStyle('semantic');
       setSidebarHeaderStyle('subtle');
       setInitializing(false);
       loadThemeSettings(payload.token);

@@ -262,7 +262,7 @@ export function Sidebar({
   style,
   activeStyle = 'gradient-glow',
   hoverStyle = 'theme',
-  iconStyle = 'subtle',
+  iconStyle = 'semantic',
   showGroupLabels = true,
   headerStyle = 'line',
   children,

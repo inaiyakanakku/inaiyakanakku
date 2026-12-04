@@ -190,7 +190,7 @@ export function createLayoutsRouter(db, authenticate) {
               saveButtonCustomColor: row.save_button_custom_color,
               cancelButtonTheme: row.cancel_button_theme,
               cancelButtonCustomColor: row.cancel_button_custom_color,
-              sidebarIconStyle: extra.sidebarIconStyle || 'subtle',
+              sidebarIconStyle: extra.sidebarIconStyle || 'semantic',
               sidebarHeaderStyle: extra.sidebarHeaderStyle || 'subtle',
               fontSizePreset: extra.fontSizePreset || 'snug',
               ...extra,
@@ -224,7 +224,7 @@ export function createLayoutsRouter(db, authenticate) {
             sidebarActiveStyle: 'left-curve-gradient',
             sidebarHoverStyle: 'left-curve-gradient',
             sidebarHoverColor: '#059669',
-            sidebarIconStyle: 'subtle',
+            sidebarIconStyle: 'semantic',
             sidebarWidthPreset: 'balanced',
             sidebarShowGroupLabels: true,
             sidebarHeaderStyle: 'subtle',
@@ -285,7 +285,7 @@ export function createLayoutsRouter(db, authenticate) {
         sidebarActiveStyle: req.body.sidebarActiveStyle ?? req.body.extra_settings?.sidebarActiveStyle ?? 'left-curve-gradient',
         sidebarHoverStyle: req.body.sidebarHoverStyle ?? req.body.extra_settings?.sidebarHoverStyle ?? 'left-curve-gradient',
         sidebarHoverColor: req.body.sidebarHoverColor ?? req.body.extra_settings?.sidebarHoverColor ?? '#059669',
-        sidebarIconStyle: req.body.sidebarIconStyle ?? req.body.extra_settings?.sidebarIconStyle ?? 'subtle',
+        sidebarIconStyle: req.body.sidebarIconStyle ?? req.body.extra_settings?.sidebarIconStyle ?? 'semantic',
         sidebarWidthPreset: req.body.sidebarWidthPreset ?? req.body.extra_settings?.sidebarWidthPreset ?? 'balanced',
         sidebarShowGroupLabels: req.body.sidebarShowGroupLabels !== undefined
           ? req.body.sidebarShowGroupLabels

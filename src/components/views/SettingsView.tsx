@@ -380,7 +380,7 @@ export function SettingsView({
   setSidebarHoverStyle,
   sidebarHoverColor = '#4f46e5',
   setSidebarHoverColor,
-  sidebarIconStyle = 'subtle',
+  sidebarIconStyle = 'semantic',
   setSidebarIconStyle,
   sidebarWidthPreset = 'balanced',
   setSidebarWidthPreset,
@@ -1375,7 +1375,7 @@ export function SettingsView({
             const nextSidebarActive = d.sidebarActiveStyle || 'left-curve-gradient';
             const nextSidebarHover = d.sidebarHoverStyle || 'left-curve-gradient';
             const nextSidebarHoverColor = d.sidebarHoverColor || '#4f46e5';
-            const nextSidebarIcon = d.sidebarIconStyle || 'subtle';
+            const nextSidebarIcon = d.sidebarIconStyle || 'semantic';
             const nextSidebarWidth = d.sidebarWidthPreset || 'balanced';
             const nextSidebarLabels = d.sidebarShowGroupLabels !== false;
             const nextSidebarHeader = d.sidebarHeaderStyle || 'subtle';
@@ -2036,7 +2036,7 @@ export function SettingsView({
                     if (setFontPreset) setFontPreset('segoe-ui');
                     if (setFontSizePreset) setFontSizePreset('snug');
                     if (setSidebarStyle) setSidebarStyle('lyte-canvas');
-                    if (setSidebarIconStyle) setSidebarIconStyle('subtle');
+                    if (setSidebarIconStyle) setSidebarIconStyle('semantic');
                     if (setSidebarHeaderStyle) setSidebarHeaderStyle('subtle');
                     if (setFreezeScreenPreset) setFreezeScreenPreset('obsidian');
                     if (setFreezeScreenCustom) setFreezeScreenCustom('#000000');
