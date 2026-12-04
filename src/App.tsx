@@ -851,10 +851,10 @@ export default function App() {
     return saved === 'dark' ? 'dark' : 'light';
   });
   const [themePreset, setThemePreset] = useState<string>(() => {
-    return localStorage.getItem('app-theme-preset') || 'indigo';
+    return localStorage.getItem('app-theme-preset') || 'emerald';
   });
   const [customPrimary, setCustomPrimary] = useState<string>(() => {
-    return localStorage.getItem('app-custom-primary') || '#4f46e5';
+    return localStorage.getItem('app-custom-primary') || '#059669';
   });
   const [radiusPreset, setRadiusPreset] = useState<string>(() => {
     return localStorage.getItem('app-theme-radius') || 'lg';
@@ -872,13 +872,13 @@ export default function App() {
       'lato',
       'arial',
     ]);
-    return val && supported.has(val) ? val : 'verdana';
+    return val && supported.has(val) ? val : 'segoe-ui';
   };
   const [fontPreset, setFontPreset] = useState<string>(() => {
     return normalizeProductFontPreset(localStorage.getItem('app-theme-font'));
   });
   const [fontSizePreset, setFontSizePreset] = useState<string>(() => {
-    return localStorage.getItem('app-theme-font-size') || 'normal';
+    return localStorage.getItem('app-theme-font-size') || 'snug';
   });
   const [saveButtonTheme, setSaveButtonTheme] = useState<string>(() => {
     return localStorage.getItem('app-save-btn-theme') || 'primary';
@@ -926,7 +926,7 @@ export default function App() {
     return 'left-curve-gradient';
   });
   const [sidebarIconStyle, setSidebarIconStyle] = useState<SidebarIconStyle>(() => {
-    return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'themed';
+    return (localStorage.getItem('app-sidebar-icon-style') as SidebarIconStyle) || 'subtle';
   });
   const [sidebarWidthPreset, setSidebarWidthPreset] = useState<'compact' | 'balanced' | 'spacious'>(() => {
     return (localStorage.getItem('app-sidebar-width') as any) || 'balanced';
@@ -935,7 +935,7 @@ export default function App() {
     return localStorage.getItem('app-sidebar-group-labels') !== 'false';
   });
   const [sidebarHeaderStyle, setSidebarHeaderStyle] = useState<SidebarHeaderStyle>(() => {
-    return (localStorage.getItem('app-sidebar-header-style') as SidebarHeaderStyle) || 'line';
+    return (localStorage.getItem('app-sidebar-header-style') as SidebarHeaderStyle) || 'subtle';
   });
   const [sidebarHoverStyle, setSidebarHoverStyle] = useState<SidebarHoverStyle>(() => {
     return (localStorage.getItem('app-sidebar-hover-style') as SidebarHoverStyle) || 'left-curve-gradient';

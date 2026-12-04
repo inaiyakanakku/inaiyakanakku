@@ -346,15 +346,15 @@ export function SettingsView({
   onRefreshAudit,
   theme = 'light',
   setTheme,
-  themePreset = 'indigo',
+  themePreset = 'emerald',
   setThemePreset,
-  customPrimary = '#4f46e5',
+  customPrimary = '#059669',
   setCustomPrimary,
   radiusPreset = 'lg',
   setRadiusPreset,
-  fontPreset = 'verdana',
+  fontPreset = 'segoe-ui',
   setFontPreset,
-  fontSizePreset = 'normal',
+  fontSizePreset = 'snug',
   setFontSizePreset,
   saveButtonTheme = 'primary',
   setSaveButtonTheme,
@@ -380,13 +380,13 @@ export function SettingsView({
   setSidebarHoverStyle,
   sidebarHoverColor = '#4f46e5',
   setSidebarHoverColor,
-  sidebarIconStyle = 'themed',
+  sidebarIconStyle = 'subtle',
   setSidebarIconStyle,
   sidebarWidthPreset = 'balanced',
   setSidebarWidthPreset,
   sidebarShowGroupLabels = true,
   setSidebarShowGroupLabels,
-  sidebarHeaderStyle = 'line',
+  sidebarHeaderStyle = 'subtle',
   setSidebarHeaderStyle,
   setShowSidebarCustomizer,
   contentWidthMode = 'full',
@@ -1345,8 +1345,8 @@ export function SettingsView({
           const d = json.data;
           if (d) {
             const nextMode = (d.displayMode || d.display_mode) === 'dark' ? 'dark' : 'light';
-            const nextPreset = d.themePreset || d.theme_preset || 'indigo';
-            const nextCustomPrimary = d.customPrimary || d.custom_primary || '#4f46e5';
+            const nextPreset = d.themePreset || d.theme_preset || 'emerald';
+            const nextCustomPrimary = d.customPrimary || d.custom_primary || '#059669';
             const nextRadius = d.radiusPreset || d.radius_preset || 'lg';
             const supportedFonts = new Set([
               'inter',
@@ -1361,8 +1361,8 @@ export function SettingsView({
               'arial',
             ]);
             const rawFont = d.fontPreset || d.font_preset;
-            const nextFont = rawFont && supportedFonts.has(rawFont) ? rawFont : 'verdana';
-            const nextFontSize = d.fontSizePreset || d.font_size_preset || 'normal';
+            const nextFont = rawFont && supportedFonts.has(rawFont) ? rawFont : 'segoe-ui';
+            const nextFontSize = d.fontSizePreset || d.font_size_preset || 'snug';
             const nextSaveTheme = d.saveButtonTheme || d.save_button_theme || 'primary';
             const nextSaveCustom = d.saveButtonCustomColor || d.save_button_custom_color || '#4f46e5';
             const nextCancelTheme = d.cancelButtonTheme || d.cancel_button_theme || 'outline_neutral';
@@ -1375,10 +1375,10 @@ export function SettingsView({
             const nextSidebarActive = d.sidebarActiveStyle || 'left-curve-gradient';
             const nextSidebarHover = d.sidebarHoverStyle || 'left-curve-gradient';
             const nextSidebarHoverColor = d.sidebarHoverColor || '#4f46e5';
-            const nextSidebarIcon = d.sidebarIconStyle || 'themed';
+            const nextSidebarIcon = d.sidebarIconStyle || 'subtle';
             const nextSidebarWidth = d.sidebarWidthPreset || 'balanced';
             const nextSidebarLabels = d.sidebarShowGroupLabels !== false;
-            const nextSidebarHeader = d.sidebarHeaderStyle || 'line';
+            const nextSidebarHeader = d.sidebarHeaderStyle || 'subtle';
             const nextContentWidth = d.contentWidthMode || d.content_width_mode || 'full';
             const nextCustomContentWidth = Number(d.customContentWidth || d.custom_content_width) || 1440;
 
@@ -2030,17 +2030,20 @@ export function SettingsView({
                   size="sm"
                   onClick={() => {
                     if (setTheme) setTheme('light');
-                    if (setThemePreset) setThemePreset('indigo');
-                    if (setCustomPrimary) setCustomPrimary('#4f46e5');
+                    if (setThemePreset) setThemePreset('emerald');
+                    if (setCustomPrimary) setCustomPrimary('#059669');
                     if (setRadiusPreset) setRadiusPreset('lg');
-                    if (setFontPreset) setFontPreset('verdana');
-                    if (setSidebarStyle) setSidebarStyle('tint');
+                    if (setFontPreset) setFontPreset('segoe-ui');
+                    if (setFontSizePreset) setFontSizePreset('snug');
+                    if (setSidebarStyle) setSidebarStyle('lyte-canvas');
+                    if (setSidebarIconStyle) setSidebarIconStyle('subtle');
+                    if (setSidebarHeaderStyle) setSidebarHeaderStyle('subtle');
                     if (setFreezeScreenPreset) setFreezeScreenPreset('obsidian');
                     if (setFreezeScreenCustom) setFreezeScreenCustom('#000000');
                     if (setFreezeScreenOpacity) setFreezeScreenOpacity(0.45);
                     if (setFreezeScreenBlur) setFreezeScreenBlur('medium');
                     if (setContentWidthMode) setContentWidthMode('full');
-                    showToast('Theme reset to default (Light mode with Cyber Indigo).');
+                    showToast('Theme reset to default (Light mode with Emerald Wealth).');
                   }}
                   className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer h-8"
                 >

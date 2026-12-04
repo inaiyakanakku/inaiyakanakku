@@ -59,7 +59,7 @@ export function SidebarCustomizerModal({
   setSidebarWidthPreset,
   sidebarShowGroupLabels,
   setSidebarShowGroupLabels,
-  sidebarHeaderStyle = 'line',
+  sidebarHeaderStyle = 'subtle',
   setSidebarHeaderStyle,
 }: SidebarCustomizerModalProps) {
   if (!open) return null;

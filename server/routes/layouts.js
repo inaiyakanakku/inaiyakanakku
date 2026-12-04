@@ -195,20 +195,20 @@ export function createLayoutsRouter(db, authenticate) {
             };
           }
           return {
-            theme_preset: 'indigo',
-            themePreset: 'indigo',
+            theme_preset: 'emerald',
+            themePreset: 'emerald',
             display_mode: 'light',
             displayMode: 'light',
-            custom_primary: '#4f46e5',
-            customPrimary: '#4f46e5',
+            custom_primary: '#059669',
+            customPrimary: '#059669',
             radius_preset: 'lg',
             radiusPreset: 'lg',
-            font_preset: 'verdana',
-            fontPreset: 'verdana',
+            font_preset: 'segoe-ui',
+            fontPreset: 'segoe-ui',
             save_button_theme: 'primary',
             saveButtonTheme: 'primary',
-            save_button_custom_color: '#4f46e5',
-            saveButtonCustomColor: '#4f46e5',
+            save_button_custom_color: '#059669',
+            saveButtonCustomColor: '#059669',
             cancel_button_theme: 'outline_neutral',
             cancelButtonTheme: 'outline_neutral',
             cancel_button_custom_color: '#e2e8f0',
@@ -220,12 +220,12 @@ export function createLayoutsRouter(db, authenticate) {
             sidebarStyle: 'lyte-canvas',
             sidebarActiveStyle: 'left-curve-gradient',
             sidebarHoverStyle: 'left-curve-gradient',
-            sidebarHoverColor: '#4f46e5',
-            sidebarIconStyle: 'themed',
+            sidebarHoverColor: '#059669',
+            sidebarIconStyle: 'subtle',
             sidebarWidthPreset: 'balanced',
             sidebarShowGroupLabels: true,
-            sidebarHeaderStyle: 'line',
-            fontSizePreset: 'normal',
+            sidebarHeaderStyle: 'subtle',
+            fontSizePreset: 'snug',
             contentWidthMode: 'full',
             customContentWidth: 1440,
             extra_settings: {},
@@ -245,11 +245,11 @@ export function createLayoutsRouter(db, authenticate) {
     try {
       const companyId = req.company.id;
       const {
-        theme_preset = req.body.themePreset || 'indigo',
+        theme_preset = req.body.themePreset || 'emerald',
         display_mode = req.body.displayMode || req.body.theme || 'light',
-        custom_primary = req.body.customPrimary || req.body.primaryColor || '#4f46e5',
+        custom_primary = req.body.customPrimary || req.body.primaryColor || '#059669',
         radius_preset = req.body.radiusPreset || req.body.radius || 'lg',
-        raw_font_preset = req.body.fontPreset || 'verdana',
+        raw_font_preset = req.body.fontPreset || 'segoe-ui',
         save_button_theme = req.body.saveButtonTheme || 'primary',
         save_button_custom_color = req.body.saveButtonCustomColor || req.body.saveButtonCustom || req.body.saveButtonCustomBg || null,
         cancel_button_theme = req.body.cancelButtonTheme || 'outline_neutral',
@@ -268,10 +268,10 @@ export function createLayoutsRouter(db, authenticate) {
         'lato',
         'arial',
       ]);
-      const font_preset = supportedProductFonts.has(raw_font_preset) ? raw_font_preset : 'verdana';
+      const font_preset = supportedProductFonts.has(raw_font_preset) ? raw_font_preset : 'segoe-ui';
 
       const extraSettings = {
-        fontSizePreset: req.body.fontSizePreset ?? req.body.extra_settings?.fontSizePreset ?? 'normal',
+        fontSizePreset: req.body.fontSizePreset ?? req.body.extra_settings?.fontSizePreset ?? 'snug',
         freezeScreenPreset: req.body.freezeScreenPreset ?? req.body.extra_settings?.freezeScreenPreset ?? 'obsidian',
         freezeScreenCustom: req.body.freezeScreenCustom ?? req.body.extra_settings?.freezeScreenCustom ?? '#000000',
         freezeScreenOpacity: typeof req.body.freezeScreenOpacity === 'number'
@@ -281,13 +281,13 @@ export function createLayoutsRouter(db, authenticate) {
         sidebarStyle: req.body.sidebarStyle ?? req.body.extra_settings?.sidebarStyle ?? 'lyte-canvas',
         sidebarActiveStyle: req.body.sidebarActiveStyle ?? req.body.extra_settings?.sidebarActiveStyle ?? 'left-curve-gradient',
         sidebarHoverStyle: req.body.sidebarHoverStyle ?? req.body.extra_settings?.sidebarHoverStyle ?? 'left-curve-gradient',
-        sidebarHoverColor: req.body.sidebarHoverColor ?? req.body.extra_settings?.sidebarHoverColor ?? '#4f46e5',
-        sidebarIconStyle: req.body.sidebarIconStyle ?? req.body.extra_settings?.sidebarIconStyle ?? 'themed',
+        sidebarHoverColor: req.body.sidebarHoverColor ?? req.body.extra_settings?.sidebarHoverColor ?? '#059669',
+        sidebarIconStyle: req.body.sidebarIconStyle ?? req.body.extra_settings?.sidebarIconStyle ?? 'subtle',
         sidebarWidthPreset: req.body.sidebarWidthPreset ?? req.body.extra_settings?.sidebarWidthPreset ?? 'balanced',
         sidebarShowGroupLabels: req.body.sidebarShowGroupLabels !== undefined
           ? req.body.sidebarShowGroupLabels
           : (req.body.extra_settings?.sidebarShowGroupLabels !== false),
-        sidebarHeaderStyle: req.body.sidebarHeaderStyle ?? req.body.extra_settings?.sidebarHeaderStyle ?? 'line',
+        sidebarHeaderStyle: req.body.sidebarHeaderStyle ?? req.body.extra_settings?.sidebarHeaderStyle ?? 'subtle',
         contentWidthMode: req.body.contentWidthMode ?? req.body.extra_settings?.contentWidthMode ?? 'full',
         customContentWidth: typeof req.body.customContentWidth === 'number'
           ? req.body.customContentWidth
