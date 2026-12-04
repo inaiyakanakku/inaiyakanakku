@@ -1694,6 +1694,12 @@ export default function App() {
       setActiveCompany(payload.activeCompany);
       setCompanies(payload.companies || []);
       setAuthMode('login');
+      setThemePreset('emerald');
+      setCustomPrimary('#059669');
+      setFontPreset('segoe-ui');
+      setFontSizePreset('snug');
+      setSidebarIconStyle('subtle');
+      setSidebarHeaderStyle('subtle');
       setInitializing(false);
       loadThemeSettings(payload.token);
       loadCompanyProfile(payload.token, payload.activeCompany);
@@ -2420,9 +2426,9 @@ export default function App() {
 
   const isDarkSidebar = theme === 'dark' || sidebarStyle === 'contrast';
   const { logoSrc: appLogoSrc } = useThemeBrandAssets({
-    themePreset: token ? themePreset : 'emerald',
+    themePreset: Boolean(token && user) ? themePreset : 'emerald',
     isDark: theme === 'dark',
-    customPrimary: token ? customPrimary : '#059669',
+    customPrimary: Boolean(token && user) ? customPrimary : '#059669',
   });
   const { logoSrc: sidebarLogoSrc, iconSrc: sidebarIconSrc } = useThemeBrandAssets({
     themePreset,

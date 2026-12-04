@@ -4753,9 +4753,8 @@ export function SettingsView({
                                 }
                               : THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
                           return (
-                            <div className="py-2.5">
-                              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 p-3 rounded-xl bg-muted/30 border border-border/70">
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 py-2.5">
+                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                   <label className="text-xs font-semibold text-foreground">Curated Theme Preset</label>
                                   <div className="relative" ref={themePresetDropdownRef}>
                                     <button
@@ -4848,7 +4847,6 @@ export function SettingsView({
                                   </div>
                                 </div>
                               </div>
-                            </div>
                           );
                         })()}
 

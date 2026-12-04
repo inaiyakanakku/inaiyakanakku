@@ -113,7 +113,7 @@ export type SidebarHoverStyle =
   | 'bordered'
   | 'glow'
   | 'custom';
-export type SidebarIconStyle = 'themed' | 'semantic' | 'monochrome';
+export type SidebarIconStyle = 'themed' | 'semantic' | 'monochrome' | 'subtle';
 export type SidebarHeaderStyle = 'line' | 'badge' | 'card' | 'subtle';
 
 export interface SidebarHoverOption {
@@ -262,7 +262,7 @@ export function Sidebar({
   style,
   activeStyle = 'gradient-glow',
   hoverStyle = 'theme',
-  iconStyle = 'themed',
+  iconStyle = 'subtle',
   showGroupLabels = true,
   headerStyle = 'line',
   children,
@@ -497,7 +497,7 @@ export function SidebarItem({ icon, href, onClick, active, activeStyle: itemActi
       : "border-l-[3.5px] border-transparent hover:border-primary hover:bg-gradient-to-r hover:from-primary/20 hover:via-primary/8 hover:to-transparent hover:text-primary hover:[&_svg]:!text-primary";
 
   const iconClasses =
-    iconStyle === 'monochrome'
+    iconStyle === 'monochrome' || iconStyle === 'subtle'
       ? "[&_svg]:text-muted-foreground aria-[current=page]:[&_svg]:!text-primary"
       : iconStyle === 'themed'
       ? "[&_svg]:text-primary/75 aria-[current=page]:[&_svg]:!text-primary"

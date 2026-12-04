@@ -308,9 +308,9 @@ export async function syncDocumentThemeBranding({
  * React hook resolving themed logo & icon URLs (with async exact hex tinting when themePreset === 'custom').
  */
 export function useThemeBrandAssets({
-  themePreset = 'indigo',
+  themePreset = 'emerald',
   isDark = false,
-  customPrimary = '#4f46e5',
+  customPrimary = '#059669',
 }: {
   themePreset?: string;
   isDark?: boolean;
