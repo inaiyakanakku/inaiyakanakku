@@ -7,6 +7,8 @@
 > - All code modifications, bug fixes, UI enhancements, and local commits must remain strictly in the **local Git repository**.
 > - **NEVER run `git push` automatically** upon completing a task or running tests.
 > - Only push commits to the remote repository when the user explicitly commands to push (e.g., *"push the changes"*, *"push to repo"*, *"push it"*).
+> - **Default Push Target**: Whenever the user explicitly commands to push, push `main` to `inaiyakanakku` (`https://github.com/inaiyakanakku/inaiyakanakku.git`).
+> - **Daily Mirror to `kanakkupro` (`origin`)**: On the first push of a day (when the user explicitly commands to push and `origin/main` has not been pushed yet that calendar day), also push a copy of `main` to `origin` (`https://github.com/kanakkupro/kanakkupro.git`).
 > - Always update `MD/DEVELOPER_KNOWLEDGE_BASE.md` alongside any functional or architectural changes.
 > - Always update `MD/SYSTEM_DESIGN_CONCEPTS.md` whenever new system design concepts, scalability strategies, resilience patterns, or architectural learnings are introduced or refined.
 
