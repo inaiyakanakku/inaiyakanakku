@@ -112,6 +112,13 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
       setSmtpHost('smtp-relay.brevo.com');
       setSmtpPort('587');
       setSmtpSecure(false);
+    } else if (next === 'RESEND') {
+      if (!fromEmail || fromEmail === 'kanakkupro@gmail.com') {
+        setFromEmail('noreply@mail.inaiyakanakku.com');
+      }
+      if (!fromName || fromName === 'Kanakku Pro') {
+        setFromName('Inaiya Kanakku');
+      }
     }
   };
 
@@ -480,6 +487,11 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
                     }
                     className="text-xs font-mono"
                   />
+                  {provider === 'RESEND' && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Use a verified domain sender such as <span className="font-mono text-foreground">noreply@mail.inaiyakanakku.com</span>.
+                    </p>
+                  )}
                 </div>
               )}
             </div>

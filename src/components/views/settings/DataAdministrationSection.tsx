@@ -21,6 +21,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { RecycleBinPanel } from './RecycleBinPanel';
+import { CopyCustomizationsSection } from './CopyCustomizationsSection';
 import type { CustomModuleSummary } from '@/lib/modulesConfig';
 import {
   SYSTEM_IMPORT_TARGETS,
@@ -36,7 +37,7 @@ import {
   type ImportTargetModuleOption,
 } from '@/lib/csvImport';
 
-export type DataAdminTab = 'import' | 'export' | 'audit' | 'recycle_bin';
+export type DataAdminTab = 'import' | 'export' | 'audit' | 'recycle_bin' | 'copy_customizations';
 
 interface DataAdministrationSectionProps {
   token: string;
@@ -47,6 +48,8 @@ interface DataAdministrationSectionProps {
   auditEvents?: any[];
   onRefreshAudit?: () => void;
   showToast?: (msg: string, isError?: boolean) => void;
+  currentUser?: any;
+  initialDetailId?: string;
 }
 
 export function DataAdministrationSection({
@@ -58,6 +61,8 @@ export function DataAdministrationSection({
   auditEvents = [],
   onRefreshAudit,
   showToast,
+  currentUser,
+  initialDetailId,
 }: DataAdministrationSectionProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -1299,6 +1304,19 @@ export function DataAdministrationSection({
           activeCompany={activeCompany}
           onRefreshAudit={onRefreshAudit}
           showToast={showToast}
+        />
+      )}
+
+      {/* ============================================================ */}
+      {/* TAB 5: COPY CUSTOMIZATIONS                                   */}
+      {/* ============================================================ */}
+      {activeTab === 'copy_customizations' && (
+        <CopyCustomizationsSection
+          activeCompany={activeCompany}
+          token={token}
+          currentUser={currentUser}
+          showToast={showToast || ((msg, isError) => (isError ? notifyError(msg) : notifySuccess(msg)))}
+          initialToken={initialDetailId}
         />
       )}
     </div>

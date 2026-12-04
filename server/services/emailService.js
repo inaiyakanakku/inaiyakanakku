@@ -25,6 +25,8 @@ async function resilientProviderFetch(breaker, url, options, timeoutMs = 10000) 
 
 export const DEFAULT_SENDER_EMAIL = 'kanakkupro@gmail.com';
 export const DEFAULT_SENDER_NAME = 'Kanakku Pro';
+export const DEFAULT_RESEND_SENDER_EMAIL = 'noreply@mail.inaiyakanakku.com';
+export const DEFAULT_RESEND_SENDER_NAME = 'Inaiya Kanakku';
 
 /** 1x1 transparent GIF buffer for open-tracking pixels */
 export const TRACKING_PIXEL_GIF = Buffer.from(
@@ -253,8 +255,15 @@ export function resolvePlatformEmailConfig() {
   const smtpSecure =
     env.SMTP_SECURE !== undefined ? String(env.SMTP_SECURE).toLowerCase() === 'true' : smtpPort === 465;
 
-  const fromEmail = String(env.MAIL_FROM || (smtpUser.includes('@') ? smtpUser : DEFAULT_SENDER_EMAIL)).trim();
-  const fromName = String(env.MAIL_FROM_NAME || DEFAULT_SENDER_NAME).trim();
+  const defaultEmailForProvider =
+    provider === 'RESEND' ? DEFAULT_RESEND_SENDER_EMAIL : DEFAULT_SENDER_EMAIL;
+  const defaultNameForProvider =
+    provider === 'RESEND' ? DEFAULT_RESEND_SENDER_NAME : DEFAULT_SENDER_NAME;
+
+  const fromEmail = String(
+    env.MAIL_FROM || (provider !== 'RESEND' && smtpUser.includes('@') ? smtpUser : defaultEmailForProvider)
+  ).trim();
+  const fromName = String(env.MAIL_FROM_NAME || defaultNameForProvider).trim();
 
   let isConfigured = false;
   if (provider === 'BREVO' || provider === 'RESEND') isConfigured = Boolean(apiKey);

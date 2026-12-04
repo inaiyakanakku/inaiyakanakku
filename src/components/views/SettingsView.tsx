@@ -72,7 +72,6 @@ import { InlineError } from '../ui/inline-error';
 import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
-import { CopyCustomizationsSection } from './settings/CopyCustomizationsSection';
 import { EmailSettingsSection } from './settings/EmailSettingsSection';
 import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
 import { SignatureModal } from '../common/SignatureModal';
@@ -1593,12 +1592,6 @@ export function SettingsView({
           keywords: 'templates pdf document invoice print design layout header footer signature margin css html builder swipe grid thermal pos standard quotation',
         },
         {
-          id: 'copy_customizations',
-          label: 'Copy Customizations',
-          icon: GitFork,
-          keywords: 'copy customizations clone organization new org replication transfer settings templates modules invite email link accept',
-        },
-        {
           id: 'email_smtp',
           label: 'Email & SMTP Delivery',
           icon: Mail,
@@ -1643,6 +1636,12 @@ export function SettingsView({
           label: 'Recycle Bin',
           icon: Trash2,
           keywords: 'data administration recycle bin trash restore deleted records permanent delete purge date range search',
+        },
+        {
+          id: 'copy_customizations',
+          label: 'Copy Customizations',
+          icon: GitFork,
+          keywords: 'data administration copy customizations clone organization new org replication transfer settings templates modules invite email link accept',
         },
       ],
     },
@@ -4436,17 +4435,6 @@ export function SettingsView({
                   </div>
                 )}
 
-                {/* TAB: COPY CUSTOMIZATIONS TO ANOTHER ORG */}
-                {currentSection === 'copy_customizations' && (
-                  <CopyCustomizationsSection
-                    activeCompany={activeCompany}
-                    token={token}
-                    currentUser={currentUser}
-                    showToast={showToast}
-                    initialToken={initialDetailId}
-                  />
-                )}
-
                 {/* TAB: EMAIL & SMTP DELIVERY */}
                 {currentSection === 'email_smtp' && activeCompany && token && (
                   <EmailSettingsSection
@@ -5461,8 +5449,8 @@ export function SettingsView({
                   </div>
                 )}
 
-                {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG, RECYCLE BIN) */}
-                {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit' || currentSection === 'recycle_bin') && activeCompany && token && (
+                {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG, RECYCLE BIN, COPY CUSTOMIZATIONS) */}
+                {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit' || currentSection === 'recycle_bin' || currentSection === 'copy_customizations') && activeCompany && token && (
                   <DataAdministrationSection
                     token={token}
                     activeCompany={activeCompany}
@@ -5473,7 +5461,9 @@ export function SettingsView({
                           ? 'audit'
                           : currentSection === 'recycle_bin'
                             ? 'recycle_bin'
-                            : 'import'
+                            : currentSection === 'copy_customizations'
+                              ? 'copy_customizations'
+                              : 'import'
                     }
                     onChangeTab={(tab: DataAdminTab) => {
                       const target =
@@ -5483,13 +5473,17 @@ export function SettingsView({
                             ? 'audit'
                             : tab === 'recycle_bin'
                               ? 'recycle_bin'
-                              : 'data_import';
+                              : tab === 'copy_customizations'
+                                ? 'copy_customizations'
+                                : 'data_import';
                       selectSection(target);
                     }}
                     customModules={customModules}
                     auditEvents={auditEvents}
                     onRefreshAudit={onRefreshAudit}
                     showToast={showToast}
+                    currentUser={currentUser}
+                    initialDetailId={initialDetailId}
                   />
                 )}
               </div>
