@@ -28,10 +28,69 @@ import {
   type DonutSlice,
 } from '@/components/ui/chart';
 
+export interface DashboardMetricsData {
+  invoicesSummary?: {
+    totalCount: number;
+    invoicedTotal: number;
+    collectedTotal: number;
+    outstandingTotal: number;
+    overdueCount: number;
+    overdueAmount: number;
+    followUpCount: number;
+    followUpAmount: number;
+  };
+  paymentsSummary?: {
+    pendingCount: number;
+  };
+  quotationsSummary?: {
+    awaitingCount: number;
+    openDealsCount: number;
+    wonDealsCount: number;
+    openPipelineTotal: number;
+    wonPipelineTotal: number;
+    pipelineTotal: number;
+    stages: DonutSlice[];
+  };
+  tasksSummary?: {
+    dueTodayCount: number;
+    highPriorityDueCount: number;
+  };
+  upcomingTasks?: Array<{
+    id: string;
+    title: string;
+    dueDate: string | null;
+    priority: string;
+    status: string;
+  }>;
+  recentInvoices?: Array<{
+    id: string;
+    invoiceNumber: string;
+    customerName: string;
+    issueDate: string;
+    dueDate: string | null;
+    grandTotal: number;
+    status: string;
+  }>;
+  monthlySeries?: Array<{
+    month: string;
+    invoiced: number;
+    collected: number;
+    outstanding: number;
+  }>;
+  recentActivity?: Array<{
+    id: string;
+    action: string;
+    entityType: string;
+    entityId: string | null;
+    occurredAt: string;
+  }>;
+}
+
 interface OverviewDashboardProps {
   userName?: string;
   companyName?: string;
   currency?: string;
+  metrics?: DashboardMetricsData | null;
   onNavigateTab: (tab: string, subTab?: string) => void;
   onNewInvoice?: () => void;
   onAddCustomer?: () => void;
@@ -39,10 +98,24 @@ interface OverviewDashboardProps {
   onRecordPayment?: () => void;
 }
 
+function formatMoney(amount: number, currency: string): string {
+  const safe = Number.isFinite(amount) ? amount : 0;
+  const locale = currency === '₹' ? 'en-IN' : 'en-US';
+  return `${currency}${safe.toLocaleString(locale, { maximumFractionDigits: 0 })}`;
+}
+
+function formatShortDate(raw?: string | null): string {
+  if (!raw) return '—';
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) return String(raw);
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
 export function OverviewDashboardView({
-  userName = 'Sundharesan',
-  companyName = 'AK Millet Snacks',
+  userName = 'User',
+  companyName = 'Your Workspace',
   currency = '₹',
+  metrics,
   onNavigateTab,
   onNewInvoice,
   onAddCustomer,
@@ -53,61 +126,38 @@ export function OverviewDashboardView({
   const [dateRange, setDateRange] = useState('this-month');
   const [trendMetric, setTrendMetric] = useState<'6m' | '12m'>('6m');
   const [chartType, setChartType] = useState<'bars' | 'trend'>('bars');
+  const [completedTaskIds, setCompletedTaskIds] = useState<Record<string, boolean>>({});
 
-  // Interactive Task List State
-  const [tasks, setTasks] = useState([
-    {
-      id: 1,
-      title: 'Follow up with Acme Corp',
-      due: 'Today, 11:00 AM',
-      priority: 'High' as const,
-      completed: false,
-    },
-    {
-      id: 2,
-      title: 'Send quotation to BrightTech',
-      due: 'Today, 3:00 PM',
-      priority: 'Medium' as const,
-      completed: false,
-    },
-    {
-      id: 3,
-      title: 'Call Sigma Industries',
-      due: 'Tomorrow, 10:00 AM',
-      priority: 'Medium' as const,
-      completed: false,
-    },
-    {
-      id: 4,
-      title: 'Prepare GST filing documents',
-      due: '12 Nov 2025',
-      priority: 'Low' as const,
-      completed: true,
-    },
-  ]);
+  const inv = metrics?.invoicesSummary;
+  const pay = metrics?.paymentsSummary;
+  const quo = metrics?.quotationsSummary;
+  const tsk = metrics?.tasksSummary;
 
-  const toggleTask = (id: number) => {
-    setTasks(tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t)));
+  const invoicedTotal = inv?.invoicedTotal ?? 0;
+  const collectedTotal = inv?.collectedTotal ?? 0;
+  const outstandingTotal = inv?.outstandingTotal ?? 0;
+  const pipelineTotal = quo?.pipelineTotal ?? 0;
+
+  const chartData6M = (metrics?.monthlySeries && metrics.monthlySeries.length > 0)
+    ? metrics.monthlySeries
+    : [
+        { month: 'Jan', invoiced: 0, collected: 0, outstanding: 0 },
+        { month: 'Feb', invoiced: 0, collected: 0, outstanding: 0 },
+        { month: 'Mar', invoiced: 0, collected: 0, outstanding: 0 },
+        { month: 'Apr', invoiced: 0, collected: 0, outstanding: 0 },
+        { month: 'May', invoiced: 0, collected: 0, outstanding: 0 },
+        { month: 'Jun', invoiced: 0, collected: 0, outstanding: 0 },
+      ];
+
+  const hasChartActivity = chartData6M.some((m) => m.invoiced > 0 || m.collected > 0);
+  const pipelineSlices: DonutSlice[] = quo?.stages || [];
+  const recentInvoices = metrics?.recentInvoices || [];
+  const upcomingTasks = metrics?.upcomingTasks || [];
+  const recentActivity = metrics?.recentActivity || [];
+
+  const toggleTask = (id: string) => {
+    setCompletedTaskIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
-
-  // 6-Month Invoiced vs Collected Dataset for Layro Pro Charts
-  const chartData6M = [
-    { month: 'Jan', invoiced: 2.0, collected: 1.4, outstanding: 0.6 },
-    { month: 'Feb', invoiced: 2.6, collected: 1.8, outstanding: 0.8 },
-    { month: 'Mar', invoiced: 3.2, collected: 2.3, outstanding: 0.9 },
-    { month: 'Apr', invoiced: 3.8, collected: 2.9, outstanding: 0.9 },
-    { month: 'May', invoiced: 4.4, collected: 3.5, outstanding: 0.9 },
-    { month: 'Jun', invoiced: 4.8, collected: 3.9, outstanding: 0.9 },
-  ];
-
-  // Pipeline Dataset for Layro Pro DonutBreakdown
-  const pipelineSlices: DonutSlice[] = [
-    { label: 'Leads', value: 12.5, slot: 1 },
-    { label: 'Qualified', value: 18.4, slot: 2 },
-    { label: 'Proposal', value: 16.2, slot: 3 },
-    { label: 'Negotiation', value: 11.8, slot: 4 },
-    { label: 'Won', value: 8.4, slot: 5 },
-  ];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12 animate-in fade-in duration-300">
@@ -207,11 +257,11 @@ export function OverviewDashboardView({
         {/* KPI 1: Invoice value issued */}
         <KpiCard
           label="Invoice value issued"
-          value={`${currency}4,82,400`}
-          delta={0.12}
-          period="vs last month"
+          value={formatMoney(invoicedTotal, currency)}
+          delta={0}
+          period={`${inv?.totalCount ?? 0} total invoices`}
           good="up"
-          trend={[2.0, 2.6, 3.2, 3.8, 4.4, 4.8]}
+          trend={chartData6M.map((m) => m.invoiced)}
           className="cursor-pointer hover:border-primary/50 hover:shadow-xs transition-all"
           onClick={() => onNavigateTab('invoices')}
         />
@@ -219,11 +269,11 @@ export function OverviewDashboardView({
         {/* KPI 2: Payments collected */}
         <KpiCard
           label="Payments collected"
-          value={`${currency}3,64,800`}
-          delta={0.18}
-          period="vs last month"
+          value={formatMoney(collectedTotal, currency)}
+          delta={0}
+          period="received to date"
           good="up"
-          trend={[1.4, 1.8, 2.3, 2.9, 3.5, 3.9]}
+          trend={chartData6M.map((m) => m.collected)}
           className="cursor-pointer hover:border-primary/50 hover:shadow-xs transition-all"
           onClick={() => onNavigateTab('payments')}
         />
@@ -231,25 +281,25 @@ export function OverviewDashboardView({
         {/* KPI 3: Outstanding balance */}
         <KpiCard
           label="Outstanding balance"
-          value={`${currency}1,17,600`}
-          delta={-0.05}
-          period="vs last month"
+          value={formatMoney(outstandingTotal, currency)}
+          delta={0}
+          period={`${inv?.overdueCount ?? 0} overdue`}
           good="down"
-          trend={[0.6, 0.8, 0.9, 0.9, 0.9, 0.8]}
+          trend={chartData6M.map((m) => m.outstanding)}
           className="cursor-pointer hover:border-primary/50 hover:shadow-xs transition-all"
           onClick={() => onNavigateTab('invoices')}
         />
 
-        {/* KPI 4: Open opportunities */}
+        {/* KPI 4: Open quotations / pipeline */}
         <KpiCard
-          label="Open opportunities"
-          value={`${currency}8.4L`}
-          delta={0.14}
-          period="vs last month"
+          label="Open quotations"
+          value={formatMoney(quo?.openPipelineTotal ?? 0, currency)}
+          delta={0}
+          period={`${quo?.openDealsCount ?? 0} active quotes`}
           good="up"
-          trend={[4.2, 5.0, 6.1, 7.0, 7.6, 8.4]}
+          trend={[0, 0, 0, 0, 0, quo?.openPipelineTotal ?? 0]}
           className="cursor-pointer hover:border-primary/50 hover:shadow-xs transition-all"
-          onClick={() => onNavigateTab('opportunities')}
+          onClick={() => onNavigateTab('quotations')}
         />
       </div>
 
@@ -300,7 +350,20 @@ export function OverviewDashboardView({
               </div>
             }
           >
-            {chartType === 'bars' ? (
+            {!hasChartActivity ? (
+              <div className="h-[195px] flex flex-col items-center justify-center text-center px-4 gap-2">
+                <BarChart2 className="h-7 w-7 text-muted-foreground/50" />
+                <div className="text-xs font-medium text-foreground">No invoice or payment activity yet</div>
+                <p className="text-[11px] text-muted-foreground max-w-xs">
+                  Create your first invoice or record a payment to see monthly revenue comparisons here.
+                </p>
+                {onNewInvoice && (
+                  <Button type="button" size="sm" variant="outline" onClick={onNewInvoice} className="h-7 text-xs mt-1">
+                    Create First Invoice
+                  </Button>
+                )}
+              </div>
+            ) : chartType === 'bars' ? (
               <BarCompare
                 data={chartData6M}
                 xKey="month"
@@ -308,7 +371,7 @@ export function OverviewDashboardView({
                   { key: 'invoiced', label: 'Invoiced', slot: 1 },
                   { key: 'collected', label: 'Collected', slot: 2 },
                 ]}
-                format={(v) => `₹${v}L`}
+                format={(v) => formatMoney(v, currency)}
                 height={195}
                 description="Comparison of invoiced revenue and collected payments over the last 6 months."
               />
@@ -320,7 +383,7 @@ export function OverviewDashboardView({
                   { key: 'invoiced', label: 'Invoiced', slot: 1 },
                   { key: 'collected', label: 'Collected', slot: 2 },
                 ]}
-                format={(v) => `₹${v}L`}
+                format={(v) => formatMoney(v, currency)}
                 height={195}
                 description="Trend line progression of invoiced revenue and collected payments."
               />
@@ -328,45 +391,66 @@ export function OverviewDashboardView({
           </ChartCard>
         </div>
 
-        {/* Center: Layro Pro Sales Pipeline with DonutBreakdown (4 Cols) */}
+        {/* Center: Quotations & Sales Pipeline with DonutBreakdown (4 Cols) */}
         <div className="lg:col-span-4 flex flex-col">
           <ChartCard
-            title="Sales Pipeline"
-            subtitle="Deal distribution across funnel stages"
+            title="Quotations Pipeline"
+            subtitle="Quote distribution across stages"
             className="flex-1"
             actions={
               <Badge tone="outline" className="text-[10px] font-mono">
-                ₹67.3L Total
+                {formatMoney(pipelineTotal, currency)} Total
               </Badge>
             }
           >
-            <div className="py-1 flex flex-col items-center">
-              <DonutBreakdown
-                data={pipelineSlices}
-                format={(v) => `₹${v}L`}
-                centerLabel="Pipeline"
-                size={165}
-                description="Distribution of deal values across active sales funnel stages."
-              />
-              <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-3 border-t border-border/60 text-xs">
-                <div
-                  onClick={() => onNavigateTab('opportunities')}
-                  className="p-1.5 rounded hover:bg-muted/40 cursor-pointer transition-colors"
+            {pipelineSlices.length === 0 ? (
+              <div className="h-[220px] flex flex-col items-center justify-center text-center px-4 gap-2">
+                <FileText className="h-7 w-7 text-muted-foreground/50" />
+                <div className="text-xs font-medium text-foreground">No quotations yet</div>
+                <p className="text-[11px] text-muted-foreground max-w-xs">
+                  Send quotes and estimates to track your pipeline stages here.
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onNavigateTab('quotations')}
+                  className="h-7 text-xs mt-1"
                 >
-                  <span className="text-[11px] text-muted-foreground block">Leads &amp; Qualified</span>
-                  <strong className="text-foreground font-semibold">20 Deals • ₹30.9L</strong>
-                </div>
-                <div
-                  onClick={() => onNavigateTab('opportunities')}
-                  className="p-1.5 rounded hover:bg-muted/40 cursor-pointer transition-colors text-right"
-                >
-                  <span className="text-[11px] text-muted-foreground block">Proposal &amp; Won</span>
-                  <strong className="text-emerald-600 dark:text-emerald-400 font-semibold">
-                    18 Deals • ₹36.4L
-                  </strong>
+                  Go to Quotations
+                </Button>
+              </div>
+            ) : (
+              <div className="py-1 flex flex-col items-center">
+                <DonutBreakdown
+                  data={pipelineSlices}
+                  format={(v) => formatMoney(v, currency)}
+                  centerLabel="Pipeline"
+                  size={165}
+                  description="Distribution of quotation values across stages."
+                />
+                <div className="w-full grid grid-cols-2 gap-1.5 mt-3 pt-3 border-t border-border/60 text-xs">
+                  <div
+                    onClick={() => onNavigateTab('quotations')}
+                    className="p-1.5 rounded hover:bg-muted/40 cursor-pointer transition-colors"
+                  >
+                    <span className="text-[11px] text-muted-foreground block">Draft &amp; Sent</span>
+                    <strong className="text-foreground font-semibold">
+                      {quo?.openDealsCount ?? 0} Quotes • {formatMoney(quo?.openPipelineTotal ?? 0, currency)}
+                    </strong>
+                  </div>
+                  <div
+                    onClick={() => onNavigateTab('quotations')}
+                    className="p-1.5 rounded hover:bg-muted/40 cursor-pointer transition-colors text-right"
+                  >
+                    <span className="text-[11px] text-muted-foreground block">Accepted &amp; Converted</span>
+                    <strong className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                      {quo?.wonDealsCount ?? 0} Quotes • {formatMoney(quo?.wonPipelineTotal ?? 0, currency)}
+                    </strong>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
           </ChartCard>
         </div>
 
@@ -387,91 +471,114 @@ export function OverviewDashboardView({
             </button>
           </div>
 
-          {/* Highlight Notification Banner */}
-          <div
-            onClick={() => onNavigateTab('invoices')}
-            className="my-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-between cursor-pointer hover:bg-amber-500/15 transition-colors"
-          >
-            <div className="flex items-center gap-2.5 text-xs text-foreground">
-              <span className="text-base">🔔</span>
-              <div>
-                <strong className="block font-semibold">3 invoices need follow-up</strong>
-                <span className="text-[11px] text-muted-foreground">
-                  Total overdue amount ₹72,400
-                </span>
-              </div>
-            </div>
-            <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-          </div>
-
-          {/* Action List items with Layro Badges */}
-          <div className="space-y-1.5">
-            {[
-              {
+          {(() => {
+            const alerts = [
+              (inv?.overdueCount ?? 0) > 0 && {
                 icon: <AlertTriangle className="h-4 w-4 text-rose-500" />,
-                title: '2 invoices overdue',
-                sub: '₹42,400',
-                badge: '12',
+                title: `${inv?.overdueCount} invoice${inv?.overdueCount === 1 ? '' : 's'} overdue`,
+                sub: formatMoney(inv?.overdueAmount ?? 0, currency),
+                badge: String(inv?.overdueCount ?? 0),
                 tone: 'destructive' as const,
                 tab: 'invoices',
               },
-              {
+              (pay?.pendingCount ?? 0) > 0 && {
                 icon: <Clock className="h-4 w-4 text-amber-500" />,
                 title: 'Payments pending',
-                sub: 'Awaiting bank confirmation',
-                badge: '8',
+                sub: 'Awaiting confirmation',
+                badge: String(pay?.pendingCount ?? 0),
                 tone: 'warning' as const,
                 tab: 'payments',
               },
-              {
+              (quo?.awaitingCount ?? 0) > 0 && {
                 icon: <FileText className="h-4 w-4 text-primary" />,
                 title: 'Quotes awaiting response',
                 sub: 'Follow up required',
-                badge: '5',
+                badge: String(quo?.awaitingCount ?? 0),
                 tone: 'info' as const,
                 tab: 'quotations',
               },
-              {
+              (tsk?.dueTodayCount ?? 0) > 0 && {
                 icon: <CheckSquare className="h-4 w-4 text-emerald-500" />,
                 title: 'Tasks due today',
-                sub: '3 high priority',
-                badge: '5',
+                sub: `${tsk?.highPriorityDueCount ?? 0} high priority`,
+                badge: String(tsk?.dueTodayCount ?? 0),
                 tone: 'success' as const,
                 tab: 'tasks',
               },
-              {
-                icon: <MessageSquare className="h-4 w-4 text-rose-500" />,
-                title: 'Failed WhatsApp/Email',
-                sub: 'Needs retry or review',
-                badge: '3',
-                tone: 'destructive' as const,
-                tab: 'reports',
-              },
-            ].map((alert, idx) => (
-              <div
-                key={idx}
-                onClick={() => onNavigateTab(alert.tab)}
-                className="p-2 rounded-lg hover:bg-muted/50 flex items-center justify-between cursor-pointer transition-colors text-xs"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-7 h-7 rounded-md bg-muted flex items-center justify-center shrink-0">
-                    {alert.icon}
-                  </div>
-                  <div>
-                    <span className="font-semibold text-foreground">{alert.title}</span>
-                    <span className="block text-[11px] text-muted-foreground">{alert.sub}</span>
-                  </div>
-                </div>
+            ].filter(Boolean) as Array<{
+              icon: React.ReactNode;
+              title: string;
+              sub: string;
+              badge: string;
+              tone: 'destructive' | 'warning' | 'info' | 'success';
+              tab: string;
+            }>;
 
-                <div className="flex items-center gap-1.5">
-                  <Badge tone={alert.tone} size="sm">
-                    {alert.badge}
-                  </Badge>
-                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+            if (alerts.length === 0 && (inv?.followUpCount ?? 0) === 0) {
+              return (
+                <div className="flex-1 flex flex-col items-center justify-center text-center py-8 px-2 gap-2">
+                  <div className="w-9 h-9 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+                    <Check className="h-4 w-4" />
+                  </div>
+                  <div className="text-xs font-semibold text-foreground">All caught up</div>
+                  <p className="text-[11px] text-muted-foreground">
+                    No overdue invoices, pending payments, or urgent tasks right now.
+                  </p>
+                </div>
+              );
+            }
+
+            return (
+              <div className="flex-1 flex flex-col justify-between">
+                {(inv?.followUpCount ?? 0) > 0 && (
+                  <div
+                    onClick={() => onNavigateTab('invoices')}
+                    className="my-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/25 flex items-center justify-between cursor-pointer hover:bg-amber-500/15 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 text-xs text-foreground">
+                      <span className="text-base">🔔</span>
+                      <div>
+                        <strong className="block font-semibold">
+                          {inv?.followUpCount} invoice{inv?.followUpCount === 1 ? '' : 's'} need follow-up
+                        </strong>
+                        <span className="text-[11px] text-muted-foreground">
+                          Total unpaid balance {formatMoney(inv?.followUpAmount ?? 0, currency)}
+                        </span>
+                      </div>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                  </div>
+                )}
+
+                <div className="space-y-1.5 mt-2">
+                  {alerts.map((alert, idx) => (
+                    <div
+                      key={idx}
+                      onClick={() => onNavigateTab(alert.tab)}
+                      className="p-2 rounded-lg hover:bg-muted/50 flex items-center justify-between cursor-pointer transition-colors text-xs"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-7 h-7 rounded-md bg-muted flex items-center justify-center shrink-0">
+                          {alert.icon}
+                        </div>
+                        <div>
+                          <span className="font-semibold text-foreground">{alert.title}</span>
+                          <span className="block text-[11px] text-muted-foreground">{alert.sub}</span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <Badge tone={alert.tone} size="sm">
+                          {alert.badge}
+                        </Badge>
+                        <ChevronRight className="h-3.5 w-3.5 text-muted-foreground" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
-            ))}
-          </div>
+            );
+          })()}
         </div>
       </div>
 
@@ -510,94 +617,78 @@ export function OverviewDashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/40">
-                {[
-                  {
-                    num: 'INV-2025-0048',
-                    cust: 'Acme Corp',
-                    issue: '02 Jun 2025',
-                    due: '02 Jul 2025',
-                    amount: '₹52,400',
-                    status: 'Paid',
-                    tone: 'success' as const,
-                  },
-                  {
-                    num: 'INV-2025-0047',
-                    cust: 'BrightTech Solutions',
-                    issue: '28 May 2025',
-                    due: '27 Jun 2025',
-                    amount: '₹68,000',
-                    status: 'Pending',
-                    tone: 'warning' as const,
-                  },
-                  {
-                    num: 'INV-2025-0046',
-                    cust: 'Sigma Industries',
-                    issue: '25 May 2025',
-                    due: '09 Jun 2025',
-                    amount: '₹24,800',
-                    status: 'Overdue',
-                    tone: 'destructive' as const,
-                  },
-                  {
-                    num: 'INV-2025-0045',
-                    cust: 'Global Traders',
-                    issue: '20 May 2025',
-                    due: '20 Jun 2025',
-                    amount: '₹91,200',
-                    status: 'Partially Paid',
-                    tone: 'info' as const,
-                  },
-                  {
-                    num: 'INV-2025-0044',
-                    cust: 'NextGen Systems',
-                    issue: '15 May 2025',
-                    due: '29 May 2025',
-                    amount: '₹46,000',
-                    status: 'Overdue',
-                    tone: 'destructive' as const,
-                  },
-                ].map((inv) => (
-                  <tr
-                    key={inv.num}
-                    className="hover:bg-muted/40 transition-colors group cursor-pointer"
-                    onClick={() => onNavigateTab('invoices')}
-                  >
-                    <td className="py-3 px-3 font-semibold text-primary group-hover:underline">
-                      {inv.num}
-                    </td>
-                    <td className="py-3 px-3 font-medium text-foreground">{inv.cust}</td>
-                    <td className="py-3 px-3 text-muted-foreground">{inv.issue}</td>
-                    <td className="py-3 px-3 text-muted-foreground">{inv.due}</td>
-                    <td className="py-3 px-3 text-right font-bold text-foreground">
-                      {inv.amount}
-                    </td>
-                    <td className="py-3 px-3 text-center">
-                      <Badge tone={inv.tone} size="sm">
-                        {inv.status}
-                      </Badge>
-                    </td>
-                    <td className="py-3 px-2 text-right">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onNavigateTab('invoices');
-                        }}
-                        className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground"
-                        title="Options"
-                      >
-                        <MoreVertical className="h-3.5 w-3.5" />
-                      </button>
+                {recentInvoices.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-10 text-center text-xs text-muted-foreground">
+                      <div className="flex flex-col items-center gap-2">
+                        <FileText className="h-6 w-6 text-muted-foreground/50" />
+                        <span className="font-medium text-foreground">No invoices created yet</span>
+                        <span>Create your first invoice to start tracking billing here.</span>
+                        {onNewInvoice && (
+                          <Button type="button" size="sm" variant="outline" onClick={onNewInvoice} className="h-7 text-xs mt-1">
+                            Create Invoice
+                          </Button>
+                        )}
+                      </div>
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  recentInvoices.map((row) => {
+                    const st = String(row.status || 'ISSUED').toUpperCase();
+                    const tone: 'success' | 'warning' | 'destructive' | 'info' =
+                      st === 'PAID'
+                        ? 'success'
+                        : st === 'OVERDUE'
+                        ? 'destructive'
+                        : st === 'PARTIALLY_PAID'
+                        ? 'info'
+                        : 'warning';
+                    return (
+                      <tr
+                        key={row.id}
+                        className="hover:bg-muted/40 transition-colors group cursor-pointer"
+                        onClick={() => onNavigateTab('invoices')}
+                      >
+                        <td className="py-3 px-3 font-semibold text-primary group-hover:underline">
+                          {row.invoiceNumber}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-foreground">{row.customerName}</td>
+                        <td className="py-3 px-3 text-muted-foreground">{formatShortDate(row.issueDate)}</td>
+                        <td className="py-3 px-3 text-muted-foreground">{formatShortDate(row.dueDate)}</td>
+                        <td className="py-3 px-3 text-right font-bold text-foreground">
+                          {formatMoney(row.grandTotal, currency)}
+                        </td>
+                        <td className="py-3 px-3 text-center">
+                          <Badge tone={tone} size="sm">
+                            {st.replace('_', ' ')}
+                          </Badge>
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onNavigateTab('invoices');
+                            }}
+                            className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground"
+                            title="Options"
+                          >
+                            <MoreVertical className="h-3.5 w-3.5" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
 
           <div className="pt-2 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground">
-            <span>Showing 5 of 48 invoices</span>
-            <span className="font-mono text-[11px]">Audit Verified • Scoped</span>
+            <span>
+              Showing {recentInvoices.length} of {inv?.totalCount ?? 0} invoices
+            </span>
+            <span className="font-mono text-[11px]">Tenant Scoped</span>
           </div>
         </div>
 
@@ -618,46 +709,61 @@ export function OverviewDashboardView({
             </div>
 
             <div className="space-y-2.5">
-              {tasks.map((task) => (
-                <div
-                  key={task.id}
-                  onClick={() => toggleTask(task.id)}
-                  className="p-2.5 rounded-lg border border-border/60 hover:border-border hover:bg-muted/30 cursor-pointer transition-all flex items-start gap-2.5 text-xs"
-                >
-                  <Checkbox
-                    checked={task.completed}
-                    onCheckedChange={() => toggleTask(task.id)}
-                    className="mt-0.5"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <span
-                      className={`font-semibold block ${
-                        task.completed
-                          ? 'line-through text-muted-foreground'
-                          : 'text-foreground'
-                      }`}
-                    >
-                      {task.title}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground block mt-0.5">
-                      {task.due}
-                    </span>
-                  </div>
-
-                  <Badge
-                    tone={
-                      task.priority === 'High'
-                        ? 'destructive'
-                        : task.priority === 'Medium'
-                        ? 'warning'
-                        : 'outline'
-                    }
-                    size="sm"
-                  >
-                    {task.priority}
-                  </Badge>
+              {upcomingTasks.length === 0 ? (
+                <div className="py-6 text-center text-xs text-muted-foreground space-y-2">
+                  <div>No upcoming tasks yet.</div>
+                  {onCreateTask && (
+                    <Button type="button" size="sm" variant="outline" onClick={onCreateTask} className="h-7 text-xs">
+                      Create Task
+                    </Button>
+                  )}
                 </div>
-              ))}
+              ) : (
+                upcomingTasks.map((task) => {
+                  const isDone = Boolean(completedTaskIds[task.id]) || task.status === 'COMPLETED';
+                  const prio = String(task.priority || 'MEDIUM').toUpperCase();
+                  return (
+                    <div
+                      key={task.id}
+                      onClick={() => toggleTask(task.id)}
+                      className="p-2.5 rounded-lg border border-border/60 hover:border-border hover:bg-muted/30 cursor-pointer transition-all flex items-start gap-2.5 text-xs"
+                    >
+                      <Checkbox
+                        checked={isDone}
+                        onCheckedChange={() => toggleTask(task.id)}
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <span
+                          className={`font-semibold block ${
+                            isDone
+                              ? 'line-through text-muted-foreground'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground block mt-0.5">
+                          {task.dueDate ? formatShortDate(task.dueDate) : 'No due date'}
+                        </span>
+                      </div>
+
+                      <Badge
+                        tone={
+                          prio === 'HIGH' || prio === 'URGENT'
+                            ? 'destructive'
+                            : prio === 'MEDIUM'
+                            ? 'warning'
+                            : 'outline'
+                        }
+                        size="sm"
+                      >
+                        {prio}
+                      </Badge>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </div>
 
@@ -676,48 +782,27 @@ export function OverviewDashboardView({
             </div>
 
             <div className="space-y-3 relative pl-1 text-xs">
-              {[
-                {
-                  icon: <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />,
-                  bg: 'bg-violet-100 dark:bg-violet-950/60',
-                  text: 'Payment of ₹52,400 received',
-                  sub: 'Acme Corp • 2 hours ago',
-                },
-                {
-                  icon: <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />,
-                  bg: 'bg-emerald-100 dark:bg-emerald-950/60',
-                  text: 'New lead added',
-                  sub: 'TechNova Solutions • 4 hours ago',
-                },
-                {
-                  icon: <Mail className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />,
-                  bg: 'bg-purple-100 dark:bg-purple-950/60',
-                  text: 'Invoice INV-2025-0047 sent',
-                  sub: 'BrightTech Solutions • 6 hours ago',
-                },
-                {
-                  icon: <Check className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />,
-                  bg: 'bg-amber-100 dark:bg-amber-950/60',
-                  text: 'Task completed',
-                  sub: 'Follow up with Global Traders • 8 hours ago',
-                },
-              ].map((act, i) => (
-                <div key={i} className="flex items-start gap-2.5">
-                  <div
-                    className={`w-6 h-6 rounded-full ${act.bg} flex items-center justify-center shrink-0 mt-0.5`}
-                  >
-                    {act.icon}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <span className="font-semibold text-foreground block">
-                      {act.text}
-                    </span>
-                    <span className="text-[11px] text-muted-foreground block">
-                      {act.sub}
-                    </span>
-                  </div>
+              {recentActivity.length === 0 ? (
+                <div className="py-4 text-center text-xs text-muted-foreground">
+                  No recent activity recorded yet.
                 </div>
-              ))}
+              ) : (
+                recentActivity.map((act) => (
+                  <div key={act.id} className="flex items-start gap-2.5">
+                    <div className="w-6 h-6 rounded-full bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
+                      <Activity className="h-3.5 w-3.5 text-primary" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <span className="font-semibold text-foreground block">
+                        {act.action}
+                      </span>
+                      <span className="text-[11px] text-muted-foreground block">
+                        {act.entityType} • {formatShortDate(act.occurredAt)}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

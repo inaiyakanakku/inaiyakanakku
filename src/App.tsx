@@ -2862,7 +2862,6 @@ export default function App() {
                     {[
                       { label: 'Invoices & Counter Billing', sub: 'Tax invoices, billing, and statements', tab: 'invoices' },
                       { label: 'Quotations & Estimates', sub: 'Proposals, rate agreements, and 1-click invoice conversion', tab: 'quotations' },
-                      { label: 'INV-2025-0048 • Acme Corp (₹52,400)', sub: 'Recent Invoice • Paid', tab: 'invoices' },
                       { label: 'Customers Directory', sub: 'Retail & wholesale client accounts', tab: 'customers' },
                       { label: 'Products & Pricing Catalog', sub: 'Inventory, SKU, and price profiles', tab: 'products' },
                       { label: 'Payment Collections & Receipts', sub: 'Bank deposits and UPI settlements', tab: 'payments' },
@@ -3444,9 +3443,10 @@ export default function App() {
 
                 {/* The Core Billing + CRM Overview Dashboard */}
                 <OverviewDashboardView
-                  userName={user?.displayName || 'Sundharesan'}
-                  companyName={activeCompany?.displayName || 'Acme Technologies'}
+                  userName={user?.displayName || 'User'}
+                  companyName={activeCompany?.displayName || 'Your Workspace'}
                   currency={activeCompany?.baseCurrency === 'INR' ? '₹' : activeCompany?.baseCurrency || '₹'}
+                  metrics={dashboardMetrics}
                   onNavigateTab={(tab, sub) => {
                     if (tab === 'invoices') {
                       navigateToTab('invoices');
