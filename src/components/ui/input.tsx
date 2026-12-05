@@ -150,10 +150,37 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
 
 /* ------------------------------------------------------------ password -- */
 
-export interface PasswordInputProps extends Omit<InputProps, "type" | "trailing"> {}
+export interface PasswordInputProps extends Omit<InputProps, "type" | "trailing"> {
+  /** Block copy, cut, paste, and drag-drop on password fields (defaults to true). */
+  disableCopyPaste?: boolean;
+}
 
-export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(function PasswordInput(props, ref) {
+export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(function PasswordInput(
+  { disableCopyPaste = true, onCopy, onCut, onPaste, onDrop, ...props },
+  ref
+) {
   const [shown, setShown] = React.useState(false);
+  const clipboardProps = disableCopyPaste
+    ? {
+        onCopy: (e: React.ClipboardEvent<HTMLInputElement>) => {
+          e.preventDefault();
+          onCopy?.(e);
+        },
+        onCut: (e: React.ClipboardEvent<HTMLInputElement>) => {
+          e.preventDefault();
+          onCut?.(e);
+        },
+        onPaste: (e: React.ClipboardEvent<HTMLInputElement>) => {
+          e.preventDefault();
+          onPaste?.(e);
+        },
+        onDrop: (e: React.DragEvent<HTMLInputElement>) => {
+          e.preventDefault();
+          onDrop?.(e);
+        },
+      }
+    : { onCopy, onCut, onPaste, onDrop };
+
   return (
     <Input
       ref={ref}
@@ -170,6 +197,7 @@ export const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputPro
           {shown ? <EyeOff /> : <Eye />}
         </button>
       }
+      {...clipboardProps}
       {...props}
     />
   );

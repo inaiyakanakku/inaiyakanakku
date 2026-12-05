@@ -1038,7 +1038,7 @@ export default function App() {
 
   // Compact landing page login state
   const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
-  const [loginPassword, setLoginPassword] = useState('Password123!');
+  const [loginPassword, setLoginPassword] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
