@@ -1071,7 +1071,7 @@ export function LandingAndAuthView({
                         {/* Compact Demo Access */}
                         <div className="pt-3.5 border-t border-border space-y-2">
                           <div className="text-[0.75rem] font-medium text-muted-foreground">
-                            1-click demo workspaces
+                            1-click demo workspace
                           </div>
                           <div className="flex flex-wrap gap-1.5">
                             <Button
@@ -1083,26 +1083,6 @@ export function LandingAndAuthView({
                               title="Sign in as Owner (AK Millet)"
                             >
                               AK Millet (Owner)
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => triggerOneClick('staff@akmillets.com', 'Password123!')}
-                              className="h-8 px-2.5 text-[0.75rem] font-medium text-muted-foreground"
-                              title="Sign in as Staff (AK Millet)"
-                            >
-                              Staff
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => triggerOneClick('zenith.admin@zenith.com', 'Password123!')}
-                              className="h-8 px-2.5 text-[0.75rem] font-medium text-muted-foreground"
-                              title="Sign in as Admin (Zenith Enterprise)"
-                            >
-                              Zenith Admin
                             </Button>
                           </div>
                         </div>
