@@ -218,7 +218,7 @@ export function createDashboardRouter(db, authenticate) {
         ),
         queryRead(
           db,
-          `SELECT id, action, entity_type, entity_id, occurred_at
+          `SELECT id, action, target_type AS entity_type, target_id AS entity_id, occurred_at
            FROM audit_events
            WHERE company_id = $1
            ORDER BY occurred_at DESC
