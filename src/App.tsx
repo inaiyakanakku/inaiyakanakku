@@ -774,6 +774,26 @@ function ResponsiveSidebarBrand({
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('auth_token'));
   const [user, setUser] = useState<User | null>(null);
+  const [accountDeletedGoodbye, setAccountDeletedGoodbye] = useState<{
+    email?: string;
+    displayName?: string;
+  } | null>(null);
+  const [goodbyeSecondsLeft, setGoodbyeSecondsLeft] = useState(15);
+
+  useEffect(() => {
+    if (!accountDeletedGoodbye) return;
+    if (goodbyeSecondsLeft <= 0) {
+      setAccountDeletedGoodbye(null);
+      if (typeof window !== 'undefined' && window.location.hash) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      }
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setGoodbyeSecondsLeft((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [accountDeletedGoodbye, goodbyeSecondsLeft]);
   const [activeCompany, setActiveCompany] = useState<Company | null>(null);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [permissions, setPermissions] = useState<string[]>([]);
@@ -2459,6 +2479,70 @@ export default function App() {
     );
   }
 
+  // Render Thank-You / Farewell Screen after self-service account deletion (15s auto-redirect)
+  if (accountDeletedGoodbye) {
+    const progressPct = Math.round(((15 - goodbyeSecondsLeft) / 15) * 100);
+    return (
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
+        <div className="max-w-lg w-full rounded-2xl border border-border bg-card shadow-2xl p-8 text-center space-y-6 animate-in fade-in zoom-in-95 duration-200">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+            <CheckCircle2 className="w-7 h-7" />
+          </div>
+
+          <div className="space-y-2">
+            <h1 className="text-2xl font-bold tracking-tight text-foreground">
+              Thank you for being with us
+              {accountDeletedGoodbye.displayName ? `, ${accountDeletedGoodbye.displayName}` : ''}
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Your account
+              {accountDeletedGoodbye.email ? ` (${accountDeletedGoodbye.email})` : ''} and all
+              associated personal and sole-owned organization data have been permanently deleted.
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-primary/20 bg-primary/5 p-4 text-sm text-foreground/90 leading-relaxed flex items-start gap-3 text-left">
+            <Sparkles className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+            <span>
+              We&apos;re grateful for the time you spent with <strong>Inaiya Kanakku</strong>. You are
+              always welcome back anytime — whenever you&apos;re ready to return, we&apos;ll be right here.
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+              <Clock className="w-3.5 h-3.5 text-primary" />
+              <span>
+                Redirecting to the home page in{' '}
+                <span className="font-mono font-bold text-foreground">{goodbyeSecondsLeft}</span>{' '}
+                second{goodbyeSecondsLeft === 1 ? '' : 's'}...
+              </span>
+            </div>
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full bg-primary transition-all duration-1000 ease-linear"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAccountDeletedGoodbye(null);
+              if (typeof window !== 'undefined' && window.location.hash) {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              }
+            }}
+            className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            Go to Home Page Now
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Render Authentication Screen & Full Marketing Landing Experience (Emerald Ledger default)
   if (!token || !user) {
     return (
@@ -3537,6 +3621,22 @@ export default function App() {
                     prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
                   );
                   showToast(newLogoUrl ? "Company logo updated across all views." : "Company logo removed.");
+                }}
+                onAccountDeleted={(info) => {
+                  localStorage.removeItem('auth_token');
+                  localStorage.removeItem('active_company_id');
+                  setToken(null);
+                  setUser(null);
+                  setActiveCompany(null);
+                  setCompanies([]);
+                  setPermissions([]);
+                  setRoles([]);
+                  setIsOwner(false);
+                  if (typeof window !== 'undefined' && window.location.hash) {
+                    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+                  }
+                  setGoodbyeSecondsLeft(15);
+                  setAccountDeletedGoodbye(info);
                 }}
                 showToast={showToast}
               />

@@ -56,6 +56,8 @@ import {
   Download,
   GitFork,
   AlertCircle,
+  AlertTriangle,
+  Loader2,
   LayoutDashboard,
   Menu,
   Store,
@@ -303,6 +305,7 @@ export interface SettingsViewProps {
   onPermanentDeleteCustomModule?: (mod: CustomModuleSummary) => Promise<void> | void;
   onModulesChanged?: () => void;
   onLogoUpdated?: (newLogoUrl: string | null) => void;
+  onAccountDeleted?: (info: { email?: string; displayName?: string }) => void;
   showToast?: (msg: string, isError?: boolean) => void;
 }
 
@@ -407,6 +410,7 @@ export function SettingsView({
   onPermanentDeleteCustomModule,
   onModulesChanged,
   onLogoUpdated,
+  onAccountDeleted,
   permissions = [],
   showToast = (msg: string) => console.log(msg),
 }: SettingsViewProps) {
@@ -428,6 +432,76 @@ export function SettingsView({
     autoProvision?: boolean;
     redirectUri?: string;
   } | null>(null);
+
+  const [deleteAccountOpen, setDeleteAccountOpen] = useState(false);
+  const [deletePreviewLoading, setDeletePreviewLoading] = useState(false);
+  const [deletePreviewError, setDeletePreviewError] = useState<string | null>(null);
+  const [deletePreview, setDeletePreview] = useState<{
+    email: string;
+    displayName: string;
+    companiesToDelete: Array<{ id: string; name: string }>;
+    sharedCompanies: Array<{ id: string; name: string }>;
+    invoicesCount: number;
+    customersCount: number;
+    productsCount: number;
+    paymentsCount: number;
+    ordersCount: number;
+    expensesCount: number;
+    templatesCount: number;
+  } | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+
+  const handleOpenDeleteAccountModal = async () => {
+    setDeleteAccountOpen(true);
+    setDeleteConfirmInput('');
+    setDeletePreviewError(null);
+    setDeletePreviewLoading(true);
+    try {
+      const res = await fetch('/api/v1/me/delete-preview', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || json?.message || 'Failed to load account deletion summary');
+      }
+      setDeletePreview(json.data || null);
+    } catch (err: any) {
+      setDeletePreviewError(err?.message || 'Failed to load account deletion summary');
+    } finally {
+      setDeletePreviewLoading(false);
+    }
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (deleteConfirmInput.trim() !== 'DELETE' || deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      const res = await fetch('/api/v1/me', {
+        method: 'DELETE',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ confirmText: 'DELETE' }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || json?.message || 'Failed to delete account');
+      }
+      setDeleteAccountOpen(false);
+      onAccountDeleted?.({
+        email: deletePreview?.email || currentUser?.email,
+        displayName: deletePreview?.displayName || currentUser?.displayName,
+      });
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to delete account', true);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   useEffect(() => {
     fetch('/api/v1/auth/oidc/config')
@@ -3237,6 +3311,31 @@ export function SettingsView({
                         )}
                       </div>
                     </div>
+
+                    {/* Danger Zone: Delete Account */}
+                    <div className="rounded-xl border border-rose-500/30 bg-rose-500/[0.04] dark:bg-rose-950/15 p-5 shadow-xs">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400 font-semibold text-sm">
+                            <AlertTriangle className="w-4 h-4 shrink-0" />
+                            <span>Delete Account</span>
+                          </div>
+                          <p className="text-xs text-muted-foreground leading-relaxed max-w-xl">
+                            Permanently delete your user account, login credentials, active sessions, and any sole-owned organizations along with all associated invoices, customers, products, and records. This action cannot be undone.
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="sm"
+                          onClick={handleOpenDeleteAccountModal}
+                          className="shrink-0 h-8 text-xs font-semibold gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Delete Account
+                        </Button>
+                      </div>
+                    </div>
                   </div>
                 )}
 
@@ -5730,6 +5829,168 @@ export function SettingsView({
                   className="btn-save text-xs h-9 cursor-pointer"
                 >
                   Awesome, Looks Great!
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Delete Account Warning & Confirmation Modal */}
+        {deleteAccountOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            style={{
+              backgroundColor: 'var(--freeze-overlay-bg, rgba(15, 23, 42, 0.55))',
+              backdropFilter: 'var(--freeze-blur, blur(6px))',
+            }}
+            onClick={() => {
+              if (!deletingAccount) setDeleteAccountOpen(false);
+            }}
+          >
+            <div
+              className="bg-card border border-rose-500/30 rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-bold text-base text-foreground">Permanently Delete Account</h3>
+                    <p className="text-xs text-muted-foreground">
+                      This action is permanent and cannot be undone.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingAccount}
+                  onClick={() => setDeleteAccountOpen(false)}
+                  className="text-muted-foreground hover:text-foreground text-sm p-1 rounded-md hover:bg-muted cursor-pointer disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {deletePreviewLoading ? (
+                <div className="py-8 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
+                  <span>Calculating data that will be permanently removed...</span>
+                </div>
+              ) : deletePreviewError ? (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3.5 text-xs text-rose-600 dark:text-rose-400">
+                  {deletePreviewError}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-rose-500/20 bg-rose-500/[0.04] p-3.5 space-y-2.5 text-xs">
+                    <div className="font-semibold text-foreground">
+                      Summary of data that will be permanently lost:
+                    </div>
+                    <ul className="space-y-1.5 text-muted-foreground list-disc pl-4">
+                      <li>
+                        Your user profile, password/passkeys, and all active login sessions for{' '}
+                        <span className="font-semibold text-foreground">
+                          {deletePreview?.email || currentUser?.email}
+                        </span>
+                      </li>
+                      {deletePreview && deletePreview.companiesToDelete.length > 0 ? (
+                        <li>
+                          <span className="font-semibold text-rose-600 dark:text-rose-400">
+                            {deletePreview.companiesToDelete.length} sole-owned organization
+                            {deletePreview.companiesToDelete.length === 1 ? '' : 's'}
+                          </span>{' '}
+                          ({deletePreview.companiesToDelete.map((c) => c.name).join(', ')}) and all their business records:
+                        </li>
+                      ) : (
+                        <li>Any personal settings and organization memberships linked to your account.</li>
+                      )}
+                    </ul>
+
+                    {deletePreview && deletePreview.companiesToDelete.length > 0 && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                        {[
+                          { label: 'Invoices & Bills', value: deletePreview.invoicesCount },
+                          { label: 'Customers & Parties', value: deletePreview.customersCount },
+                          { label: 'Products & Items', value: deletePreview.productsCount },
+                          { label: 'Payments', value: deletePreview.paymentsCount },
+                          { label: 'Orders', value: deletePreview.ordersCount },
+                          { label: 'Expenses', value: deletePreview.expensesCount },
+                          { label: 'Templates', value: deletePreview.templatesCount },
+                        ].map((stat) => (
+                          <div
+                            key={stat.label}
+                            className="rounded-lg bg-background/80 border border-border/60 px-2.5 py-1.5 flex items-center justify-between"
+                          >
+                            <span className="text-[11px] text-muted-foreground">{stat.label}</span>
+                            <span className="font-mono font-bold text-xs text-foreground">{stat.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {deletePreview && deletePreview.sharedCompanies.length > 0 && (
+                      <div className="pt-1 text-[11px] text-muted-foreground border-t border-border/50">
+                        Shared organizations where only your access will be removed (other members keep access):{' '}
+                        <span className="font-medium text-foreground">
+                          {deletePreview.sharedCompanies.map((c) => c.name).join(', ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-foreground block">
+                      Type <code className="font-mono font-bold text-rose-600 dark:text-rose-400">DELETE</code> to confirm permanent deletion:
+                    </label>
+                    <Input
+                      value={deleteConfirmInput}
+                      onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                      placeholder="DELETE"
+                      disabled={deletingAccount}
+                      className="h-9 text-xs font-mono"
+                      autoFocus
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={deletingAccount}
+                  onClick={() => setDeleteAccountOpen(false)}
+                  className="h-8 text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={
+                    deletePreviewLoading ||
+                    !!deletePreviewError ||
+                    deleteConfirmInput.trim() !== 'DELETE' ||
+                    deletingAccount
+                  }
+                  onClick={handleConfirmDeleteAccount}
+                  className="h-8 text-xs font-semibold gap-1.5 bg-rose-600 hover:bg-rose-700 text-white"
+                >
+                  {deletingAccount ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      Deleting Account...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Permanently Delete Account
+                    </>
+                  )}
                 </Button>
               </div>
             </div>

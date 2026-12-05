@@ -197,5 +197,124 @@ export function createMeRouter(db, authenticate) {
   router.patch('/', authenticate, handleUpdateProfile);
   router.patch('/profile', authenticate, handleUpdateProfile);
 
+  // GET /api/v1/me/delete-preview - Summary of data loss before permanent account deletion
+  router.get('/delete-preview', authenticate, async (req, res) => {
+    try {
+      const userId = req.user.id;
+      const membershipsRes = await db.query(
+        `SELECT c.id, c.display_name, c.legal_name,
+                (SELECT COUNT(*)::int FROM company_memberships cm2
+                 WHERE cm2.company_id = c.id AND cm2.user_id <> $1 AND cm2.status = 'ACTIVE') AS other_members_count
+         FROM company_memberships cm
+         JOIN companies c ON c.id = cm.company_id
+         WHERE cm.user_id = $1 AND cm.status = 'ACTIVE';`,
+        [userId]
+      );
+
+      const companiesToDelete = membershipsRes.rows.filter((r) => Number(r.other_members_count) === 0);
+      const sharedCompanies = membershipsRes.rows.filter((r) => Number(r.other_members_count) > 0);
+      const deleteIds = companiesToDelete.map((c) => c.id);
+
+      const counts = {
+        invoicesCount: 0,
+        customersCount: 0,
+        productsCount: 0,
+        paymentsCount: 0,
+        ordersCount: 0,
+        expensesCount: 0,
+        templatesCount: 0,
+      };
+
+      if (deleteIds.length > 0) {
+        const countQueries = [
+          ['invoicesCount', `SELECT COUNT(*)::int AS cnt FROM invoices WHERE company_id = ANY($1::uuid[])`],
+          ['customersCount', `SELECT COUNT(*)::int AS cnt FROM customers WHERE company_id = ANY($1::uuid[])`],
+          ['productsCount', `SELECT COUNT(*)::int AS cnt FROM products WHERE company_id = ANY($1::uuid[])`],
+          ['paymentsCount', `SELECT COUNT(*)::int AS cnt FROM payments WHERE company_id = ANY($1::uuid[])`],
+          ['ordersCount', `SELECT COUNT(*)::int AS cnt FROM orders WHERE company_id = ANY($1::uuid[])`],
+          ['expensesCount', `SELECT COUNT(*)::int AS cnt FROM expenses WHERE company_id = ANY($1::uuid[])`],
+          ['templatesCount', `SELECT COUNT(*)::int AS cnt FROM document_templates WHERE company_id = ANY($1::uuid[])`],
+        ];
+        for (const [key, sql] of countQueries) {
+          try {
+            const q = await db.query(sql, [deleteIds]);
+            counts[key] = Number(q.rows[0]?.cnt || 0);
+          } catch {
+            counts[key] = 0;
+          }
+        }
+      }
+
+      return res.status(200).json({
+        data: {
+          email: req.user.email,
+          displayName: req.user.displayName,
+          companiesToDelete: companiesToDelete.map((c) => ({ id: c.id, name: c.display_name || c.legal_name })),
+          sharedCompanies: sharedCompanies.map((c) => ({ id: c.id, name: c.display_name || c.legal_name })),
+          ...counts,
+        },
+      });
+    } catch (err) {
+      console.error('[MeRoute] Delete preview error:', err);
+      return res.status(500).json({
+        error: { code: 'DELETE_PREVIEW_ERROR', message: 'Failed to load account deletion summary.' },
+      });
+    }
+  });
+
+  // DELETE /api/v1/me - Permanently delete user account and sole-owned organization data
+  router.delete('/', authenticate, async (req, res) => {
+    const confirmText = String(req.body?.confirmText || '').trim().toUpperCase();
+    if (confirmText !== 'DELETE') {
+      return res.status(400).json({
+        error: { code: 'CONFIRMATION_REQUIRED', message: 'Please type DELETE to confirm permanent account deletion.' },
+      });
+    }
+
+    const userId = req.user.id;
+    try {
+      const membershipsRes = await db.query(
+        `SELECT cm.company_id,
+                (SELECT COUNT(*)::int FROM company_memberships cm2
+                 WHERE cm2.company_id = cm.company_id AND cm2.user_id <> $1 AND cm2.status = 'ACTIVE') AS other_members_count
+         FROM company_memberships cm
+         WHERE cm.user_id = $1;`,
+        [userId]
+      );
+
+      const soleCompanyIds = membershipsRes.rows
+        .filter((r) => Number(r.other_members_count) === 0)
+        .map((r) => r.company_id);
+
+      await db.query('BEGIN');
+      try {
+        await db.query(`DELETE FROM sessions WHERE user_id = $1;`, [userId]);
+        await db.query(`DELETE FROM password_reset_tokens WHERE user_id = $1;`, [userId]).catch(() => {});
+        await db.query(`DELETE FROM company_memberships WHERE user_id = $1;`, [userId]);
+        if (soleCompanyIds.length > 0) {
+          await db.query(`DELETE FROM companies WHERE id = ANY($1::uuid[]);`, [soleCompanyIds]);
+        }
+        await db.query(`DELETE FROM users WHERE id = $1;`, [userId]);
+        await db.query('COMMIT');
+      } catch (txErr) {
+        await db.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      }
+
+      return res.status(200).json({
+        data: {
+          deleted: true,
+          email: req.user.email,
+          deletedCompaniesCount: soleCompanyIds.length,
+        },
+      });
+    } catch (err) {
+      console.error('[MeRoute] Account delete error:', err);
+      return res.status(500).json({
+        error: { code: 'ACCOUNT_DELETE_FAILED', message: 'Failed to permanently delete account.' },
+      });
+    }
+  });
+
   return router;
 }
