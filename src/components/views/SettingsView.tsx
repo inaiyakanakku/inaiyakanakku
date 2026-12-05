@@ -115,17 +115,17 @@ export const DEFAULT_PAYMENT_METHODS: PaymentMethodSetting[] = [
     enabled: true,
     is_default: true,
     details: 'Direct bank transfer / NEFT / RTGS',
-    bank_name: 'HDFC Bank',
-    account_number: '50200012345678',
-    ifsc_code: 'HDFC0001234',
-    branch: 'Anna Nagar',
-    account_holder: 'Karunakaran Srinivasan',
+    bank_name: '',
+    account_number: '',
+    ifsc_code: '',
+    branch: '',
+    account_holder: '',
     account_type: 'Current Account',
-    gpay_number: '9025978855',
-    upi_id: '9841788855@upi',
+    gpay_number: '',
+    upi_id: '',
   },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
-  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '' },
 ];
 
 export const THEME_PRESETS = [
@@ -2900,7 +2900,7 @@ export function SettingsView({
                               </label>
                               <Input
                                 type="email"
-                                placeholder="billing@akmillets.com"
+                                placeholder="billing@company.com"
                                 value={profileForm.contactEmail || ''}
                                 onChange={(e) =>
                                   setProfileForm({ ...profileForm, contactEmail: e.target.value })
@@ -3276,7 +3276,7 @@ export function SettingsView({
                             <h3 className="font-bold text-base text-foreground flex items-center gap-2">
                               <span>{profileDisplayName || 'Administrator'}</span>
                             </h3>
-                            <p className="text-xs text-muted-foreground">{currentUser?.email || 'admin@akmillets.com'}</p>
+                            <p className="text-xs text-muted-foreground">{currentUser?.email || ''}</p>
                             <div className="flex items-center gap-2 pt-0.5">
                               <Badge tone="primary" size="sm">
                                 Account Owner / Super Admin
@@ -3332,7 +3332,7 @@ export function SettingsView({
                         </div>
                         <div>
                           <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
-                          <Input defaultValue={currentUser?.email || 'admin@akmillets.com'} className="h-9 text-xs rounded-lg bg-muted/30" readOnly />
+                          <Input defaultValue={currentUser?.email || ''} className="h-9 text-xs rounded-lg bg-muted/30" readOnly />
                         </div>
                       </div>
 
@@ -4021,7 +4021,7 @@ export function SettingsView({
                                             setUpiValidationStatus(null);
                                           }
                                         }}
-                                        placeholder="e.g. 9841788855@upi or akmillets@okhdfcbank"
+                                        placeholder="e.g. yourname@upi or business@okhdfcbank"
                                         className="h-8 text-xs font-mono bg-background flex-1"
                                       />
                                       <Button
@@ -4793,7 +4793,7 @@ export function SettingsView({
                               <Input
                                 type="email"
                                 required
-                                placeholder="ramesh@akmillets.com"
+                                placeholder="team@company.com"
                                 value={inviteEmail}
                                 onChange={(e) => {
                                   setInviteEmail(e.target.value);

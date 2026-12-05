@@ -1715,7 +1715,7 @@ export function InvoicesView({
             <div className="text-[11px] font-semibold text-muted-foreground">Customer Name / Phone</div>
             <input
               type="text"
-              placeholder="e.g. Acme Corp..."
+              placeholder="e.g. Customer name..."
               value={columnFilters.customer}
               onChange={(e) =>
                 setColumnFilters({

@@ -136,7 +136,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
 
   // Email Invoice State
   const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
-  const [emailRecipient, setEmailRecipient] = useState<string>(invoice.customer_email || 'accounts@akmillets.com');
+  const [emailRecipient, setEmailRecipient] = useState<string>(invoice.customer_email || '');
   const [emailSubject, setEmailSubject] = useState<string>(`Tax Invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'AK Enterprises'}`);
   const [emailMessage, setEmailMessage] = useState<string>(
     `Dear ${invoice.customer_name},\n\nPlease find attached tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)} with due date ${invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'immediate'}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`
@@ -1252,13 +1252,13 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <div>
                   <span className="text-muted-foreground">Issuing Entity</span>
                   <div className="font-semibold text-foreground mt-0.5">
-                    {activeCompany?.displayName || 'AK Millet Snacks'}
+                    {activeCompany?.displayName || 'Business Name'}
                   </div>
                 </div>
                 <div className="col-span-2">
                   <span className="text-muted-foreground">Payment Instructions</span>
                   <div className="text-foreground mt-0.5 text-[11px] bg-muted/40 p-2 rounded">
-                    Account: 50200088991122 &bull; IFSC: HDFC0001234 &bull; UPI: payments@akmillets
+                    {(invoice as any).payment_instructions || invoice.notes || 'Refer to invoice payment terms or company bank settings.'}
                   </div>
                 </div>
               </div>

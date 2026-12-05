@@ -133,15 +133,15 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethodOption[] = [
     enabled: true,
     is_default: true,
     details: 'Direct bank transfer / NEFT / RTGS',
-    bank_name: 'HDFC Bank',
-    account_number: '50200012345678',
-    ifsc_code: 'HDFC0001234',
-    branch: 'Anna Nagar',
-    account_holder: 'Karunakaran Srinivasan',
-    upi_id: '9841788855@upi',
+    bank_name: '',
+    account_number: '',
+    ifsc_code: '',
+    branch: '',
+    account_holder: '',
+    upi_id: '',
   },
   { id: 'cash', name: 'Cash pay', type: 'CASH', enabled: true, is_default: false, details: 'Cash on counter / delivery' },
-  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '9841788855@upi' },
+  { id: 'upi', name: 'UPI', type: 'UPI', enabled: true, is_default: false, details: 'Instant UPI / QR Code payment', upi_id: '' },
 ];
 
 function parseInvoiceItems(raw: any): InvoiceItem[] {

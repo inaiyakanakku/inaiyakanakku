@@ -988,6 +988,16 @@ export default function App() {
     googleRedirectUri?: string;
   } | null>(null);
   const [ssoError, setSsoError] = useState<string | null>(null);
+  const [ssoOnboardingOpen, setSsoOnboardingOpen] = useState(false);
+  const [ssoOnboardingCompanyName, setSsoOnboardingCompanyName] = useState('');
+  const [ssoOnboardingCurrency, setSsoOnboardingCurrency] = useState('INR');
+  const [ssoOnboardingCountry, setSsoOnboardingCountry] = useState('IN');
+  const [ssoOnboardingEmail, setSsoOnboardingEmail] = useState('');
+  const [ssoOnboardingPhone, setSsoOnboardingPhone] = useState('');
+  const [ssoOnboardingCity, setSsoOnboardingCity] = useState('');
+  const [ssoOnboardingState, setSsoOnboardingState] = useState('');
+  const [ssoOnboardingSaving, setSsoOnboardingSaving] = useState(false);
+  const [ssoOnboardingError, setSsoOnboardingError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [toasts, setToasts] = useState<NotificationPayload[]>([]);
@@ -1039,7 +1049,7 @@ export default function App() {
   const [regBusy, setRegBusy] = useState(false);
 
   // Compact landing page login state
-  const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -1395,6 +1405,19 @@ export default function App() {
               setActiveCompany(payload.activeCompany);
               setCompanies(payload.companies || []);
               setSsoError(null);
+              if (payload.needsOnboarding && payload.activeCompany) {
+                const rawName = String(payload.activeCompany.displayName || '').trim();
+                const cleanedName = /'s Workspace$/i.test(rawName) ? '' : rawName;
+                setSsoOnboardingCompanyName(cleanedName);
+                setSsoOnboardingCurrency(payload.activeCompany.baseCurrency || 'INR');
+                setSsoOnboardingCountry(payload.activeCompany.countryCode || 'IN');
+                setSsoOnboardingEmail(payload.user?.email || '');
+                setSsoOnboardingPhone('');
+                setSsoOnboardingCity('');
+                setSsoOnboardingState('');
+                setSsoOnboardingError(null);
+                setSsoOnboardingOpen(true);
+              }
               navigateToTab('overview', undefined, { replace: true });
               loadThemeSettings(payload.token);
               loadCompanyProfile(payload.token, payload.activeCompany);
@@ -2915,7 +2938,7 @@ export default function App() {
                   className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted hover:bg-accent border border-border rounded-lg px-2.5 py-1.5 shadow-2xs transition-colors cursor-pointer"
                 >
                   <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                  <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
+                  <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'My Workspace'}</span>
                   {activeCompany?.id && (
                     <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
                       {activeCompany.id.slice(0, 8)}
@@ -3038,7 +3061,7 @@ export default function App() {
                 className="flex items-center gap-1.5 text-xs font-semibold text-foreground bg-muted border border-border rounded-lg px-2.5 py-1.5 shadow-2xs"
               >
                 <Building2 className="h-3.5 w-3.5 text-blue-600 shrink-0" />
-                <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'Acme Technologies'}</span>
+                <span className="hidden sm:inline truncate max-w-[130px]">{activeCompany?.displayName || 'My Workspace'}</span>
                 {activeCompany?.id && (
                   <span className="font-mono text-[10px] font-medium text-muted-foreground bg-background/80 border border-border/70 rounded px-1.5 py-0.5 shrink-0">
                     {activeCompany.id.slice(0, 8)}
@@ -3281,7 +3304,7 @@ export default function App() {
                 )}
                 <div className="text-left hidden md:block">
                   <div className="text-xs font-bold text-foreground leading-tight">
-                    {user?.displayName || 'Sundharesan'}
+                    {user?.displayName || 'User'}
                   </div>
                   <div className="text-[10px] text-muted-foreground capitalize">
                     {activeCompany?.role || 'Admin'}
@@ -3765,7 +3788,7 @@ export default function App() {
                           <Input
                             type="email"
                             required
-                            placeholder="ramesh@akmillets.com"
+                            placeholder="team@company.com"
                             value={inviteEmail}
                             onChange={(e) => {
                               setInviteEmail(e.target.value);
@@ -4259,6 +4282,234 @@ export default function App() {
           </div>
         )}
       </ConfirmDialog>
+
+      {/* Post-SSO / Google Sign-In Workspace Onboarding Modal (Freeze Layer) */}
+      {ssoOnboardingOpen && activeCompany && (
+        <div
+          className="fixed inset-0 z-[9998] flex items-center justify-center p-4"
+          style={{
+            backgroundColor: 'var(--freeze-overlay-bg, rgba(15, 23, 42, 0.55))',
+            backdropFilter: 'var(--freeze-blur, blur(6px))',
+          }}
+        >
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-foreground">Complete Your Business Profile</h3>
+                  <p className="text-xs text-muted-foreground">
+                    Tell us a few basic details to personalize your invoices and workspace.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={ssoOnboardingSaving}
+                onClick={() => setSsoOnboardingOpen(false)}
+                className="text-muted-foreground hover:text-foreground text-sm p-1 rounded-md hover:bg-muted cursor-pointer disabled:opacity-50"
+                title="Skip for now"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {ssoOnboardingError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-xs text-rose-600 dark:text-rose-400">
+                {ssoOnboardingError}
+              </div>
+            )}
+
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const trimmedName = ssoOnboardingCompanyName.trim();
+                if (!trimmedName) {
+                  setSsoOnboardingError('Please enter your company or business name.');
+                  return;
+                }
+                setSsoOnboardingError(null);
+                setSsoOnboardingSaving(true);
+                try {
+                  const compRes = await safeFetchJson(`/api/v1/companies/${activeCompany.id}`, {
+                    method: 'PATCH',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                      displayName: trimmedName,
+                      legalName: trimmedName,
+                      baseCurrency: ssoOnboardingCurrency,
+                      countryCode: ssoOnboardingCountry,
+                    }),
+                  });
+                  if (!compRes.ok) {
+                    throw new Error(compRes.error || 'Failed to save company details.');
+                  }
+
+                  const profRes = await safeFetchJson(`/api/v1/companies/${activeCompany.id}/profile`, {
+                    method: 'PUT',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      Authorization: `Bearer ${token}`,
+                    },
+                    body: JSON.stringify({
+                      contact_email: ssoOnboardingEmail.trim() || undefined,
+                      contact_phone: ssoOnboardingPhone.trim() || undefined,
+                      city: ssoOnboardingCity.trim() || undefined,
+                      state_region: ssoOnboardingState.trim() || undefined,
+                    }),
+                  });
+                  if (!profRes.ok) {
+                    throw new Error(profRes.error || 'Failed to save business contact profile.');
+                  }
+
+                  const updatedCompany: Company = {
+                    ...activeCompany,
+                    displayName: trimmedName,
+                    legalName: trimmedName,
+                    baseCurrency: ssoOnboardingCurrency,
+                    countryCode: ssoOnboardingCountry,
+                  };
+                  setActiveCompany(updatedCompany);
+                  setCompanies((prev) =>
+                    prev.map((c) => (c.id === updatedCompany.id ? { ...c, ...updatedCompany } : c))
+                  );
+                  setCompanyProfile((prev: any) => ({
+                    ...(prev || {}),
+                    contact_email: ssoOnboardingEmail.trim() || prev?.contact_email,
+                    contact_phone: ssoOnboardingPhone.trim() || prev?.contact_phone,
+                    city: ssoOnboardingCity.trim() || prev?.city,
+                    state_region: ssoOnboardingState.trim() || prev?.state_region,
+                  }));
+                  loadSetupStatus(token);
+                  setSsoOnboardingOpen(false);
+                  showToast('Workspace details saved!');
+                } catch (err: any) {
+                  setSsoOnboardingError(err?.message || 'Could not save workspace details.');
+                } finally {
+                  setSsoOnboardingSaving(false);
+                }
+              }}
+              className="space-y-3.5"
+            >
+              <div>
+                <label className="text-xs font-semibold text-foreground block mb-1">
+                  Company / Business Name <span className="text-rose-500">*</span>
+                </label>
+                <Input
+                  value={ssoOnboardingCompanyName}
+                  onChange={(e) => setSsoOnboardingCompanyName(e.target.value)}
+                  placeholder="e.g. Sri Murugan Enterprises"
+                  className="h-9 text-xs"
+                  autoFocus
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Base Currency</label>
+                  <select
+                    value={ssoOnboardingCurrency}
+                    onChange={(e) => setSsoOnboardingCurrency(e.target.value)}
+                    className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground"
+                  >
+                    <option value="INR">INR (₹) - Indian Rupee</option>
+                    <option value="USD">USD ($) - US Dollar</option>
+                    <option value="EUR">EUR (€) - Euro</option>
+                    <option value="GBP">GBP (£) - British Pound</option>
+                    <option value="AED">AED - UAE Dirham</option>
+                    <option value="SGD">SGD - Singapore Dollar</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Country</label>
+                  <select
+                    value={ssoOnboardingCountry}
+                    onChange={(e) => setSsoOnboardingCountry(e.target.value)}
+                    className="w-full h-9 px-2.5 text-xs rounded-lg border border-border bg-background text-foreground"
+                  >
+                    <option value="IN">India (IN)</option>
+                    <option value="US">United States (US)</option>
+                    <option value="GB">United Kingdom (GB)</option>
+                    <option value="AE">United Arab Emirates (AE)</option>
+                    <option value="SG">Singapore (SG)</option>
+                    <option value="AU">Australia (AU)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Business Email</label>
+                  <Input
+                    type="email"
+                    value={ssoOnboardingEmail}
+                    onChange={(e) => setSsoOnboardingEmail(e.target.value)}
+                    placeholder="billing@company.com"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">Phone Number</label>
+                  <Input
+                    value={ssoOnboardingPhone}
+                    onChange={(e) => setSsoOnboardingPhone(e.target.value)}
+                    placeholder="+91 98765 43210"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">City</label>
+                  <Input
+                    value={ssoOnboardingCity}
+                    onChange={(e) => setSsoOnboardingCity(e.target.value)}
+                    placeholder="e.g. Chennai"
+                    className="h-9 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">State / Region</label>
+                  <Input
+                    value={ssoOnboardingState}
+                    onChange={(e) => setSsoOnboardingState(e.target.value)}
+                    placeholder="e.g. Tamil Nadu"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={ssoOnboardingSaving}
+                  onClick={() => setSsoOnboardingOpen(false)}
+                  className="h-8 text-xs"
+                >
+                  Skip for now
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={ssoOnboardingSaving}
+                  className="btn-save h-8 text-xs font-semibold"
+                >
+                  {ssoOnboardingSaving ? 'Saving...' : 'Save & Continue'}
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}
       <div

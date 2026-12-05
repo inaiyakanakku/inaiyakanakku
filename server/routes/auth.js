@@ -804,6 +804,17 @@ export function createAuthRouter(db, authenticate, options = {}) {
       const user = userRes.rows[0];
       const sessionPayload = await issueUserSession(db, user, req);
 
+      let needsOnboarding = false;
+      if (sessionPayload.activeCompany?.id) {
+        const profRes = await db.query(
+          `SELECT contact_phone, city, address_line1 FROM company_profiles WHERE company_id = $1;`,
+          [sessionPayload.activeCompany.id]
+        );
+        const prof = profRes.rows[0];
+        const hasPlaceholderName = /'s Workspace$/i.test(sessionPayload.activeCompany.displayName || '');
+        needsOnboarding = !prof || (hasPlaceholderName && !prof.contact_phone && !prof.city && !prof.address_line1);
+      }
+
       await recordAudit(db, {
         companyId: sessionPayload.activeCompany ? sessionPayload.activeCompany.id : null,
         actorUserId: user.id,
@@ -815,6 +826,7 @@ export function createAuthRouter(db, authenticate, options = {}) {
           providerIssuer,
           amr: amrClaims,
           companyId: sessionPayload.activeCompany?.id || null,
+          needsOnboarding,
         },
         ipAddress: req.ip,
       });
@@ -826,6 +838,7 @@ export function createAuthRouter(db, authenticate, options = {}) {
           user: sessionPayload.user,
           activeCompany: sessionPayload.activeCompany,
           companies: sessionPayload.companies,
+          needsOnboarding,
           authMethod: 'oidc',
         },
       });

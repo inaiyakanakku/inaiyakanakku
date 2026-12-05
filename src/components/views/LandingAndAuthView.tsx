@@ -356,7 +356,7 @@ export function LandingAndAuthView({
     };
   }, [activeSpacing.rootPx]);
 
-  const [loginEmail, setLoginEmail] = useState('admin@akmillets.com');
+  const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [rememberMe, setRememberMe] = useState(true);
   const [loginBusy, setLoginBusy] = useState(false);
