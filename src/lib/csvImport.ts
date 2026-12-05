@@ -48,6 +48,12 @@ export const SYSTEM_IMPORT_TARGETS: ImportTargetModuleOption[] = [
     isSystem: true,
     description: 'Import chart of accounts ledgers and opening balances',
   },
+  {
+    id: 'INVOICES',
+    label: 'Invoices',
+    isSystem: true,
+    description: 'Import sales invoices with customer matching, dates, tax, and totals',
+  },
 ];
 
 export const SYSTEM_IMPORT_FIELDS: Record<string, ImportFieldSpec[]> = {
@@ -363,6 +369,80 @@ export const SYSTEM_IMPORT_FIELDS: Record<string, ImportFieldSpec[]> = {
       autoPopulated: true,
       autoPopulatedHint: 'Defaults to INR',
       synonyms: ['currency', 'curr'],
+    },
+  ],
+  INVOICES: [
+    {
+      key: 'invoiceNumber',
+      label: 'Invoice Number',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Auto-generated if blank',
+      synonyms: ['invoice number', 'invoice_number', 'invoice no', 'bill number', 'number', 'inv no'],
+    },
+    {
+      key: 'customerName',
+      label: 'Customer Name',
+      required: true,
+      synonyms: ['customer name', 'customer_name', 'customer', 'party name', 'buyer', 'client name'],
+    },
+    {
+      key: 'issueDate',
+      label: 'Invoice Date (YYYY-MM-DD)',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Defaults to today',
+      synonyms: ['issue date', 'issue_date', 'invoice date', 'date'],
+    },
+    {
+      key: 'dueDate',
+      label: 'Due Date (YYYY-MM-DD)',
+      required: false,
+      synonyms: ['due date', 'due_date'],
+    },
+    {
+      key: 'status',
+      label: 'Status (DRAFT / ISSUED / PAID / PARTIALLY_PAID / OVERDUE)',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Defaults to ISSUED',
+      synonyms: ['status', 'invoice status'],
+    },
+    {
+      key: 'subtotal',
+      label: 'Subtotal / Taxable Value',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Defaults to Grand Total minus Tax',
+      synonyms: ['subtotal', 'sub total', 'taxable value', 'base amount'],
+    },
+    {
+      key: 'taxTotal',
+      label: 'Tax / GST Total',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Defaults to 0.00',
+      synonyms: ['tax total', 'tax_total', 'tax', 'gst', 'gst amount'],
+    },
+    {
+      key: 'grandTotal',
+      label: 'Grand Total',
+      required: true,
+      synonyms: ['grand total', 'grand_total', 'total', 'total amount', 'invoice total', 'amount'],
+    },
+    {
+      key: 'amountPaid',
+      label: 'Amount Paid',
+      required: false,
+      autoPopulated: true,
+      autoPopulatedHint: 'Defaults to 0 (or Grand Total if PAID)',
+      synonyms: ['amount paid', 'amount_paid', 'paid', 'received'],
+    },
+    {
+      key: 'notes',
+      label: 'Notes / Remarks',
+      required: false,
+      synonyms: ['notes', 'memo', 'remarks'],
     },
   ],
 };

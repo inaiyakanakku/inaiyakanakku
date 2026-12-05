@@ -63,6 +63,20 @@ export function createDataManagementRouter(db, authenticate) {
           if (!row.accountName || !String(row.accountName).trim()) {
             errors.push({ row: rowNum, field: 'accountName', message: 'Account name is required.' });
           }
+        } else if (targetEntity === 'INVOICES') {
+          if (!row.customerName || !String(row.customerName).trim()) {
+            errors.push({ row: rowNum, field: 'customerName', message: 'Customer name is required.' });
+          }
+          const grandVal = parseFloat(row.grandTotal ?? row.subtotal);
+          if (isNaN(grandVal) || grandVal < 0) {
+            errors.push({ row: rowNum, field: 'grandTotal', message: 'Grand total must be a valid non-negative number.' });
+          }
+          if (row.taxTotal !== undefined && row.taxTotal !== '' && isNaN(parseFloat(row.taxTotal))) {
+            errors.push({ row: rowNum, field: 'taxTotal', message: 'Tax total must be a valid number.' });
+          }
+          if (row.amountPaid !== undefined && row.amountPaid !== '' && isNaN(parseFloat(row.amountPaid))) {
+            errors.push({ row: rowNum, field: 'amountPaid', message: 'Amount paid must be a valid number.' });
+          }
         }
 
         if (!errors.some((e) => e.row === rowNum)) {
@@ -304,6 +318,85 @@ export function createDataManagementRouter(db, authenticate) {
                 row.classification ? String(row.classification).trim().toUpperCase() : 'CURRENT_ASSET',
                 balanceVal,
                 row.currency ? String(row.currency).trim().toUpperCase() : 'INR',
+                publicId,
+                orgRecordId,
+              ]
+            );
+            successCount++;
+          } else if (targetEntity === 'INVOICES') {
+            if (!row.customerName || !String(row.customerName).trim()) {
+              throw new Error('Customer name is required.');
+            }
+            const custName = String(row.customerName).trim();
+            const taxVal = Math.max(0, parseFloat(row.taxTotal !== undefined && row.taxTotal !== '' ? row.taxTotal : 0) || 0);
+            const rawGrand = row.grandTotal !== undefined && row.grandTotal !== '' ? parseFloat(row.grandTotal) : NaN;
+            const rawSub = row.subtotal !== undefined && row.subtotal !== '' ? parseFloat(row.subtotal) : NaN;
+            const grandVal = !isNaN(rawGrand) ? rawGrand : (!isNaN(rawSub) ? rawSub + taxVal : NaN);
+            if (isNaN(grandVal) || grandVal < 0) {
+              throw new Error('Grand total must be a valid non-negative number.');
+            }
+            const subVal = !isNaN(rawSub) ? rawSub : Math.max(0, Math.round((grandVal - taxVal) * 100) / 100);
+
+            const rawStatus = String(row.status || 'ISSUED').trim().toUpperCase();
+            const status = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'].includes(rawStatus)
+              ? rawStatus
+              : 'ISSUED';
+            const rawPaid = row.amountPaid !== undefined && row.amountPaid !== '' ? parseFloat(row.amountPaid) : NaN;
+            const paidVal = !isNaN(rawPaid) ? Math.max(0, rawPaid) : (status === 'PAID' ? grandVal : 0);
+            const balanceDue = Math.max(0, Math.round((grandVal - paidVal) * 100) / 100);
+
+            // Match existing customer or auto-create so customer_id is always linked
+            let custId = null;
+            const existingCust = await db.query(
+              `SELECT id FROM customers WHERE company_id = $1 AND lower(display_name) = lower($2) AND deleted_at IS NULL LIMIT 1;`,
+              [companyId, custName]
+            );
+            if (existingCust.rows.length > 0) {
+              custId = existingCust.rows[0].id;
+            } else {
+              const custOrgId = await allocateOrgRecordId(companyId, 'customers', db);
+              const custPublicId = generatePublicId();
+              const custCode = `CUST-IMP-${Date.now()}-${i}`;
+              const createdCust = await db.query(
+                `INSERT INTO customers (company_id, customer_code, display_name, legal_name, status, public_id, org_record_id)
+                 VALUES ($1, $2, $3, $3, 'ACTIVE', $4, $5)
+                 RETURNING id;`,
+                [companyId, custCode, custName, custPublicId, custOrgId]
+              );
+              custId = createdCust.rows[0]?.id || null;
+            }
+
+            const invNum = (row.invoiceNumber && String(row.invoiceNumber).trim()) || `INV-IMP-${Date.now()}-${i}`;
+            const issueDate = row.issueDate && String(row.issueDate).trim()
+              ? String(row.issueDate).trim().slice(0, 10)
+              : new Date().toISOString().slice(0, 10);
+            const dueDate = row.dueDate && String(row.dueDate).trim()
+              ? String(row.dueDate).trim().slice(0, 10)
+              : null;
+            const orgRecordId = await allocateOrgRecordId(companyId, 'invoices', db);
+            const publicId = generatePublicId();
+
+            await db.query(
+              `INSERT INTO invoices (
+                company_id, invoice_number, customer_id, customer_name, issue_date, due_date,
+                status, subtotal, tax_total, grand_total, amount_paid, balance_due, notes,
+                public_id, org_record_id
+              ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+              ON CONFLICT (company_id, invoice_number) DO NOTHING;`,
+              [
+                companyId,
+                invNum,
+                custId,
+                custName,
+                issueDate,
+                dueDate,
+                status,
+                subVal,
+                taxVal,
+                grandVal,
+                paidVal,
+                balanceDue,
+                row.notes ? String(row.notes).trim() : null,
                 publicId,
                 orgRecordId,
               ]
