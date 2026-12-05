@@ -505,6 +505,62 @@
   --sidebar-active-text: #fafafa;
 }
 
+/* 8. Graphite Studio (Pure White Canvas, Hairline Borders & Jet Ink) */
+[data-theme="graphite"] {
+  --background: #ffffff;
+  --foreground: #111827;
+  --card: #ffffff;
+  --card-foreground: #111827;
+  --popover: #ffffff;
+  --popover-foreground: #111827;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #18181b;
+  --muted: #f6f6f7;
+  --muted-foreground: #6b7280;
+  --accent: #f4f4f5;
+  --accent-foreground: #18181b;
+  --border: #e4e4e7;
+  --edge: #e4e4e7;
+  --control-edge: #d4d4d8;
+  --input: #e4e4e7;
+  --ring: #18181b;
+  --sidebar-bg: #fafafa;
+  --sidebar-border: #e4e4e7;
+  --sidebar-hover: #f4f4f5;
+  --sidebar-active-bg: #18181b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="graphite"],
+[data-theme="graphite"].dark,
+.dark [data-theme="graphite"] {
+  --background: #0b0c0e;
+  --foreground: #f4f4f5;
+  --card: #131518;
+  --card-foreground: #f4f4f5;
+  --popover: #131518;
+  --popover-foreground: #f4f4f5;
+  --primary: #f4f4f5;
+  --primary-foreground: #09090b;
+  --secondary: #1c1f24;
+  --secondary-foreground: #f4f4f5;
+  --muted: #1c1f24;
+  --muted-foreground: #9ca3af;
+  --accent: #1c1f24;
+  --accent-foreground: #f4f4f5;
+  --border: #27272a;
+  --edge: #27272a;
+  --control-edge: #3f3f46;
+  --input: #27272a;
+  --ring: #a1a1aa;
+  --sidebar-bg: #0f1012;
+  --sidebar-border: #27272a;
+  --sidebar-hover: #1c1f24;
+  --sidebar-active-bg: #f4f4f5;
+  --sidebar-active-text: #09090b;
+}
+
 /* Typography Selection Tokens - apply to UI chrome, never override document canvas, templates, or previews */
 [data-font="inter"],
 [data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {

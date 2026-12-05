@@ -136,6 +136,7 @@ export const THEME_PRESETS = [
   { id: 'violet', name: 'Royal Amethyst', primaryHex: '#7c3aed', accentHex: '#a78bfa', badge: 'Creative' },
   { id: 'rose', name: 'Rose Quartz & Crimson', primaryHex: '#e11d48', accentHex: '#fb7185', badge: 'Luxury' },
   { id: 'obsidian', name: 'Layro Obsidian', primaryHex: '#09090b', accentHex: '#71717a', badge: 'Minimal' },
+  { id: 'graphite', name: 'Graphite Studio', primaryHex: '#18181b', accentHex: '#e4e4e7', badge: 'Editorial' },
 ];
 
 export type ContentWidthMode = 'compact' | 'contained' | 'wide' | 'extra-wide' | 'ultrawide' | 'full' | 'custom';
@@ -424,6 +425,46 @@ export function SettingsView({
   const [localPosEnabled, setLocalPosEnabled] = useState<boolean>(posBillingEnabled);
   const [localGstCompliance, setLocalGstCompliance] = useState<GstComplianceConfig>(gstComplianceConfig);
   const [savingCompliance, setSavingCompliance] = useState(false);
+  const [draftCustomPrimary, setDraftCustomPrimary] = useState<string>(customPrimary || '#059669');
+  const customColorCommitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDraftCustomPrimary(customPrimary || '#059669');
+  }, [customPrimary]);
+
+  useEffect(() => {
+    return () => {
+      if (customColorCommitTimerRef.current !== null) {
+        window.clearTimeout(customColorCommitTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitCustomPrimary = (hex: string, immediate = false) => {
+    const raw = hex.trim();
+    const withHash = raw.startsWith('#') ? raw : `#${raw}`;
+    if (!/^#[0-9a-fA-F]{6}$/.test(withHash)) return;
+    const normalized = withHash.toLowerCase();
+
+    if (customColorCommitTimerRef.current !== null) {
+      window.clearTimeout(customColorCommitTimerRef.current);
+      customColorCommitTimerRef.current = null;
+    }
+
+    const apply = () => {
+      setThemePreset && setThemePreset('custom');
+      setCustomPrimary && setCustomPrimary(normalized);
+    };
+
+    if (immediate) {
+      apply();
+    } else {
+      customColorCommitTimerRef.current = window.setTimeout(() => {
+        customColorCommitTimerRef.current = null;
+        apply();
+      }, 120);
+    }
+  };
   const [oidcInfo, setOidcInfo] = useState<{
     enabled: boolean;
     providerName: string;
@@ -4916,28 +4957,90 @@ export function SettingsView({
                                   </div>
                                 </div>
 
-                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 lg:border-l lg:border-border/60 lg:pl-4">
-                                  <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
-                                  <div className="flex items-center gap-2">
-                                    <input
-                                      type="color"
-                                      value={customPrimary}
-                                      onChange={(e) => {
-                                        setThemePreset && setThemePreset('custom');
-                                        setCustomPrimary && setCustomPrimary(e.target.value);
-                                      }}
-                                      className="h-8 w-10 p-0 border border-border rounded-md cursor-pointer bg-transparent"
-                                    />
-                                    <input
-                                      type="text"
-                                      value={customPrimary}
-                                      onChange={(e) => {
-                                        setThemePreset && setThemePreset('custom');
-                                        setCustomPrimary && setCustomPrimary(e.target.value);
-                                      }}
-                                      placeholder="#059669"
-                                      className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
-                                    />
+                                <div className="flex flex-col gap-2.5 lg:border-l lg:border-border/60 lg:pl-4">
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
+                                    <div className="flex items-center gap-2">
+                                      <input
+                                        type="color"
+                                        aria-label="Pick custom brand color"
+                                        value={
+                                          /^#[0-9a-fA-F]{6}$/.test(draftCustomPrimary)
+                                            ? draftCustomPrimary
+                                            : customPrimary || '#059669'
+                                        }
+                                        onChange={(e) => {
+                                          const next = e.target.value;
+                                          setDraftCustomPrimary(next);
+                                          commitCustomPrimary(next, false);
+                                        }}
+                                        onBlur={() => commitCustomPrimary(draftCustomPrimary, true)}
+                                        className="h-8 w-10 p-0.5 border border-border rounded-md cursor-pointer bg-background"
+                                      />
+                                      <input
+                                        type="text"
+                                        aria-label="Custom brand hex color"
+                                        value={draftCustomPrimary}
+                                        onChange={(e) => {
+                                          const next = e.target.value;
+                                          setDraftCustomPrimary(next);
+                                          commitCustomPrimary(next, false);
+                                        }}
+                                        onBlur={() => {
+                                          const raw = draftCustomPrimary.trim();
+                                          const withHash = raw.startsWith('#') ? raw : `#${raw}`;
+                                          if (/^#[0-9a-fA-F]{6}$/.test(withHash)) {
+                                            setDraftCustomPrimary(withHash.toLowerCase());
+                                            commitCustomPrimary(withHash, true);
+                                          } else {
+                                            setDraftCustomPrimary(customPrimary || '#059669');
+                                          }
+                                        }}
+                                        onKeyDown={(e) => {
+                                          if (e.key === 'Enter') {
+                                            commitCustomPrimary(draftCustomPrimary, true);
+                                          }
+                                        }}
+                                        placeholder="#059669"
+                                        maxLength={7}
+                                        className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
+                                      />
+                                    </div>
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] text-muted-foreground mr-1">Quick pick:</span>
+                                    {[
+                                      { hex: '#059669', label: 'Emerald' },
+                                      { hex: '#0891b2', label: 'Cyan' },
+                                      { hex: '#2563eb', label: 'Royal Blue' },
+                                      { hex: '#4f46e5', label: 'Indigo' },
+                                      { hex: '#7c3aed', label: 'Violet' },
+                                      { hex: '#db2777', label: 'Pink' },
+                                      { hex: '#e11d48', label: 'Rose' },
+                                      { hex: '#d97706', label: 'Amber' },
+                                      { hex: '#ea580c', label: 'Orange' },
+                                      { hex: '#334155', label: 'Slate' },
+                                    ].map((swatch) => {
+                                      const active = draftCustomPrimary.toLowerCase() === swatch.hex;
+                                      return (
+                                        <button
+                                          key={swatch.hex}
+                                          type="button"
+                                          title={`${swatch.label} (${swatch.hex})`}
+                                          aria-label={`Select ${swatch.label} (${swatch.hex})`}
+                                          onClick={() => {
+                                            setDraftCustomPrimary(swatch.hex);
+                                            commitCustomPrimary(swatch.hex, true);
+                                          }}
+                                          className={`w-5 h-5 rounded-full border transition-transform cursor-pointer hover:scale-110 ${
+                                            active
+                                              ? 'ring-2 ring-offset-2 ring-foreground border-white scale-110'
+                                              : 'border-black/15 dark:border-white/20'
+                                          }`}
+                                          style={{ backgroundColor: swatch.hex }}
+                                        />
+                                      );
+                                    })}
                                   </div>
                                 </div>
                               </div>

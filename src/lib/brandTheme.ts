@@ -8,6 +8,7 @@ export const BRAND_THEME_PRESETS = new Set([
   'violet',
   'rose',
   'obsidian',
+  'graphite',
 ]);
 
 const PRESET_HUES: Array<{ id: string; hue: number; color: [number, number, number] }> = [
@@ -18,6 +19,7 @@ const PRESET_HUES: Array<{ id: string; hue: number; color: [number, number, numb
   { id: 'violet', hue: 265, color: [124, 58, 237] },
   { id: 'rose', hue: 346, color: [225, 29, 72] },
   { id: 'obsidian', hue: 220, color: [24, 24, 27] },
+  { id: 'graphite', hue: 220, color: [24, 24, 27] },
 ];
 
 const THEME_META_COLORS: Record<string, { light: string; dark: string }> = {
@@ -28,6 +30,7 @@ const THEME_META_COLORS: Record<string, { light: string; dark: string }> = {
   violet: { light: '#7c3aed', dark: '#181324' },
   rose: { light: '#e11d48', dark: '#1f1016' },
   obsidian: { light: '#18181b', dark: '#09090b' },
+  graphite: { light: '#ffffff', dark: '#0b0c0e' },
 };
 
 function parseHexRgb(hex: string): [number, number, number] | null {
@@ -112,20 +115,22 @@ export function resolveEffectiveBrandPreset(themePreset?: string, customPrimary?
   return 'emerald';
 }
 
+const toAssetPreset = (preset: string): string => (preset === 'graphite' ? 'obsidian' : preset);
+
 export function getBrandLogoSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
-  const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
+  const preset = toAssetPreset(resolveEffectiveBrandPreset(themePreset, customPrimary));
   const mode = isDark ? 'dark' : 'light';
   return `/themes/logo-${preset}-${mode}.png?v=7`;
 }
 
 export function getBrandIconSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
-  const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
+  const preset = toAssetPreset(resolveEffectiveBrandPreset(themePreset, customPrimary));
   const mode = isDark ? 'dark' : 'light';
   return `/themes/icon-${preset}-${mode}.png?v=7`;
 }
 
 export function getBrandFaviconSrc(themePreset?: string, isDark = false, size: 16 | 32 = 32, customPrimary?: string): string {
-  const preset = resolveEffectiveBrandPreset(themePreset, customPrimary);
+  const preset = toAssetPreset(resolveEffectiveBrandPreset(themePreset, customPrimary));
   const mode = isDark ? 'dark' : 'light';
   return `/themes/favicon-${preset}-${mode}-${size}.png?v=7`;
 }
