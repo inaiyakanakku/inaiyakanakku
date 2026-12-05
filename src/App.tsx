@@ -984,6 +984,8 @@ export default function App() {
     providerName: string;
     issuerHost?: string | null;
     requireMfa?: boolean;
+    googleEnabled?: boolean;
+    googleRedirectUri?: string;
   } | null>(null);
   const [ssoError, setSsoError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1372,6 +1374,7 @@ export default function App() {
             invalid_or_expired_state: 'SSO sign-in session expired. Please try again.',
             account_disabled: 'Your account is disabled. Contact your administrator.',
             user_not_provisioned: 'No matching account found and auto-provisioning is disabled.',
+            google_not_configured: 'Google Sign-In is not configured yet. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in your server environment.',
           };
           setSsoError(errorMap[ssoErr] || `SSO login failed (${ssoErr}).`);
         } else if (ssoCode) {

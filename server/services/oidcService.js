@@ -59,16 +59,60 @@ export function getOidcConfig(env = process.env) {
   };
 }
 
-export function resolveRedirectUri(req, config = getOidcConfig()) {
+export function getGoogleOidcConfig(env = process.env) {
+  const clientId = String(env.GOOGLE_CLIENT_ID || '').trim();
+  const clientSecret = String(env.GOOGLE_CLIENT_SECRET || '').trim();
+  const explicitRedirectUri = String(env.GOOGLE_REDIRECT_URI || '').trim();
+
+  if (clientId) {
+    return {
+      enabled: Boolean(clientId && clientSecret),
+      issuerUrl: 'https://accounts.google.com',
+      issuerHost: 'accounts.google.com',
+      clientId,
+      clientSecret,
+      providerName: 'Google',
+      scopes: 'openid profile email',
+      explicitRedirectUri,
+      autoProvision: String(env.GOOGLE_AUTO_PROVISION ?? env.OIDC_AUTO_PROVISION ?? 'true').trim().toLowerCase() !== 'false',
+      requireEmailVerified: true,
+      requireMfa: false,
+    };
+  }
+
+  const generic = getOidcConfig(env);
+  if (generic.enabled && /accounts\.google\.com/i.test(generic.issuerHost || '')) {
+    return {
+      ...generic,
+      providerName: 'Google',
+    };
+  }
+
+  return {
+    enabled: false,
+    issuerUrl: 'https://accounts.google.com',
+    issuerHost: 'accounts.google.com',
+    clientId: '',
+    clientSecret: '',
+    providerName: 'Google',
+    scopes: 'openid profile email',
+    explicitRedirectUri,
+    autoProvision: true,
+    requireEmailVerified: true,
+    requireMfa: false,
+  };
+}
+
+export function resolveRedirectUri(req, config = getOidcConfig(), callbackPath = '/api/v1/auth/oidc/callback') {
   if (config.explicitRedirectUri) return config.explicitRedirectUri;
   const appUrl = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (appUrl && /^https?:\/\//i.test(appUrl)) {
-    return `${appUrl}/api/v1/auth/oidc/callback`;
+    return `${appUrl}${callbackPath}`;
   }
   const protoHeader = String(req?.headers?.['x-forwarded-proto'] || '').split(',')[0].trim();
   const hostHeader = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || 'localhost:5174').split(',')[0].trim();
   const proto = protoHeader || (hostHeader.startsWith('localhost') || hostHeader.startsWith('127.0.0.1') ? 'http' : 'https');
-  return `${proto}://${hostHeader}/api/v1/auth/oidc/callback`;
+  return `${proto}://${hostHeader}${callbackPath}`;
 }
 
 export function generatePkceVerifier() {

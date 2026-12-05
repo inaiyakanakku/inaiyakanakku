@@ -6,6 +6,7 @@ import { recordAudit } from '../middleware/audit.js';
 import { sendEmail, resolveAppBaseUrl, escapeHtml } from '../services/emailService.js';
 import {
   getOidcConfig,
+  getGoogleOidcConfig,
   resolveRedirectUri,
   generatePkceVerifier,
   computePkceChallenge,
@@ -499,6 +500,7 @@ export function createAuthRouter(db, authenticate, options = {}) {
   // GET /api/v1/auth/oidc/config — Non-secret provider status for login button & admin UI
   router.get('/oidc/config', (req, res) => {
     const config = getOidcConfig();
+    const googleConfig = getGoogleOidcConfig();
     return res.status(200).json({
       data: {
         enabled: config.enabled,
@@ -507,29 +509,20 @@ export function createAuthRouter(db, authenticate, options = {}) {
         requireMfa: config.requireMfa,
         autoProvision: config.autoProvision,
         redirectUri: resolveRedirectUri(req, config),
+        googleEnabled: googleConfig.enabled,
+        googleRedirectUri: resolveRedirectUri(req, googleConfig, '/api/v1/auth/google/callback'),
       },
     });
   });
 
-  // GET /api/v1/auth/oidc/login — Initiates Authorization Code + PKCE (S256) flow
-  router.get('/oidc/login', async (req, res) => {
-    const config = getOidcConfig();
-    if (!config.enabled) {
-      return res.status(404).json({
-        error: {
-          code: 'OIDC_NOT_CONFIGURED',
-          message: 'External OIDC SSO is not configured. Set OIDC_ISSUER_URL and OIDC_CLIENT_ID.',
-        },
-      });
-    }
-
+  async function handleOidcLogin(req, res, config, callbackPath) {
     try {
       const discovery = await fetchDiscoveryDocument(config.issuerUrl, fetchImpl);
       const state = generateRandomState();
       const nonce = generateRandomState();
       const codeVerifier = generatePkceVerifier();
       const codeChallenge = computePkceChallenge(codeVerifier);
-      const redirectUri = resolveRedirectUri(req, config);
+      const redirectUri = resolveRedirectUri(req, config, callbackPath);
       const redirectAfter = sanitizeRelativeRedirect(req.query?.redirect_after);
 
       await db.query(
@@ -547,21 +540,18 @@ export function createAuthRouter(db, authenticate, options = {}) {
       authUrl.searchParams.set('nonce', nonce);
       authUrl.searchParams.set('code_challenge', codeChallenge);
       authUrl.searchParams.set('code_challenge_method', 'S256');
+      if (/accounts\.google\.com/i.test(config.issuerHost || '')) {
+        authUrl.searchParams.set('prompt', 'select_account');
+      }
 
       return sendRedirect(res, authUrl.toString());
     } catch (err) {
       console.error('[OIDC Login] Initiation failed:', err.message);
       return sendRedirect(res, appendQueryParam('/', 'sso_error', 'oidc_unavailable'));
     }
-  });
+  }
 
-  // GET /api/v1/auth/oidc/callback — Validates state, exchanges code+PKCE, verifies JWKS ID token
-  router.get('/oidc/callback', async (req, res) => {
-    const config = getOidcConfig();
-    if (!config.enabled) {
-      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'oidc_not_configured'));
-    }
-
+  async function handleOidcCallback(req, res, config, callbackPath) {
     if (req.query?.error) {
       return sendRedirect(res, appendQueryParam('/', 'sso_error', String(req.query.error)));
     }
@@ -588,7 +578,7 @@ export function createAuthRouter(db, authenticate, options = {}) {
 
       const { code_verifier: codeVerifier, nonce, redirect_after: redirectAfter } = stateRes.rows[0];
       const discovery = await fetchDiscoveryDocument(config.issuerUrl, fetchImpl);
-      const redirectUri = resolveRedirectUri(req, config);
+      const redirectUri = resolveRedirectUri(req, config, callbackPath);
 
       const tokens = await exchangeCodeForTokens({
         tokenEndpoint: discovery.token_endpoint,
@@ -735,6 +725,47 @@ export function createAuthRouter(db, authenticate, options = {}) {
       const safeReason = err.message.includes('MFA') ? 'mfa_required' : 'oidc_verification_failed';
       return sendRedirect(res, appendQueryParam('/', 'sso_error', safeReason));
     }
+  }
+
+  // GET /api/v1/auth/oidc/login — Initiates Authorization Code + PKCE (S256) flow
+  router.get('/oidc/login', async (req, res) => {
+    const config = getOidcConfig();
+    if (!config.enabled) {
+      return res.status(404).json({
+        error: {
+          code: 'OIDC_NOT_CONFIGURED',
+          message: 'External OIDC SSO is not configured. Set OIDC_ISSUER_URL and OIDC_CLIENT_ID.',
+        },
+      });
+    }
+    return handleOidcLogin(req, res, config, '/api/v1/auth/oidc/callback');
+  });
+
+  // GET /api/v1/auth/oidc/callback — Validates state, exchanges code+PKCE, verifies JWKS ID token
+  router.get('/oidc/callback', async (req, res) => {
+    const config = getOidcConfig();
+    if (!config.enabled) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'oidc_not_configured'));
+    }
+    return handleOidcCallback(req, res, config, '/api/v1/auth/oidc/callback');
+  });
+
+  // GET /api/v1/auth/google/login — Initiates Google OAuth / OIDC + PKCE Sign-In
+  router.get('/google/login', async (req, res) => {
+    const config = getGoogleOidcConfig();
+    if (!config.enabled) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'google_not_configured'));
+    }
+    return handleOidcLogin(req, res, config, '/api/v1/auth/google/callback');
+  });
+
+  // GET /api/v1/auth/google/callback — Validates Google state, exchanges code+PKCE, verifies JWKS ID token
+  router.get('/google/callback', async (req, res) => {
+    const config = getGoogleOidcConfig();
+    if (!config.enabled) {
+      return sendRedirect(res, appendQueryParam('/', 'sso_error', 'google_not_configured'));
+    }
+    return handleOidcCallback(req, res, config, '/api/v1/auth/google/callback');
   });
 
   // POST /api/v1/auth/oidc/exchange — Exchanges one-time sso_code for Bearer session token
