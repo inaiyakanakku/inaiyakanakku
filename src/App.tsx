@@ -1395,6 +1395,7 @@ export default function App() {
               setActiveCompany(payload.activeCompany);
               setCompanies(payload.companies || []);
               setSsoError(null);
+              navigateToTab('overview', undefined, { replace: true });
               loadThemeSettings(payload.token);
               loadCompanyProfile(payload.token, payload.activeCompany);
             })
@@ -1684,6 +1685,7 @@ export default function App() {
     setActiveCompany(payload.activeCompany);
     setCompanies(payload.companies || []);
     setInitializing(false);
+    navigateToTab('overview', undefined, { replace: true });
     loadThemeSettings(payload.token);
     loadCompanyProfile(payload.token, payload.activeCompany);
   };
@@ -1724,6 +1726,7 @@ export default function App() {
       setSidebarIconStyle('semantic');
       setSidebarHeaderStyle('subtle');
       setInitializing(false);
+      navigateToTab('overview', undefined, { replace: true });
       loadThemeSettings(payload.token);
       loadCompanyProfile(payload.token, payload.activeCompany);
     } catch (err: any) {
