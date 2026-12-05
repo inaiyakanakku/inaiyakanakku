@@ -143,13 +143,6 @@ export async function getDb(customDataDir = null) {
     return dbInstance;
   }
 
-  const prefixedConnectionString = Object.entries(process.env).find(
-    ([k, v]) =>
-      v &&
-      !k.startsWith('READ_REPLICA') &&
-      (k.endsWith('_DATABASE_URL') || k.endsWith('_DATABASE_URL_POOLED') || k.endsWith('_POSTGRES_URL') || k.endsWith('_PRISMA_DATABASE_URL'))
-  )?.[1];
-
   const connectionString =
     process.env.DATABASE_URL ||
     process.env.DATABASE_URL_POOLED ||
@@ -158,8 +151,7 @@ export async function getDb(customDataDir = null) {
     process.env.POSTGRES_URL ||
     process.env.kanakkupro_POSTGRES_URL ||
     process.env.PRISMA_DATABASE_URL ||
-    process.env.kanakkupro_PRISMA_DATABASE_URL ||
-    prefixedConnectionString;
+    process.env.kanakkupro_PRISMA_DATABASE_URL;
 
   // Remote PostgreSQL client (Prisma Postgres, Vercel Postgres, Neon, Supabase)
   if (connectionString && !customDataDir) {
