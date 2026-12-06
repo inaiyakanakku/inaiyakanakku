@@ -60,6 +60,26 @@ export function AccountScreen({
     }
   };
 
+  const handleUpgradePlan = async (planId: 'growth' | 'enterprise') => {
+    setTrialBusy(true);
+    try {
+      const data = await apiRequest('/billing/upgrade', {
+        method: 'POST',
+        body: JSON.stringify({
+          planId,
+          billingCycle: 'ANNUAL',
+          idempotencyKey: `mob-upg-${planId}-${Date.now()}`,
+        }),
+      });
+      setBilling(data);
+      Alert.alert('Plan Updated', `Switched workspace to ${data?.plan?.name || planId}.`);
+    } catch (err: any) {
+      Alert.alert('Notice', err?.message || 'Could not upgrade plan.');
+    } finally {
+      setTrialBusy(false);
+    }
+  };
+
   const handleDeleteAccount = async () => {
     try {
       const preview = await apiRequest<any>('/me/delete-preview');
@@ -148,6 +168,28 @@ export function AccountScreen({
                   {trialBusy ? 'Activating...' : 'Start 14-Day Free Trial'}
                 </Text>
               </TouchableOpacity>
+            )}
+            {billing.subscription?.planId !== 'enterprise' && (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
+                {billing.subscription?.planId !== 'growth' && (
+                  <TouchableOpacity
+                    style={[styles.trialBtn, { flex: 1, marginTop: 0, backgroundColor: COLORS.primarySoft }]}
+                    onPress={() => handleUpgradePlan('growth')}
+                    disabled={trialBusy}
+                  >
+                    <Text style={[styles.trialBtnText, { color: COLORS.primary }]}>
+                      Growth ₹499/mo
+                    </Text>
+                  </TouchableOpacity>
+                )}
+                <TouchableOpacity
+                  style={[styles.trialBtn, { flex: 1, marginTop: 0, backgroundColor: '#11221C' }]}
+                  onPress={() => handleUpgradePlan('enterprise')}
+                  disabled={trialBusy}
+                >
+                  <Text style={styles.trialBtnText}>Enterprise ₹1,299/mo</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </>
         ) : (

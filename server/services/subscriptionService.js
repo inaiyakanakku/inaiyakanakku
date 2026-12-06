@@ -22,7 +22,7 @@ const DEFAULT_STARTER_PLAN = {
 function formatPlan(row) {
   const p = row || DEFAULT_STARTER_PLAN;
   return {
-    id: p.id,
+    id: p.sp_plan_id || p.plan_id || p.id,
     name: p.name,
     tagline: p.tagline,
     monthlyPriceInr: Number(p.monthly_price_inr || 0),
@@ -50,7 +50,7 @@ export async function getCompanySubscriptionAndUsage(db, companyId, userId = nul
     await Promise.all([
       queryRead(
         db,
-        `SELECT cs.*, sp.name, sp.tagline, sp.monthly_price_inr, sp.annual_price_inr,
+        `SELECT cs.*, sp.id AS sp_plan_id, sp.name, sp.tagline, sp.monthly_price_inr, sp.annual_price_inr,
                 sp.max_invoices_per_month, sp.max_companies, sp.max_team_users, sp.max_custom_modules, sp.features_json
          FROM company_subscriptions cs
          JOIN saas_plans sp ON sp.id = cs.plan_id

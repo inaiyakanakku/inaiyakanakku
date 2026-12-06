@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { FileText, LayoutDashboard, Users, UserCircle } from 'lucide-react-native';
+import { CreditCard, FileText, LayoutDashboard, Users, UserCircle } from 'lucide-react-native';
 import {
   apiRequest,
   getStoredToken,
@@ -14,10 +14,11 @@ import { COLORS } from './src/theme';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { InvoicesScreen } from './src/screens/InvoicesScreen';
+import { PaymentsScreen } from './src/screens/PaymentsScreen';
 import { CatalogScreen } from './src/screens/CatalogScreen';
 import { AccountScreen } from './src/screens/AccountScreen';
 
-type TabKey = 'dashboard' | 'invoices' | 'catalog' | 'account';
+type TabKey = 'dashboard' | 'invoices' | 'payments' | 'catalog' | 'account';
 
 export default function App() {
   const [booting, setBooting] = useState(true);
@@ -27,20 +28,32 @@ export default function App() {
   const [companies, setCompanies] = useState<MobileCompany[]>([]);
   const [tab, setTab] = useState<TabKey>('dashboard');
 
+  const [refreshSignal, setRefreshSignal] = useState(0);
+  const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
+  const [openCreateInvoiceTrigger, setOpenCreateInvoiceTrigger] = useState(0);
+  const [catalogInitialTab, setCatalogInitialTab] = useState<'customers' | 'products'>('customers');
+
   useEffect(() => {
     (async () => {
       try {
         const stored = await getStoredToken();
         if (stored) {
-          const me = await apiRequest<{
-            user: MobileUser;
-            activeCompany: MobileCompany;
-            companies: MobileCompany[];
-          }>('/auth/me', { token: stored });
+          const [me, myCompanies] = await Promise.all([
+            apiRequest<{
+              user: MobileUser;
+              activeCompany: MobileCompany;
+            }>('/me', { token: stored }),
+            apiRequest<MobileCompany[]>('/me/companies', { token: stored }).catch(() => []),
+          ]);
+          const companiesList = Array.isArray(myCompanies) ? myCompanies : [];
+          const resolvedCompany = me.activeCompany || companiesList[0] || null;
           setToken(stored);
           setUser(me.user);
-          setActiveCompany(me.activeCompany);
-          setCompanies(me.companies || []);
+          setActiveCompany(resolvedCompany);
+          setCompanies(companiesList.length > 0 ? companiesList : resolvedCompany ? [resolvedCompany] : []);
+          if (resolvedCompany?.id) {
+            await setStoredSession(stored, resolvedCompany.id);
+          }
         }
       } catch {
         await setStoredSession(null, null);
@@ -79,7 +92,7 @@ export default function App() {
     return (
       <SafeAreaProvider>
         <StatusBar style="dark" />
-        <SafeAreaView style={styles.flex}>
+        <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
           <AuthScreen
             onAuthenticated={(payload) => {
               setToken(payload.token);
@@ -87,12 +100,15 @@ export default function App() {
               setActiveCompany(payload.activeCompany);
               setCompanies(payload.companies || []);
               setTab('dashboard');
+              setRefreshSignal((s) => s + 1);
             }}
           />
         </SafeAreaView>
       </SafeAreaProvider>
     );
   }
+
+  const bumpRefresh = () => setRefreshSignal((s) => s + 1);
 
   return (
     <SafeAreaProvider>
@@ -104,11 +120,15 @@ export default function App() {
               ? 'Dashboard'
               : tab === 'invoices'
               ? 'Invoices'
+              : tab === 'payments'
+              ? 'Payments'
               : tab === 'catalog'
-              ? 'Customers & Items'
+              ? 'Catalog'
               : 'Account & Plan'}
           </Text>
-          <Text style={styles.headerCompany}>{activeCompany.displayName}</Text>
+          <TouchableOpacity onPress={() => setTab('account')}>
+            <Text style={styles.headerCompany}>{activeCompany.displayName}</Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.flex}>
@@ -116,12 +136,47 @@ export default function App() {
             <DashboardScreen
               user={user}
               company={activeCompany}
-              onGoInvoices={() => setTab('invoices')}
-              onGoCatalog={() => setTab('catalog')}
+              refreshSignal={refreshSignal}
+              onCreateInvoice={() => {
+                setTab('invoices');
+                setOpenCreateInvoiceTrigger((t) => t + 1);
+              }}
+              onGoInvoices={(invId) => {
+                if (invId) setOpenInvoiceId(invId);
+                setTab('invoices');
+              }}
+              onGoPayments={() => setTab('payments')}
+              onGoCatalog={(sub) => {
+                if (sub) setCatalogInitialTab(sub);
+                setTab('catalog');
+              }}
             />
           )}
-          {tab === 'invoices' && <InvoicesScreen company={activeCompany} />}
-          {tab === 'catalog' && <CatalogScreen company={activeCompany} />}
+          {tab === 'invoices' && (
+            <InvoicesScreen
+              company={activeCompany}
+              openInvoiceId={openInvoiceId}
+              openCreateTrigger={openCreateInvoiceTrigger}
+              refreshSignal={refreshSignal}
+              onClearOpenInvoice={() => setOpenInvoiceId(null)}
+              onDataChanged={bumpRefresh}
+            />
+          )}
+          {tab === 'payments' && (
+            <PaymentsScreen
+              company={activeCompany}
+              refreshSignal={refreshSignal}
+              onDataChanged={bumpRefresh}
+            />
+          )}
+          {tab === 'catalog' && (
+            <CatalogScreen
+              company={activeCompany}
+              initialTab={catalogInitialTab}
+              refreshSignal={refreshSignal}
+              onDataChanged={bumpRefresh}
+            />
+          )}
           {tab === 'account' && (
             <AccountScreen
               user={user}
@@ -130,6 +185,7 @@ export default function App() {
               onSwitchCompany={async (c) => {
                 setActiveCompany(c);
                 await setStoredSession(token, c.id);
+                bumpRefresh();
               }}
               onLogout={handleLogout}
             />
@@ -140,6 +196,7 @@ export default function App() {
           {[
             { key: 'dashboard' as TabKey, label: 'Dashboard', Icon: LayoutDashboard },
             { key: 'invoices' as TabKey, label: 'Invoices', Icon: FileText },
+            { key: 'payments' as TabKey, label: 'Payments', Icon: CreditCard },
             { key: 'catalog' as TabKey, label: 'Catalog', Icon: Users },
             { key: 'account' as TabKey, label: 'Account', Icon: UserCircle },
           ].map(({ key, label, Icon }) => {
@@ -150,7 +207,7 @@ export default function App() {
                 style={styles.tabItem}
                 onPress={() => setTab(key)}
               >
-                <Icon size={20} color={active ? COLORS.primary : COLORS.muted} />
+                <Icon size={19} color={active ? COLORS.primary : COLORS.muted} />
                 <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
               </TouchableOpacity>
             );
@@ -163,7 +220,13 @@ export default function App() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1, backgroundColor: COLORS.bg },
-  bootWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg, gap: 12 },
+  bootWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.bg,
+    gap: 12,
+  },
   bootText: { fontSize: 14, fontWeight: '600', color: COLORS.muted },
   topHeader: {
     flexDirection: 'row',
@@ -185,6 +248,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabLabel: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
+  tabLabel: { fontSize: 10.5, fontWeight: '600', color: COLORS.muted },
   tabLabelActive: { color: COLORS.primary, fontWeight: '800' },
 });

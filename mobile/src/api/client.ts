@@ -36,6 +36,13 @@ export class ApiError extends Error {
   }
 }
 
+export function extractArray<T = any>(data: any): T[] {
+  if (Array.isArray(data)) return data;
+  if (data && Array.isArray(data.items)) return data.items;
+  if (data && Array.isArray(data.rows)) return data.rows;
+  return [];
+}
+
 export async function getStoredToken(): Promise<string | null> {
   return AsyncStorage.getItem(TOKEN_KEY);
 }
@@ -72,7 +79,14 @@ export async function apiRequest<T = any>(
     headers,
   });
 
-  const json = await res.json().catch(() => ({}));
+  const text = await res.text();
+  let json: any = {};
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    json = {};
+  }
+
   if (!res.ok) {
     const errObj = json?.error || {};
     throw new ApiError(
