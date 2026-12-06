@@ -26,6 +26,9 @@ function sendRedirect(res, location) {
 
 function sanitizeRelativeRedirect(raw) {
   const s = String(raw || '/').trim();
+  if (/^inaiyakanakku:\/\/[a-z0-9_/-]*$/i.test(s)) {
+    return s;
+  }
   if (/^\/(?!\/|\\)/.test(s) && !s.includes('://')) {
     return s;
   }

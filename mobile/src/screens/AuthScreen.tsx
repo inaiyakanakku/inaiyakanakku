@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -11,9 +11,13 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import * as WebBrowser from 'expo-web-browser';
+import Svg, { Path } from 'react-native-svg';
 import { Eye, EyeOff, Lock, Mail, Building2, User } from 'lucide-react-native';
-import { apiRequest, setStoredSession, MobileCompany, MobileUser } from '../api/client';
+import { API_BASE_URL, apiRequest, setStoredSession, MobileCompany, MobileUser } from '../api/client';
 import { COLORS } from '../theme';
+
+WebBrowser.maybeCompleteAuthSession();
 
 interface AuthScreenProps {
   onAuthenticated: (payload: {
@@ -33,7 +37,63 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [companyName, setCompanyName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleEnabled, setGoogleEnabled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiRequest<{ googleEnabled?: boolean }>('/auth/oidc/config', { token: null, companyId: null })
+      .then((cfg) => setGoogleEnabled(Boolean(cfg?.googleEnabled)))
+      .catch(() => {});
+  }, []);
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    if (!googleEnabled) {
+      setError('Google Sign-In is not configured on the server yet (GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET).');
+      return;
+    }
+
+    setGoogleBusy(true);
+    try {
+      const redirectUri = 'inaiyakanakku://auth';
+      const authUrl = `${API_BASE_URL}/auth/google/login?redirect_after=${encodeURIComponent(redirectUri)}`;
+      const result = await WebBrowser.openAuthSessionAsync(authUrl, redirectUri);
+
+      if (result.type === 'success' && result.url) {
+        const queryPart = result.url.split('?')[1] || '';
+        const params = new URLSearchParams(queryPart);
+        const ssoError = params.get('sso_error');
+        const ssoCode = params.get('sso_code');
+
+        if (ssoError) {
+          throw new Error(`Google Sign-In failed (${ssoError}).`);
+        }
+        if (!ssoCode) {
+          throw new Error('Google Sign-In did not return an exchange code.');
+        }
+
+        const data = await apiRequest<{
+          token: string;
+          user: MobileUser;
+          activeCompany: MobileCompany;
+          companies: MobileCompany[];
+        }>('/auth/oidc/exchange', {
+          method: 'POST',
+          body: JSON.stringify({ code: ssoCode }),
+          token: null,
+          companyId: null,
+        });
+
+        await setStoredSession(data.token, data.activeCompany?.id || null);
+        onAuthenticated(data);
+      }
+    } catch (err: any) {
+      setError(err?.message || 'Google Sign-In failed. Please try again.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const handleSubmit = async () => {
     setError(null);
@@ -192,9 +252,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           </View>
 
           <TouchableOpacity
-            style={[styles.primaryBtn, busy && styles.disabledBtn]}
+            style={[styles.primaryBtn, (busy || googleBusy) && styles.disabledBtn]}
             onPress={handleSubmit}
-            disabled={busy}
+            disabled={busy || googleBusy}
           >
             {busy ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
@@ -202,6 +262,44 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               <Text style={styles.primaryBtnText}>
                 {mode === 'login' ? 'Sign In' : 'Create Workspace'}
               </Text>
+            )}
+          </TouchableOpacity>
+
+          <View style={styles.dividerRow}>
+            <View style={styles.dividerLine} />
+            <Text style={styles.dividerText}>OR</Text>
+            <View style={styles.dividerLine} />
+          </View>
+
+          <TouchableOpacity
+            style={[styles.googleBtn, (busy || googleBusy) && styles.disabledBtn]}
+            onPress={handleGoogleSignIn}
+            disabled={busy || googleBusy}
+          >
+            {googleBusy ? (
+              <ActivityIndicator color={COLORS.text} size="small" />
+            ) : (
+              <>
+                <Svg width={18} height={18} viewBox="0 0 24 24">
+                  <Path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                  />
+                  <Path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                  />
+                  <Path
+                    fill="#FBBC05"
+                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                  />
+                  <Path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                  />
+                </Svg>
+                <Text style={styles.googleBtnText}>Continue with Google</Text>
+              </>
             )}
           </TouchableOpacity>
         </View>
@@ -266,4 +364,24 @@ const styles = StyleSheet.create({
   },
   disabledBtn: { opacity: 0.7 },
   primaryBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  dividerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginVertical: 14,
+    gap: 10,
+  },
+  dividerLine: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  dividerText: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
+  googleBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 12,
+    height: 46,
+    backgroundColor: '#FFFFFF',
+  },
+  googleBtnText: { color: COLORS.text, fontSize: 14, fontWeight: '700' },
 });
