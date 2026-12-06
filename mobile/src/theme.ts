@@ -6,6 +6,8 @@ export type ThemePresetId =
   | 'indigo'
   | 'cyan'
   | 'amber'
+  | 'terracotta'
+  | 'sandalwood'
   | 'violet'
   | 'rose'
   | 'obsidian';
@@ -23,6 +25,8 @@ export interface ThemePresetMeta {
 export const THEME_PRESETS: ThemePresetMeta[] = [
   { id: 'emerald', name: 'Emerald Wealth', badge: 'Default', lightPrimary: '#047857', darkPrimary: '#10B981' },
   { id: 'graphite', name: 'Graphite Studio', badge: 'Editorial', lightPrimary: '#18181B', darkPrimary: '#F4F4F5' },
+  { id: 'terracotta', name: 'Terracotta Silk', badge: 'Cozy', lightPrimary: '#B84A27', darkPrimary: '#E87A54' },
+  { id: 'sandalwood', name: 'Royal Sandalwood', badge: 'Rich', lightPrimary: '#8B5A2B', darkPrimary: '#E0A96D' },
   { id: 'indigo', name: 'Cyber Indigo', badge: 'Classic', lightPrimary: '#4F46E5', darkPrimary: '#818CF8' },
   { id: 'cyan', name: 'Ocean Cyan', badge: 'Fresh', lightPrimary: '#0891B2', darkPrimary: '#22D3EE' },
   { id: 'amber', name: 'Sunset Amber', badge: 'Warm', lightPrimary: '#D97706', darkPrimary: '#FBBF24' },
@@ -52,9 +56,62 @@ export interface ThemePalette {
   chartSecondary: string;
 }
 
-const LIGHT_ACCENTS: Record<ThemePresetId, { primary: string; fg: string; soft: string; bg: string; border: string }> = {
+interface LightAccentDef {
+  primary: string;
+  fg: string;
+  soft: string;
+  bg: string;
+  border: string;
+  card?: string;
+  inputBg?: string;
+  divider?: string;
+  text?: string;
+  muted?: string;
+  chartSecondary?: string;
+}
+
+interface DarkAccentDef {
+  primary: string;
+  fg: string;
+  soft: string;
+  bg: string;
+  card: string;
+  border: string;
+  inputBg?: string;
+  text?: string;
+  muted?: string;
+  chartSecondary?: string;
+}
+
+const LIGHT_ACCENTS: Record<ThemePresetId, LightAccentDef> = {
   emerald: { primary: '#047857', fg: '#FFFFFF', soft: '#DCFCE7', bg: '#F4F8F6', border: '#DFEAE4' },
   graphite: { primary: '#18181B', fg: '#FFFFFF', soft: '#F4F4F5', bg: '#FFFFFF', border: '#E4E4E7' },
+  terracotta: {
+    primary: '#B84A27',
+    fg: '#FFFFFF',
+    soft: '#FBE7DD',
+    bg: '#FAF5F0',
+    card: '#FFFDFB',
+    inputBg: '#FFFDFB',
+    border: '#EBDAD0',
+    divider: '#F2E6DE',
+    text: '#291A14',
+    muted: '#7A6258',
+    chartSecondary: '#E08E6D',
+  },
+  sandalwood: {
+    primary: '#8B5A2B',
+    fg: '#FFFFFF',
+    soft: '#F4E8D6',
+    bg: '#F9F5EE',
+    card: '#FFFDF9',
+    inputBg: '#FFFDF9',
+    border: '#E8DEC9',
+    divider: '#EFE7DA',
+    text: '#261C14',
+    muted: '#786858',
+    chartSecondary: '#C89B62',
+  },
   indigo: { primary: '#4F46E5', fg: '#FFFFFF', soft: '#E0E7FF', bg: '#F5F7FF', border: '#E0E7FF' },
   cyan: { primary: '#0891B2', fg: '#FFFFFF', soft: '#CFFAFE', bg: '#F4FAFC', border: '#D7ECF2' },
   amber: { primary: '#D97706', fg: '#FFFFFF', soft: '#FEF3C7', bg: '#FFFBF4', border: '#F2E4CE' },
@@ -63,9 +120,33 @@ const LIGHT_ACCENTS: Record<ThemePresetId, { primary: string; fg: string; soft: 
   obsidian: { primary: '#09090B', fg: '#FFFFFF', soft: '#F1F5F9', bg: '#F8FAFC', border: '#E2E8F0' },
 };
 
-const DARK_ACCENTS: Record<ThemePresetId, { primary: string; fg: string; soft: string; bg: string; card: string; border: string }> = {
+const DARK_ACCENTS: Record<ThemePresetId, DarkAccentDef> = {
   emerald: { primary: '#10B981', fg: '#06281E', soft: '#0F2E24', bg: '#0F1117', card: '#161922', border: '#262C3A' },
   graphite: { primary: '#F4F4F5', fg: '#09090B', soft: '#27272A', bg: '#0B0C0E', card: '#131518', border: '#27272A' },
+  terracotta: {
+    primary: '#E87A54',
+    fg: '#260F08',
+    soft: '#331B14',
+    bg: '#140F0D',
+    card: '#1D1512',
+    inputBg: '#261C18',
+    border: '#382822',
+    text: '#F7EFEA',
+    muted: '#B59E94',
+    chartSecondary: '#D97757',
+  },
+  sandalwood: {
+    primary: '#E0A96D',
+    fg: '#241709',
+    soft: '#302417',
+    bg: '#12100D',
+    card: '#1B1713',
+    inputBg: '#241F1A',
+    border: '#362D23',
+    text: '#F6F1EA',
+    muted: '#B3A494',
+    chartSecondary: '#B8834E',
+  },
   indigo: { primary: '#818CF8', fg: '#0F172A', soft: '#1E1B4B', bg: '#0F1117', card: '#161922', border: '#272B3B' },
   cyan: { primary: '#22D3EE', fg: '#082F49', soft: '#0E2D38', bg: '#0D1217', card: '#131A22', border: '#233140' },
   amber: { primary: '#FBBF24', fg: '#1C1404', soft: '#2D210B', bg: '#11100C', card: '#191712', border: '#2F2A20' },
@@ -88,18 +169,18 @@ export function buildThemeColors(
       primarySoft: d.soft,
       bg: d.bg,
       card: d.card,
-      inputBg: '#1D212B',
+      inputBg: d.inputBg ?? '#1D212B',
       border: d.border,
       divider: d.border,
-      text: '#F3F4F6',
-      muted: '#9CA3AF',
+      text: d.text ?? '#F3F4F6',
+      muted: d.muted ?? '#9CA3AF',
       danger: '#F87171',
       dangerSoft: '#3B181C',
       warning: '#FBBF24',
       warningSoft: '#382810',
       info: '#38BDF8',
       infoSoft: '#0E293B',
-      chartSecondary: '#64748B',
+      chartSecondary: d.chartSecondary ?? '#64748B',
     };
   }
   const l = LIGHT_ACCENTS[safePreset];
@@ -109,19 +190,19 @@ export function buildThemeColors(
     primaryFg: l.fg,
     primarySoft: l.soft,
     bg: l.bg,
-    card: '#FFFFFF',
-    inputBg: '#FFFFFF',
+    card: l.card ?? '#FFFFFF',
+    inputBg: l.inputBg ?? '#FFFFFF',
     border: l.border,
-    divider: '#EEF4F1',
-    text: '#11221C',
-    muted: '#5D7068',
+    divider: l.divider ?? '#EEF4F1',
+    text: l.text ?? '#11221C',
+    muted: l.muted ?? '#5D7068',
     danger: '#DC2626',
     dangerSoft: '#FEE2E2',
     warning: '#D97706',
     warningSoft: '#FEF3C7',
     info: '#0284C7',
     infoSoft: '#E0F2FE',
-    chartSecondary: '#6EE7B7',
+    chartSecondary: l.chartSecondary ?? '#6EE7B7',
   };
 }
 

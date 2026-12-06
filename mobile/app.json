@@ -37,7 +37,8 @@
         {
           "photosPermission": "Allow Inaiya Kanakku to choose your profile photo."
         }
-      ]
+      ],
+      "expo-sharing"
     ]
   }
 }

@@ -567,7 +567,7 @@ export function ProductFormModal({
   const [price, setPrice] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
   const [taxRate, setTaxRate] = useState<number>(5);
-  const [isTaxInclusive, setIsTaxInclusive] = useState(false);
+  const [isTaxInclusive, setIsTaxInclusive] = useState(true);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -605,8 +605,8 @@ export function ProductFormModal({
       setUnitOfMeasure('BOX');
       setPrice('');
       setPurchasePrice('');
-      setTaxRate(0);
-      setIsTaxInclusive(false);
+      setTaxRate(5);
+      setIsTaxInclusive(true);
     }
   }, [visible, editingProduct]);
 
@@ -741,7 +741,10 @@ export function ProductFormModal({
                   },
                 ]}
                 onPress={() => {
-                  if (taxRate === 0) setTaxRate(5);
+                  if (taxRate === 0) {
+                    setTaxRate(5);
+                    setIsTaxInclusive(true);
+                  }
                 }}
               >
                 <Text style={{ fontSize: 12.5, fontWeight: '700', color: taxRate > 0 ? colors.primaryFg : colors.text }}>
@@ -767,28 +770,6 @@ export function ProductFormModal({
                       {
                         flex: 1,
                         alignItems: 'center',
-                        backgroundColor: !isTaxInclusive ? colors.primarySoft : colors.card,
-                        borderColor: !isTaxInclusive ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setIsTaxInclusive(false)}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: !isTaxInclusive ? colors.primary : colors.text,
-                      }}
-                    >
-                      Without Tax (Excl. GST)
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.chip,
-                      {
-                        flex: 1,
-                        alignItems: 'center',
                         backgroundColor: isTaxInclusive ? colors.primarySoft : colors.card,
                         borderColor: isTaxInclusive ? colors.primary : colors.border,
                       },
@@ -802,7 +783,29 @@ export function ProductFormModal({
                         color: isTaxInclusive ? colors.primary : colors.text,
                       }}
                     >
-                      With Tax (Incl. GST)
+                      With GST (Tax Incl.)
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: !isTaxInclusive ? colors.primarySoft : colors.card,
+                        borderColor: !isTaxInclusive ? colors.primary : colors.border,
+                      },
+                    ]}
+                    onPress={() => setIsTaxInclusive(false)}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: !isTaxInclusive ? colors.primary : colors.text,
+                      }}
+                    >
+                      Without GST (Tax Excl.)
                     </Text>
                   </TouchableOpacity>
                 </View>
@@ -883,30 +886,6 @@ export function ProductFormModal({
                   placeholderTextColor={colors.muted}
                 />
               </View>
-            </View>
-
-            <Text style={[styles.label, { color: colors.text }]}>Measurement Type</Text>
-            <View style={styles.chipRow}>
-              {(['QUANTITY', 'WEIGHT', 'VOLUME'] as const).map((m) => {
-                const active = measurementType === m;
-                return (
-                  <TouchableOpacity
-                    key={m}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.primary : colors.card,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setMeasurementType(m)}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.primaryFg : colors.text }}>
-                      {m}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
             </View>
 
             <TouchableOpacity

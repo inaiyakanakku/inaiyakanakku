@@ -133,6 +133,8 @@ export const THEME_PRESETS = [
   { id: 'indigo', name: 'Cyber Indigo', primaryHex: '#4f46e5', accentHex: '#818cf8', badge: 'Recommended' },
   { id: 'emerald', name: 'Emerald Wealth', primaryHex: '#059669', accentHex: '#34d399', badge: 'Fintech' },
   { id: 'amber', name: 'Sunset Amber & Bronze', primaryHex: '#d97706', accentHex: '#fbbf24', badge: 'Warm' },
+  { id: 'terracotta', name: 'Terracotta Silk', primaryHex: '#b84a27', accentHex: '#e87a54', badge: 'Cozy' },
+  { id: 'sandalwood', name: 'Royal Sandalwood', primaryHex: '#8b5a2b', accentHex: '#e0a96d', badge: 'Rich' },
   { id: 'cyan', name: 'Ocean Cyan & Teal', primaryHex: '#0891b2', accentHex: '#22d3ee', badge: 'Clean' },
   { id: 'violet', name: 'Royal Amethyst', primaryHex: '#7c3aed', accentHex: '#a78bfa', badge: 'Creative' },
   { id: 'rose', name: 'Rose Quartz & Crimson', primaryHex: '#e11d48', accentHex: '#fb7185', badge: 'Luxury' },

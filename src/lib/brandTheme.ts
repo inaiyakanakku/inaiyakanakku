@@ -4,6 +4,8 @@ export const BRAND_THEME_PRESETS = new Set([
   'indigo',
   'emerald',
   'amber',
+  'terracotta',
+  'sandalwood',
   'cyan',
   'violet',
   'rose',
@@ -15,6 +17,8 @@ const PRESET_HUES: Array<{ id: string; hue: number; color: [number, number, numb
   { id: 'indigo', hue: 238, color: [79, 70, 229] },
   { id: 'emerald', hue: 158, color: [5, 150, 105] },
   { id: 'amber', hue: 34, color: [217, 119, 6] },
+  { id: 'terracotta', hue: 15, color: [184, 74, 39] },
+  { id: 'sandalwood', hue: 29, color: [139, 90, 43] },
   { id: 'cyan', hue: 192, color: [8, 145, 178] },
   { id: 'violet', hue: 265, color: [124, 58, 237] },
   { id: 'rose', hue: 346, color: [225, 29, 72] },
@@ -26,6 +30,8 @@ const THEME_META_COLORS: Record<string, { light: string; dark: string }> = {
   indigo: { light: '#4f46e5', dark: '#0f172a' },
   emerald: { light: '#059669', dark: '#0f1c16' },
   amber: { light: '#d97706', dark: '#1d1810' },
+  terracotta: { light: '#b84a27', dark: '#140f0d' },
+  sandalwood: { light: '#8b5a2b', dark: '#12100d' },
   cyan: { light: '#0891b2', dark: '#0c1a1f' },
   violet: { light: '#7c3aed', dark: '#181324' },
   rose: { light: '#e11d48', dark: '#1f1016' },
@@ -115,7 +121,11 @@ export function resolveEffectiveBrandPreset(themePreset?: string, customPrimary?
   return 'emerald';
 }
 
-const toAssetPreset = (preset: string): string => (preset === 'graphite' ? 'obsidian' : preset);
+const toAssetPreset = (preset: string): string => {
+  if (preset === 'graphite') return 'obsidian';
+  if (preset === 'terracotta' || preset === 'sandalwood') return 'amber';
+  return preset;
+};
 
 export function getBrandLogoSrc(themePreset?: string, isDark = false, customPrimary?: string): string {
   const preset = toAssetPreset(resolveEffectiveBrandPreset(themePreset, customPrimary));

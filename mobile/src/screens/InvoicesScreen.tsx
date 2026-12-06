@@ -18,6 +18,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Ban,
   CreditCard,
+  Download,
+  Eye,
   FileText,
   Plus,
   Search,
@@ -26,7 +28,10 @@ import {
   PackagePlus,
   X,
 } from 'lucide-react-native';
-import { apiRequest, extractArray, MobileCompany } from '../api/client';
+import * as Print from 'expo-print';
+import * as Sharing from 'expo-sharing';
+import { WebView } from 'react-native-webview';
+import { API_BASE_URL, apiRequest, extractArray, MobileCompany } from '../api/client';
 import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 import {
   CustomerFormModal,
@@ -127,6 +132,15 @@ export function InvoicesScreen({
   const [payMethod, setPayMethod] = useState<'UPI' | 'BANK_TRANSFER' | 'CASH'>('UPI');
   const [payBusy, setPayBusy] = useState(false);
 
+  // Template preview & PDF download state
+  const [templates, setTemplates] = useState<any[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('default');
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [downloadBusy, setDownloadBusy] = useState(false);
+
   // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [subModal, setSubModal] = useState<InvoiceSubModal>(null);
@@ -145,12 +159,15 @@ export function InvoicesScreen({
   const [unitInput, setUnitInput] = useState<string>('PCS');
   const [taxInclusiveInput, setTaxInclusiveInput] = useState<boolean>(false);
   const [lineItems, setLineItems] = useState<DraftLineItem[]>([]);
+  const [discountMode, setDiscountMode] = useState<'FLAT' | 'PERCENT'>('FLAT');
+  const [discountInput, setDiscountInput] = useState('');
   const [amountPaidInput, setAmountPaidInput] = useState('');
   const [paymentModeInput, setPaymentModeInput] = useState<'UPI' | 'BANK_TRANSFER' | 'CASH'>('UPI');
   const [notesInput, setNotesInput] = useState('');
   const [saving, setSaving] = useState(false);
 
   const currency = company.baseCurrency === 'INR' ? '₹' : `${company.baseCurrency} `;
+  const webOrigin = API_BASE_URL.replace(/\/api\/v1$/, '') || 'https://www.inaiyakanakku.com';
 
   const transitionSubModal = (next: InvoiceSubModal) => {
     if (subModal && next) {
@@ -200,9 +217,25 @@ export function InvoicesScreen({
   const openInvoiceDetail = useCallback(async (id: string) => {
     setDetailLoading(true);
     setDetailInvoice({ id });
+    setPreviewHtml(null);
+    setPreviewOpen(false);
+    setTemplatePickerOpen(false);
     try {
-      const full = await apiRequest(`/invoices/${id}`);
+      const [full, tmpls] = await Promise.all([
+        apiRequest(`/invoices/${id}`),
+        apiRequest('/templates?module=INVOICES').catch(() => []),
+      ]);
       setDetailInvoice(full);
+      const tList = extractArray(tmpls);
+      setTemplates(tList);
+      if (tList.length > 0) {
+        const def = tList.find((t: any) => t.is_default) || tList[0];
+        setSelectedTemplateId((prev) =>
+          tList.some((t: any) => String(t.id) === String(prev)) ? prev : String(def.id)
+        );
+      } else {
+        setSelectedTemplateId('default');
+      }
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to load invoice details.');
       setDetailInvoice(null);
@@ -210,6 +243,180 @@ export function InvoicesScreen({
       setDetailLoading(false);
     }
   }, []);
+
+  const prepareTemplateHtml = useCallback(
+    (rawHtml: string) => {
+      const withAbsUrls = rawHtml
+        .replace(/(src|href)=(["'])\/(?!\/)/gi, `$1=$2${webOrigin}/`)
+        .replace(/url\((["']?)\/(?!\/)/gi, `url($1${webOrigin}/`);
+      if (/<meta[^>]*name=["']viewport["']/i.test(withAbsUrls)) {
+        return withAbsUrls;
+      }
+      if (/<head[^>]*>/i.test(withAbsUrls)) {
+        return withAbsUrls.replace(
+          /<head[^>]*>/i,
+          (m) => `${m}<meta name="viewport" content="width=device-width, initial-scale=1.0" />`
+        );
+      }
+      return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head><body>${withAbsUrls}</body></html>`;
+    },
+    [webOrigin]
+  );
+
+  const buildFallbackInvoiceHtml = useCallback(() => {
+    const inv = detailInvoice || {};
+    const items = parseItems(inv);
+    const esc = (v: any) =>
+      String(v ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const rowsHtml = items
+      .map(
+        (it: any, i: number) => `
+          <tr>
+            <td>${i + 1}</td>
+            <td><strong>${esc(it.productName || it.product_name || it.name || 'Item')}</strong></td>
+            <td style="text-align:right">${esc(it.quantity ?? 1)} ${esc(it.unit || 'PCS')}</td>
+            <td style="text-align:right">${esc(formatMoney(it.unitPrice ?? it.unit_price ?? 0, currency))}</td>
+            <td style="text-align:right">${esc(it.taxPercent ?? it.taxRate ?? it.tax_rate ?? 0)}%</td>
+            <td style="text-align:right"><strong>${esc(
+              formatMoney(
+                it.lineTotal ??
+                  it.line_total ??
+                  Number(it.quantity || 1) * Number(it.unitPrice ?? it.unit_price ?? 0),
+                currency
+              )
+            )}</strong></td>
+          </tr>`
+      )
+      .join('');
+    return `<!DOCTYPE html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #11221c; margin: 24px; }
+    .head { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #047857; padding-bottom: 14px; margin-bottom: 18px; }
+    .brand { font-size: 20px; font-weight: 800; color: #047857; }
+    .invTitle { font-size: 18px; font-weight: 800; text-align: right; }
+    .meta { font-size: 12px; color: #4b5563; margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 12px; }
+    th { background: #ecfdf5; color: #065f46; text-align: left; padding: 8px; border-bottom: 1px solid #a7f3d0; }
+    td { padding: 8px; border-bottom: 1px solid #e5e7eb; }
+    .totals { margin-top: 18px; margin-left: auto; width: 260px; font-size: 13px; }
+    .totals div { display: flex; justify-content: space-between; padding: 4px 0; }
+    .grand { font-size: 16px; font-weight: 800; color: #047857; border-top: 2px solid #047857; padding-top: 8px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <div>
+      <div class="brand">${esc(company.displayName || company.legalName)}</div>
+      <div class="meta">Bill To: <strong>${esc(inv.customer_name || '')}</strong></div>
+      ${inv.customer_phone ? `<div class="meta">Phone: ${esc(inv.customer_phone)}</div>` : ''}
+      ${inv.customer_gstin ? `<div class="meta">GSTIN: ${esc(inv.customer_gstin)}</div>` : ''}
+    </div>
+    <div>
+      <div class="invTitle">TAX INVOICE</div>
+      <div class="meta" style="text-align:right">#${esc(inv.invoice_number || '')}</div>
+      <div class="meta" style="text-align:right">Date: ${esc(formatShortDate(inv.issue_date))}</div>
+      <div class="meta" style="text-align:right">Status: ${esc(inv.status || 'ISSUED')}</div>
+    </div>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>Item</th>
+        <th style="text-align:right">Qty</th>
+        <th style="text-align:right">Rate</th>
+        <th style="text-align:right">GST</th>
+        <th style="text-align:right">Total</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml}</tbody>
+  </table>
+  <div class="totals">
+    <div><span>Subtotal</span><strong>${esc(formatMoney(inv.subtotal ?? 0, currency))}</strong></div>
+    ${
+      Number(inv.extra_discount || 0) > 0
+        ? `<div><span>Overall Discount</span><strong>-${esc(formatMoney(inv.extra_discount, currency))}</strong></div>`
+        : ''
+    }
+    <div><span>Tax Total</span><strong>${esc(formatMoney(inv.tax_total ?? 0, currency))}</strong></div>
+    <div class="grand"><span>Grand Total</span><span>${esc(formatMoney(inv.grand_total ?? 0, currency))}</span></div>
+    <div><span>Amount Paid</span><strong>${esc(formatMoney(inv.amount_paid ?? 0, currency))}</strong></div>
+    <div><span>Balance Due</span><strong>${esc(formatMoney(inv.balance_due ?? 0, currency))}</strong></div>
+  </div>
+</body>
+</html>`;
+  }, [detailInvoice, company, currency]);
+
+  const fetchRenderedInvoiceHtml = useCallback(
+    async (tmplId?: string) => {
+      if (!detailInvoice?.id) throw new Error('Invoice not loaded');
+      const targetId = tmplId || selectedTemplateId || 'default';
+      try {
+        const data = await apiRequest<{ html?: string; rendered_html?: string }>(
+          `/templates/${encodeURIComponent(targetId)}/preview`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              entityId: detailInvoice.id,
+              moduleApiName: 'invoices',
+            }),
+          }
+        );
+        const raw = data?.rendered_html || data?.html || '';
+        if (raw) return prepareTemplateHtml(raw);
+      } catch (err: any) {
+        if (targetId === 'default' || templates.length === 0 || err?.status === 404) {
+          return buildFallbackInvoiceHtml();
+        }
+        throw err;
+      }
+      return buildFallbackInvoiceHtml();
+    },
+    [detailInvoice?.id, selectedTemplateId, templates.length, prepareTemplateHtml, buildFallbackInvoiceHtml]
+  );
+
+  const handleOpenPreview = async (tmplIdOverride?: string) => {
+    setPreviewBusy(true);
+    try {
+      const html = await fetchRenderedInvoiceHtml(tmplIdOverride);
+      setPreviewHtml(html);
+      setPreviewOpen(true);
+    } catch (err: any) {
+      Alert.alert('Preview Failed', err?.message || 'Unable to generate invoice preview.');
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handleDownloadPdf = async (tmplIdOverride?: string) => {
+    setDownloadBusy(true);
+    try {
+      const html = previewHtml && !tmplIdOverride ? previewHtml : await fetchRenderedInvoiceHtml(tmplIdOverride);
+      setPreviewHtml(html);
+      const canShare = await Sharing.isAvailableAsync();
+      if (canShare) {
+        const { uri } = await Print.printToFileAsync({ html });
+        await Sharing.shareAsync(uri, {
+          mimeType: 'application/pdf',
+          UTI: 'com.adobe.pdf',
+          dialogTitle: `${detailInvoice?.invoice_number || 'Invoice'}.pdf`,
+        });
+      } else {
+        await Print.printAsync({ html });
+      }
+    } catch (err: any) {
+      Alert.alert('Download Failed', err?.message || 'Unable to generate PDF.');
+    } finally {
+      setDownloadBusy(false);
+    }
+  };
 
   useEffect(() => {
     if (openInvoiceId) {
@@ -233,6 +440,8 @@ export function InvoicesScreen({
     setUnitInput('PCS');
     setTaxInclusiveInput(false);
     setLineItems([]);
+    setDiscountMode('FLAT');
+    setDiscountInput('');
     setAmountPaidInput('');
     setNotesInput('');
 
@@ -314,22 +523,61 @@ export function InvoicesScreen({
         ]
       : [];
 
-  const subtotalPreview = draftItemsPreview.reduce((s, it) => {
-    const gross = it.quantity * it.unitPrice;
-    if (it.isTaxInclusive && it.taxRate > 0) {
-      return s + gross / (1 + it.taxRate / 100);
+  const totalEligibleBase = draftItemsPreview.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
+  const rawDiscountVal = Math.max(0, parseFloat(discountInput) || 0);
+  const extraDiscountAmount =
+    discountMode === 'PERCENT'
+      ? Math.min(
+          totalEligibleBase,
+          Math.round(totalEligibleBase * (Math.min(100, rawDiscountVal) / 100) * 100) / 100
+        )
+      : Math.min(totalEligibleBase, rawDiscountVal);
+
+  const hasTaxablePreview = draftItemsPreview.some((it) => it.taxRate > 0);
+  let subtotalPreview = 0;
+  let taxPreview = 0;
+  let unappliedDiscount = 0;
+
+  if (draftItemsPreview.length > 0) {
+    if (extraDiscountAmount > 0 && hasTaxablePreview && totalEligibleBase > 0) {
+      let remaining = extraDiscountAmount;
+      draftItemsPreview.forEach((it, idx) => {
+        const gross = it.quantity * it.unitPrice;
+        const share =
+          idx === draftItemsPreview.length - 1
+            ? Math.min(gross, Math.round(remaining * 100) / 100)
+            : Math.min(gross, Math.round(extraDiscountAmount * (gross / totalEligibleBase) * 100) / 100);
+        remaining = Math.max(0, Math.round((remaining - share) * 100) / 100);
+        const postBase = Math.max(0, gross - share);
+        if (it.taxRate <= 0) {
+          subtotalPreview += postBase;
+        } else if (it.isTaxInclusive) {
+          const taxable = postBase / (1 + it.taxRate / 100);
+          subtotalPreview += taxable;
+          taxPreview += postBase - taxable;
+        } else {
+          subtotalPreview += postBase;
+          taxPreview += postBase * (it.taxRate / 100);
+        }
+      });
+    } else {
+      draftItemsPreview.forEach((it) => {
+        const gross = it.quantity * it.unitPrice;
+        if (it.taxRate <= 0) {
+          subtotalPreview += gross;
+        } else if (it.isTaxInclusive) {
+          const taxable = gross / (1 + it.taxRate / 100);
+          subtotalPreview += taxable;
+          taxPreview += gross - taxable;
+        } else {
+          subtotalPreview += gross;
+          taxPreview += gross * (it.taxRate / 100);
+        }
+      });
+      unappliedDiscount = extraDiscountAmount;
     }
-    return s + gross;
-  }, 0);
-  const taxPreview = draftItemsPreview.reduce((s, it) => {
-    const gross = it.quantity * it.unitPrice;
-    if (it.taxRate <= 0) return s;
-    if (it.isTaxInclusive) {
-      return s + (gross - gross / (1 + it.taxRate / 100));
-    }
-    return s + gross * (it.taxRate / 100);
-  }, 0);
-  const grandTotalPreview = Math.round(subtotalPreview + taxPreview);
+  }
+  const grandTotalPreview = Math.max(0, Math.round(subtotalPreview + taxPreview - unappliedDiscount));
 
   const handleCreateInvoice = async () => {
     const custObj = customers.find((c) => c.id === selectedCustomerId);
@@ -356,6 +604,7 @@ export function InvoicesScreen({
         body: JSON.stringify({
           customerId: custObj?.id || null,
           customerName: finalCustomerName,
+          extraDiscount: extraDiscountAmount,
           amountPaid: Math.max(0, parseFloat(amountPaidInput) || 0),
           paymentMode: paymentModeInput,
           notes: notesInput.trim(),
@@ -508,6 +757,24 @@ export function InvoicesScreen({
 
   const selectedCustomerObj = customers.find((c) => c.id === selectedCustomerId);
   const selectedProductObj = products.find((p) => p.id === selectedProductId);
+
+  const templatePickerOptions: PickerOption[] =
+    templates.length > 0
+      ? templates.map((t) => ({
+          value: String(t.id),
+          label: t.name || 'Invoice Template',
+          subtitle: t.is_default ? 'Company Default Template' : t.output_format || 'HTML / PDF',
+        }))
+      : [
+          {
+            value: 'default',
+            label: 'Default Invoice Template',
+            subtitle: 'Standard GST Invoice Layout',
+          },
+        ];
+  const selectedTemplateObj = templatePickerOptions.find(
+    (t) => t.value === String(selectedTemplateId)
+  );
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.bg }]}>
@@ -763,6 +1030,13 @@ export function InvoicesScreen({
                   label="Subtotal"
                   value={formatMoney(detailInvoice.subtotal ?? 0, currency)}
                 />
+                {Number(detailInvoice.extra_discount || 0) > 0 && (
+                  <DetailRow
+                    label="Overall Discount"
+                    value={`-${formatMoney(detailInvoice.extra_discount, currency)}`}
+                    color={colors.primary}
+                  />
+                )}
                 <DetailRow
                   label="Tax Total"
                   value={formatMoney(detailInvoice.tax_total ?? 0, currency)}
@@ -783,6 +1057,63 @@ export function InvoicesScreen({
                   bold
                   color={Number(detailInvoice.balance_due || 0) > 0 ? colors.warning : colors.primary}
                 />
+              </View>
+
+              {/* Invoice Template Selector, Live Preview & PDF Download */}
+              <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.sectionHeading, { color: colors.text }]}>
+                  Invoice Template &amp; PDF
+                </Text>
+                <DropdownButton
+                  label="Choose Template"
+                  valueText={selectedTemplateObj?.label || 'Default Invoice Template'}
+                  placeholder="Select invoice template..."
+                  onPress={() => setTemplatePickerOpen(true)}
+                />
+                <View style={styles.actionRow2}>
+                  <TouchableOpacity
+                    style={[
+                      styles.outlineDangerBtn,
+                      {
+                        backgroundColor: colors.primarySoft,
+                        borderWidth: 1,
+                        borderColor: colors.primary,
+                      },
+                    ]}
+                    onPress={() => handleOpenPreview()}
+                    disabled={previewBusy || downloadBusy}
+                  >
+                    {previewBusy ? (
+                      <ActivityIndicator size="small" color={colors.primary} />
+                    ) : (
+                      <>
+                        <Eye size={15} color={colors.primary} />
+                        <Text style={[styles.outlineBtnText, { color: colors.primary }]}>
+                          Preview
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.outlineDangerBtn,
+                      { backgroundColor: colors.primary },
+                    ]}
+                    onPress={() => handleDownloadPdf()}
+                    disabled={previewBusy || downloadBusy}
+                  >
+                    {downloadBusy ? (
+                      <ActivityIndicator size="small" color={colors.primaryFg} />
+                    ) : (
+                      <>
+                        <Download size={15} color={colors.primaryFg} />
+                        <Text style={[styles.outlineBtnText, { color: colors.primaryFg }]}>
+                          Download PDF
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                </View>
               </View>
 
               {Array.isArray(detailInvoice.payments) && detailInvoice.payments.length > 0 && (
@@ -844,6 +1175,82 @@ export function InvoicesScreen({
               </View>
             </ScrollView>
           ) : null}
+
+          {/* Template Picker Modal */}
+          <SearchablePickerModal
+            visible={templatePickerOpen}
+            title="Select Invoice Template"
+            searchPlaceholder="Search templates..."
+            options={templatePickerOptions}
+            selectedValue={String(selectedTemplateId)}
+            emptyText="No templates found."
+            onSelect={(opt) => {
+              setSelectedTemplateId(opt.value);
+              setPreviewHtml(null);
+            }}
+            onClose={() => setTemplatePickerOpen(false)}
+          />
+
+          {/* Full-screen HTML Template Preview + Download Modal */}
+          <Modal
+            visible={previewOpen}
+            animationType="slide"
+            onRequestClose={() => setPreviewOpen(false)}
+          >
+            <SafeAreaView style={[styles.modalWrap, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+              <View
+                style={[
+                  styles.modalHeader,
+                  { backgroundColor: colors.card, borderBottomColor: colors.border },
+                ]}
+              >
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <Text style={[styles.modalTitle, { color: colors.text }]} numberOfLines={1}>
+                    {detailInvoice?.invoice_number || 'Preview'}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={1}>
+                    {selectedTemplateObj?.label || 'Template Preview'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.inlineNewPill,
+                      { backgroundColor: colors.primary, paddingHorizontal: 12, paddingVertical: 7 },
+                    ]}
+                    onPress={() => handleDownloadPdf()}
+                    disabled={downloadBusy}
+                  >
+                    {downloadBusy ? (
+                      <ActivityIndicator size="small" color={colors.primaryFg} />
+                    ) : (
+                      <>
+                        <Download size={14} color={colors.primaryFg} />
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primaryFg }}>
+                          Download PDF
+                        </Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => setPreviewOpen(false)}>
+                    <X size={22} color={colors.text} />
+                  </TouchableOpacity>
+                </View>
+              </View>
+              {previewHtml ? (
+                <WebView
+                  originWhitelist={['*']}
+                  source={{ html: previewHtml, baseUrl: webOrigin }}
+                  style={{ flex: 1, backgroundColor: '#FFFFFF' }}
+                  scalesPageToFit
+                />
+              ) : (
+                <View style={styles.center}>
+                  <ActivityIndicator color={colors.primary} />
+                </View>
+              )}
+            </SafeAreaView>
+          </Modal>
 
           {/* Inline Record Payment Sheet */}
           <Modal
@@ -966,86 +1373,65 @@ export function InvoicesScreen({
                 <Text style={[styles.helperText, { color: colors.danger }]}>{catalogError}</Text>
               )}
 
-              {/* CUSTOMER DROPDOWN + CREATE NEW OR NAVIGATE TO CATALOG */}
+              {/* CUSTOMER DROPDOWN + CREATE NEW */}
               <View style={styles.fieldHeaderRow}>
                 <Text style={[styles.label, { color: colors.text, marginTop: 6, marginBottom: 0 }]}>
                   Customer *
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 6 }}>
-                  <TouchableOpacity
-                    style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
-                    onPress={() => transitionSubModal('customerForm')}
-                  >
-                    <UserPlus size={12} color={colors.primary} />
-                    <Text style={[styles.inlineNewText, { color: colors.primary }]}>
-                      + New Customer
-                    </Text>
-                  </TouchableOpacity>
-                </View>
+                <TouchableOpacity
+                  style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
+                  onPress={() => transitionSubModal('customerForm')}
+                >
+                  <UserPlus size={12} color={colors.primary} />
+                  <Text style={[styles.inlineNewText, { color: colors.primary }]}>
+                    + New Customer
+                  </Text>
+                </TouchableOpacity>
               </View>
 
-              {!catalogLoading && customers.length === 0 ? (
-                <View
-                  style={[
-                    styles.detailCard,
-                    { backgroundColor: colors.card, borderColor: colors.border, marginTop: 4 },
-                  ]}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                    No Customers Added Yet
+              <DropdownButton
+                valueText={
+                  selectedCustomerObj
+                    ? `${getCustomerLabel(selectedCustomerObj)}${
+                        selectedCustomerObj.phone ? ` · ${selectedCustomerObj.phone}` : ''
+                      }`
+                    : ''
+                }
+                placeholder={
+                  customers.length > 0
+                    ? 'Tap to select customer...'
+                    : 'No customers available — tap to create new'
+                }
+                onPress={() => transitionSubModal('customerPicker')}
+              />
+
+              {selectedCustomerObj ? (
+                <Text style={[styles.helperText, { color: colors.muted, marginTop: 4 }]}>
+                  {[selectedCustomerObj.billing_city, selectedCustomerObj.billing_state, selectedCustomerObj.gstin ? `GSTIN ${selectedCustomerObj.gstin}` : '']
+                    .filter(Boolean)
+                    .join(' · ') || 'Saved customer selected'}
+                </Text>
+              ) : !catalogLoading && customers.length === 0 ? (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                  <Text style={{ fontSize: 11.5, color: colors.muted, flex: 1 }}>
+                    No customers found yet. Tap dropdown or + New Customer.
                   </Text>
-                  <Text style={{ fontSize: 12, color: colors.muted }}>
-                    A customer record with name, phone number, GSTIN &amp; address is required before issuing an invoice.
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  {onGoCatalog && (
                     <TouchableOpacity
-                      style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primary }]}
-                      onPress={() => transitionSubModal('customerForm')}
+                      onPress={() => {
+                        setCreateOpen(false);
+                        onGoCatalog('customers', true);
+                      }}
                     >
-                      <UserPlus size={14} color={colors.primaryFg} />
-                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primaryFg }}>
-                        Add Customer
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.primary }}>
+                        Customers Page →
                       </Text>
                     </TouchableOpacity>
-                    {onGoCatalog && (
-                      <TouchableOpacity
-                        style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primarySoft }]}
-                        onPress={() => {
-                          setCreateOpen(false);
-                          onGoCatalog('customers', true);
-                        }}
-                      >
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
-                          Go to Customers Page →
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  )}
                 </View>
-              ) : (
-                <>
-                  <DropdownButton
-                    valueText={
-                      selectedCustomerObj
-                        ? `${getCustomerLabel(selectedCustomerObj)}${
-                            selectedCustomerObj.phone ? ` · ${selectedCustomerObj.phone}` : ''
-                          }`
-                        : ''
-                    }
-                    placeholder="Choose existing customer..."
-                    onPress={() => transitionSubModal('customerPicker')}
-                  />
-                  {selectedCustomerObj ? (
-                    <Text style={[styles.helperText, { color: colors.muted, marginTop: 4 }]}>
-                      {[selectedCustomerObj.billing_city, selectedCustomerObj.billing_state, selectedCustomerObj.gstin ? `GSTIN ${selectedCustomerObj.gstin}` : '']
-                        .filter(Boolean)
-                        .join(' · ') || 'Saved customer selected'}
-                    </Text>
-                  ) : null}
-                </>
-              )}
+              ) : null}
 
-              {/* PRODUCT DROPDOWN + CREATE NEW OR NAVIGATE TO CATALOG */}
+              {/* PRODUCT DROPDOWN + CREATE NEW */}
               <View style={[styles.fieldHeaderRow, { marginTop: 14 }]}>
                 <Text style={[styles.label, { color: colors.text, marginTop: 0, marginBottom: 0 }]}>
                   Product / Item *
@@ -1061,59 +1447,41 @@ export function InvoicesScreen({
                 </TouchableOpacity>
               </View>
 
-              {!catalogLoading && products.length === 0 ? (
-                <View
-                  style={[
-                    styles.detailCard,
-                    { backgroundColor: colors.card, borderColor: colors.border, marginTop: 4 },
-                  ]}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                    No Products Added Yet
+              <DropdownButton
+                valueText={
+                  selectedProductObj
+                    ? `${getProductLabel(selectedProductObj)} (${formatMoney(
+                        getProductRate(selectedProductObj),
+                        currency
+                      )} / ${getProductUnit(selectedProductObj)})`
+                    : ''
+                }
+                placeholder={
+                  products.length > 0
+                    ? 'Tap to select product...'
+                    : 'No products available — tap to create new'
+                }
+                onPress={() => transitionSubModal('productPicker')}
+              />
+
+              {!catalogLoading && products.length === 0 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 6 }}>
+                  <Text style={{ fontSize: 11.5, color: colors.muted, flex: 1 }}>
+                    No products found yet. Tap dropdown or + New Product.
                   </Text>
-                  <Text style={{ fontSize: 12, color: colors.muted }}>
-                    Create a product with unit of measure, selling price, HSN/SAC &amp; GST rate before adding line items.
-                  </Text>
-                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  {onGoCatalog && (
                     <TouchableOpacity
-                      style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primary }]}
-                      onPress={() => transitionSubModal('productForm')}
+                      onPress={() => {
+                        setCreateOpen(false);
+                        onGoCatalog('products', true);
+                      }}
                     >
-                      <PackagePlus size={14} color={colors.primaryFg} />
-                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primaryFg }}>
-                        Add Product
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.primary }}>
+                        Products Page →
                       </Text>
                     </TouchableOpacity>
-                    {onGoCatalog && (
-                      <TouchableOpacity
-                        style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primarySoft }]}
-                        onPress={() => {
-                          setCreateOpen(false);
-                          onGoCatalog('products', true);
-                        }}
-                      >
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
-                          Go to Products Page →
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                  </View>
+                  )}
                 </View>
-              ) : (
-                <>
-                  <DropdownButton
-                    valueText={
-                      selectedProductObj
-                        ? `${getProductLabel(selectedProductObj)} (${formatMoney(
-                            getProductRate(selectedProductObj),
-                            currency
-                          )} / ${getProductUnit(selectedProductObj)})`
-                        : ''
-                    }
-                    placeholder="Choose existing product..."
-                    onPress={() => transitionSubModal('productPicker')}
-                  />
-                </>
               )}
 
               <View style={styles.row2}>
@@ -1241,6 +1609,56 @@ export function InvoicesScreen({
                 </View>
               )}
 
+              {/* OVERALL BILL DISCOUNT */}
+              <View style={styles.fieldHeaderRow}>
+                <Text style={[styles.label, { color: colors.text, marginTop: 10, marginBottom: 0 }]}>
+                  Overall Bill Discount ({discountMode === 'FLAT' ? currency : '%'})
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 6, marginTop: 10 }}>
+                  {(['FLAT', 'PERCENT'] as const).map((m) => {
+                    const active = discountMode === m;
+                    return (
+                      <TouchableOpacity
+                        key={m}
+                        style={[
+                          styles.inlineNewPill,
+                          {
+                            backgroundColor: active ? colors.primary : colors.card,
+                            borderWidth: 1,
+                            borderColor: active ? colors.primary : colors.border,
+                          },
+                        ]}
+                        onPress={() => setDiscountMode(m)}
+                      >
+                        <Text
+                          style={[
+                            styles.inlineNewText,
+                            { color: active ? colors.primaryFg : colors.text },
+                          ]}
+                        >
+                          {m === 'FLAT' ? `${currency} Flat` : '% Off'}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </View>
+              <TextInput
+                style={[
+                  styles.input,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+                value={discountInput}
+                onChangeText={setDiscountInput}
+                keyboardType="numeric"
+                placeholder={discountMode === 'FLAT' ? `0 (${currency} Optional)` : '0 (% Optional)'}
+                placeholderTextColor={colors.muted}
+              />
+
               <View style={styles.row2}>
                 <View style={styles.col}>
                   <Text style={[styles.label, { color: colors.text }]}>
@@ -1293,6 +1711,13 @@ export function InvoicesScreen({
                 ]}
               >
                 <DetailRow label="Subtotal" value={formatMoney(subtotalPreview, currency)} />
+                {extraDiscountAmount > 0 && (
+                  <DetailRow
+                    label="Overall Discount"
+                    value={`-${formatMoney(extraDiscountAmount, currency)}`}
+                    color={colors.primary}
+                  />
+                )}
                 <DetailRow label="Estimated GST" value={formatMoney(taxPreview, currency)} />
                 <DetailRow
                   label="Estimated Total"

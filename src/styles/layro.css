@@ -561,6 +561,118 @@
   --sidebar-active-text: #09090b;
 }
 
+/* 9. Terracotta Silk (Warm Linen Canvas, Burnt Sienna & Espresso Dark) */
+[data-theme="terracotta"] {
+  --background: #faf5f0;
+  --foreground: #291a14;
+  --card: #fffdfb;
+  --card-foreground: #291a14;
+  --popover: #fffdfb;
+  --popover-foreground: #291a14;
+  --primary: #b84a27;
+  --primary-foreground: #ffffff;
+  --secondary: #fbe7dd;
+  --secondary-foreground: #291a14;
+  --muted: #f4ebe3;
+  --muted-foreground: #7a6258;
+  --accent: #fbe7dd;
+  --accent-foreground: #8f3518;
+  --border: #ebdad0;
+  --edge: #ebdad0;
+  --control-edge: #dfc8bb;
+  --input: #ebdad0;
+  --ring: #b84a27;
+  --sidebar-bg: #fff9f5;
+  --sidebar-border: #ebdad0;
+  --sidebar-hover: #fbe7dd;
+  --sidebar-active-bg: #b84a27;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="terracotta"],
+[data-theme="terracotta"].dark,
+.dark [data-theme="terracotta"] {
+  --background: #140f0d;
+  --foreground: #f7efea;
+  --card: #1d1512;
+  --card-foreground: #f7efea;
+  --popover: #1d1512;
+  --popover-foreground: #f7efea;
+  --primary: #e87a54;
+  --primary-foreground: #260f08;
+  --secondary: #331b14;
+  --secondary-foreground: #f7efea;
+  --muted: #261c18;
+  --muted-foreground: #b59e94;
+  --accent: #331b14;
+  --accent-foreground: #f5b39b;
+  --border: #382822;
+  --edge: #382822;
+  --control-edge: #4d372f;
+  --input: #382822;
+  --ring: #e87a54;
+  --sidebar-bg: #18120f;
+  --sidebar-border: #382822;
+  --sidebar-hover: #2c1c16;
+  --sidebar-active-bg: #e87a54;
+  --sidebar-active-text: #260f08;
+}
+
+/* 10. Royal Sandalwood (Warm Parchment, Burnished Bronze & Champagne Gold) */
+[data-theme="sandalwood"] {
+  --background: #f9f5ee;
+  --foreground: #261c14;
+  --card: #fffdf9;
+  --card-foreground: #261c14;
+  --popover: #fffdf9;
+  --popover-foreground: #261c14;
+  --primary: #8b5a2b;
+  --primary-foreground: #ffffff;
+  --secondary: #f4e8d6;
+  --secondary-foreground: #261c14;
+  --muted: #f2ece2;
+  --muted-foreground: #786858;
+  --accent: #f4e8d6;
+  --accent-foreground: #6b431d;
+  --border: #e8dec9;
+  --edge: #e8dec9;
+  --control-edge: #dad0b9;
+  --input: #e8dec9;
+  --ring: #8b5a2b;
+  --sidebar-bg: #fcf9f2;
+  --sidebar-border: #e8dec9;
+  --sidebar-hover: #f4e8d6;
+  --sidebar-active-bg: #8b5a2b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="sandalwood"],
+[data-theme="sandalwood"].dark,
+.dark [data-theme="sandalwood"] {
+  --background: #12100d;
+  --foreground: #f6f1ea;
+  --card: #1b1713;
+  --card-foreground: #f6f1ea;
+  --popover: #1b1713;
+  --popover-foreground: #f6f1ea;
+  --primary: #e0a96d;
+  --primary-foreground: #241709;
+  --secondary: #302417;
+  --secondary-foreground: #f6f1ea;
+  --muted: #241f1a;
+  --muted-foreground: #b3a494;
+  --accent: #302417;
+  --accent-foreground: #f0cba0;
+  --border: #362d23;
+  --edge: #362d23;
+  --control-edge: #4a3d2f;
+  --input: #362d23;
+  --ring: #e0a96d;
+  --sidebar-bg: #16130f;
+  --sidebar-border: #362d23;
+  --sidebar-hover: #282017;
+  --sidebar-active-bg: #e0a96d;
+  --sidebar-active-text: #241709;
+}
+
 /* Typography Selection Tokens - apply to UI chrome, never override document canvas, templates, or previews */
 [data-font="inter"],
 [data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {

@@ -257,6 +257,47 @@ describe('Dedicated Mobile App End-to-End API Validation', () => {
     expect(viewInv1.data.issue_snapshot.items.length).toBe(2);
     expect(viewInv1.data.payments.length).toBe(1);
 
+    // Verify overall bill discount calculation endpoint + invoice template preview API
+    const calcDiscount = await api('/invoices/calculate-tax', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        extraDiscount: 100,
+        items: [
+          { productId: product2Id, productName: 'Kambu Pearl Millet Flour 1Kg', quantity: 5, unitPrice: 100, taxRate: 0 },
+        ],
+      },
+    });
+    expect(calcDiscount.status).toBe(200);
+    expect(Number(calcDiscount.data.grandTotal)).toBe(400);
+
+    const createdTmpl = await api('/templates', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        name: 'Standard GST Invoice',
+        moduleApiName: 'invoices',
+        isDefault: true,
+        contentHtml: '<div>Invoice ${invoices.invoice_number} - ${customers.customer_name}</div>',
+      },
+    });
+    expect(createdTmpl.status).toBe(201);
+
+    const tmplList = await api('/templates?module=INVOICES', { token, companyId });
+    expect(tmplList.status).toBe(200);
+    expect(tmplList.data.length).toBeGreaterThan(0);
+    const tmplId = (tmplList.data.find((t) => t.is_default) || tmplList.data[0]).id;
+    const tmplPrev = await api(`/templates/${tmplId}/preview`, {
+      method: 'POST',
+      token,
+      companyId,
+      body: { entityId: invoice1Id, moduleApiName: 'invoices' },
+    });
+    expect(tmplPrev.status).toBe(200);
+    expect(String(tmplPrev.data.rendered_html || tmplPrev.data.html || '')).toContain('Sri Murugan Organic Stores');
+
     // Record remaining ₹1235 payment via /payments with invoice allocation -> marks Invoice 1 PAID!
     const pay2 = await api('/payments', {
       method: 'POST',
@@ -352,6 +393,20 @@ describe('Dedicated Mobile App End-to-End API Validation', () => {
     expect(getTheme.status).toBe(200);
     expect(getTheme.data.themePreset).toBe('indigo');
     expect(getTheme.data.displayMode).toBe('dark');
+
+    for (const warmPreset of ['terracotta', 'sandalwood']) {
+      const saveWarm = await api('/layouts/theme', {
+        method: 'POST',
+        token,
+        companyId,
+        body: { themePreset: warmPreset, displayMode: 'light' },
+      });
+      expect(saveWarm.status).toBe(200);
+      expect(saveWarm.data.themePreset).toBe(warmPreset);
+      const fetchedWarm = await api('/layouts/theme', { token, companyId });
+      expect(fetchedWarm.status).toBe(200);
+      expect(fetchedWarm.data.themePreset).toBe(warmPreset);
+    }
   });
 
   it('7. Validates SaaS Billing usage meters, Trial, Plan Upgrade, Cancel Invoice, and Account Deletion', async () => {
