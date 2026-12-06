@@ -15,7 +15,8 @@
       "package": "com.inaiyakanakku.app",
       "adaptiveIcon": {
         "backgroundColor": "#047857",
-        "foregroundImage": "./assets/icon.png"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundImage": "./assets/android-icon-background.png"
       },
       "predictiveBackGestureEnabled": false
     },
