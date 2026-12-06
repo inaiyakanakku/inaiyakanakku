@@ -2,34 +2,70 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
-import { Building2, CreditCard, LogOut, Sparkles, Trash2 } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import {
+  Building2,
+  Camera,
+  Check,
+  CreditCard,
+  LogOut,
+  Moon,
+  Palette,
+  Pencil,
+  Sparkles,
+  Sun,
+  X,
+} from 'lucide-react-native';
 import { apiRequest, API_BASE_URL, MobileCompany, MobileUser } from '../api/client';
-import { COLORS } from '../theme';
+import { THEME_PRESETS, useAppTheme } from '../theme';
 
 interface AccountScreenProps {
   user: MobileUser;
   company: MobileCompany;
   companies: MobileCompany[];
+  onUserUpdated?: (u: MobileUser) => void;
   onSwitchCompany: (c: MobileCompany) => void;
   onLogout: () => void;
+}
+
+function getInitials(name?: string | null, email?: string | null): string {
+  const src = (name || email || 'IK').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return src.slice(0, 2).toUpperCase();
 }
 
 export function AccountScreen({
   user,
   company,
   companies,
+  onUserUpdated,
   onSwitchCompany,
   onLogout,
 }: AccountScreenProps) {
+  const { themePreset, displayMode, colors, setThemePreset, setDisplayMode } = useAppTheme();
+
   const [billing, setBilling] = useState<any>(null);
   const [loadingBilling, setLoadingBilling] = useState(true);
   const [trialBusy, setTrialBusy] = useState(false);
+
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [editingName, setEditingName] = useState(false);
+  const [nameInput, setNameInput] = useState(user.displayName || '');
+
+  useEffect(() => {
+    setNameInput(user.displayName || '');
+  }, [user.displayName]);
 
   const loadBilling = async () => {
     setLoadingBilling(true);
@@ -46,6 +82,87 @@ export function AccountScreen({
   useEffect(() => {
     loadBilling();
   }, [company.id]);
+
+  const handlePickPhoto = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert(
+          'Permission Needed',
+          'Please allow photo library access in settings to upload a profile picture.'
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.4,
+        base64: true,
+      });
+
+      if (result.canceled || !result.assets?.length) return;
+
+      const asset = result.assets[0];
+      if (!asset.base64) {
+        Alert.alert('Upload Failed', 'Could not read image data from your gallery.');
+        return;
+      }
+
+      const mime = asset.mimeType && asset.mimeType.startsWith('image/')
+        ? asset.mimeType
+        : 'image/jpeg';
+      const dataUrl = `data:${mime};base64,${asset.base64}`;
+
+      setProfileBusy(true);
+      const updated = await apiRequest<MobileUser>('/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ imageUrl: dataUrl }),
+      });
+      onUserUpdated?.({ ...user, ...updated, imageUrl: updated?.imageUrl ?? dataUrl });
+    } catch (err: any) {
+      Alert.alert('Photo Update Failed', err?.message || 'Could not update profile photo.');
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleRemovePhoto = async () => {
+    setProfileBusy(true);
+    try {
+      const updated = await apiRequest<MobileUser>('/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ imageUrl: null }),
+      });
+      onUserUpdated?.({ ...user, ...updated, imageUrl: null });
+    } catch (err: any) {
+      Alert.alert('Error', err?.message || 'Could not remove profile photo.');
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleSaveName = async () => {
+    const trimmed = nameInput.trim();
+    if (!trimmed) {
+      Alert.alert('Validation', 'Display name cannot be empty.');
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      const updated = await apiRequest<MobileUser>('/me/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ displayName: trimmed }),
+      });
+      onUserUpdated?.({ ...user, ...updated, displayName: updated?.displayName ?? trimmed });
+      setEditingName(false);
+    } catch (err: any) {
+      Alert.alert('Update Failed', err?.message || 'Could not update display name.');
+    } finally {
+      setProfileBusy(false);
+    }
+  };
 
   const handleStartTrial = async () => {
     setTrialBusy(true);
@@ -80,91 +197,286 @@ export function AccountScreen({
     }
   };
 
-  const handleDeleteAccount = async () => {
-    try {
-      const preview = await apiRequest<any>('/me/delete-preview');
-      const soleCount = preview?.companiesToDelete?.length || 0;
-      Alert.alert(
-        'Permanently Delete Account?',
-        `This will delete ${user.email}, ${soleCount} sole-owned organization(s), ${preview?.invoicesCount || 0} invoices, and ${preview?.customersCount || 0} customers. This cannot be undone.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Delete Forever',
-            style: 'destructive',
-            onPress: async () => {
-              await apiRequest('/me', {
-                method: 'DELETE',
-                body: JSON.stringify({ confirmText: 'DELETE' }),
-              });
-              onLogout();
-            },
-          },
-        ]
-      );
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load deletion summary.');
-    }
-  };
+  const initials = getInitials(user.displayName, user.email);
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-      <View style={styles.card}>
-        <Text style={styles.name}>{user.displayName}</Text>
-        <Text style={styles.email}>{user.email}</Text>
-        <Text style={styles.server}>API: {API_BASE_URL}</Text>
+    <ScrollView
+      style={[styles.screen, { backgroundColor: colors.bg }]}
+      contentContainerStyle={styles.content}
+    >
+      {/* Profile Card with Avatar Photo & Name Edit */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.profileRow}>
+          <TouchableOpacity
+            style={[
+              styles.avatarWrap,
+              { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+            ]}
+            onPress={handlePickPhoto}
+            disabled={profileBusy}
+            activeOpacity={0.8}
+          >
+            {user.imageUrl ? (
+              <Image source={{ uri: user.imageUrl }} style={styles.avatarImg} />
+            ) : (
+              <Text style={[styles.avatarInitials, { color: colors.primary }]}>{initials}</Text>
+            )}
+            <View
+              style={[
+                styles.cameraBadge,
+                { backgroundColor: colors.primary, borderColor: colors.card },
+              ]}
+            >
+              {profileBusy ? (
+                <ActivityIndicator size={10} color={colors.primaryFg} />
+              ) : (
+                <Camera size={11} color={colors.primaryFg} />
+              )}
+            </View>
+          </TouchableOpacity>
+
+          <View style={styles.profileInfo}>
+            {editingName ? (
+              <View style={styles.nameEditRow}>
+                <TextInput
+                  style={[
+                    styles.nameInput,
+                    {
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.primary,
+                      color: colors.text,
+                    },
+                  ]}
+                  value={nameInput}
+                  onChangeText={setNameInput}
+                  placeholder="Your name"
+                  placeholderTextColor={colors.muted}
+                  autoFocus
+                />
+                <TouchableOpacity
+                  style={[styles.iconActionBtn, { backgroundColor: colors.primary }]}
+                  onPress={handleSaveName}
+                  disabled={profileBusy}
+                >
+                  <Check size={14} color={colors.primaryFg} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.iconActionBtn,
+                    { backgroundColor: colors.inputBg, borderWidth: 1, borderColor: colors.border },
+                  ]}
+                  onPress={() => {
+                    setEditingName(false);
+                    setNameInput(user.displayName || '');
+                  }}
+                >
+                  <X size={14} color={colors.muted} />
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={styles.nameRow}>
+                <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                  {user.displayName}
+                </Text>
+                <TouchableOpacity
+                  style={styles.editIconBtn}
+                  onPress={() => setEditingName(true)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Pencil size={13} color={colors.primary} />
+                </TouchableOpacity>
+              </View>
+            )}
+            <Text style={[styles.email, { color: colors.muted }]} numberOfLines={1}>
+              {user.email}
+            </Text>
+            <View style={styles.photoActionsRow}>
+              <TouchableOpacity
+                style={[styles.photoActionPill, { backgroundColor: colors.primarySoft }]}
+                onPress={handlePickPhoto}
+                disabled={profileBusy}
+              >
+                <Camera size={12} color={colors.primary} />
+                <Text style={[styles.photoActionText, { color: colors.primary }]}>
+                  {user.imageUrl ? 'Change Photo' : 'Add Photo'}
+                </Text>
+              </TouchableOpacity>
+              {!!user.imageUrl && (
+                <TouchableOpacity
+                  style={[styles.photoActionPill, { backgroundColor: colors.dangerSoft }]}
+                  onPress={handleRemovePhoto}
+                  disabled={profileBusy}
+                >
+                  <Text style={[styles.photoActionText, { color: colors.danger }]}>Remove</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+        </View>
+        <Text style={[styles.server, { color: colors.muted }]}>API: {API_BASE_URL}</Text>
       </View>
 
-      <View style={styles.card}>
+      {/* Appearance & Theme Card */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.rowHeader}>
-          <Building2 size={16} color={COLORS.primary} />
-          <Text style={styles.cardTitle}>Active Workspace</Text>
+          <Palette size={16} color={colors.primary} />
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Appearance &amp; Theme</Text>
+        </View>
+
+        <Text style={[styles.subLabel, { color: colors.muted }]}>Display Mode</Text>
+        <View style={styles.modeRow}>
+          <TouchableOpacity
+            style={[
+              styles.modeBtn,
+              {
+                backgroundColor: displayMode === 'light' ? colors.primarySoft : colors.inputBg,
+                borderColor: displayMode === 'light' ? colors.primary : colors.border,
+              },
+            ]}
+            onPress={() => setDisplayMode('light')}
+          >
+            <Sun
+              size={15}
+              color={displayMode === 'light' ? colors.primary : colors.muted}
+            />
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: displayMode === 'light' ? colors.primary : colors.text },
+              ]}
+            >
+              Light Mode
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.modeBtn,
+              {
+                backgroundColor: displayMode === 'dark' ? colors.primarySoft : colors.inputBg,
+                borderColor: displayMode === 'dark' ? colors.primary : colors.border,
+              },
+            ]}
+            onPress={() => setDisplayMode('dark')}
+          >
+            <Moon
+              size={15}
+              color={displayMode === 'dark' ? colors.primary : colors.muted}
+            />
+            <Text
+              style={[
+                styles.modeBtnText,
+                { color: displayMode === 'dark' ? colors.primary : colors.text },
+              ]}
+            >
+              Dark Mode
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={[styles.subLabel, { color: colors.muted, marginTop: 12 }]}>
+          App Theme Preset
+        </Text>
+        <View style={styles.presetGrid}>
+          {THEME_PRESETS.map((preset) => {
+            const active = themePreset === preset.id;
+            const swatchColor = displayMode === 'dark' ? preset.darkPrimary : preset.lightPrimary;
+            return (
+              <TouchableOpacity
+                key={preset.id}
+                style={[
+                  styles.presetChip,
+                  {
+                    backgroundColor: active ? colors.primarySoft : colors.inputBg,
+                    borderColor: active ? colors.primary : colors.border,
+                  },
+                ]}
+                onPress={() => setThemePreset(preset.id)}
+              >
+                <View style={[styles.swatchDot, { backgroundColor: swatchColor }]} />
+                <View style={{ flex: 1 }}>
+                  <Text
+                    style={[
+                      styles.presetName,
+                      { color: active ? colors.primary : colors.text },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {preset.name}
+                  </Text>
+                  <Text style={[styles.presetBadge, { color: colors.muted }]}>
+                    {preset.badge}
+                  </Text>
+                </View>
+                {active && <Check size={14} color={colors.primary} />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </View>
+
+      {/* Active Workspace */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.rowHeader}>
+          <Building2 size={16} color={colors.primary} />
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Active Workspace</Text>
         </View>
         {companies.map((c) => {
           const active = c.id === company.id;
           return (
             <TouchableOpacity
               key={c.id}
-              style={[styles.companyItem, active && styles.companyItemActive]}
+              style={[
+                styles.companyItem,
+                active && { backgroundColor: colors.primarySoft },
+              ]}
               onPress={() => onSwitchCompany(c)}
             >
-              <Text style={[styles.companyName, active && { color: COLORS.primary }]}>
+              <Text
+                style={[
+                  styles.companyName,
+                  { color: active ? colors.primary : colors.text },
+                ]}
+              >
                 {c.displayName} ({c.baseCurrency})
               </Text>
-              {active && <Text style={styles.activeTag}>Active</Text>}
+              {active && (
+                <Text style={[styles.activeTag, { color: colors.primary }]}>Active</Text>
+              )}
             </TouchableOpacity>
           );
         })}
       </View>
 
-      <View style={styles.card}>
+      {/* Plan & Usage */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <View style={styles.rowHeader}>
-          <CreditCard size={16} color={COLORS.primary} />
-          <Text style={styles.cardTitle}>Plan &amp; Usage</Text>
+          <CreditCard size={16} color={colors.primary} />
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Plan &amp; Usage</Text>
         </View>
         {loadingBilling ? (
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator color={colors.primary} />
         ) : billing ? (
           <>
-            <Text style={styles.planText}>
+            <Text style={[styles.planText, { color: colors.primary }]}>
               {billing.plan?.name || 'Starter'} · {billing.subscription?.status || 'ACTIVE'}
             </Text>
-            <Text style={styles.usageText}>
+            <Text style={[styles.usageText, { color: colors.muted }]}>
               Monthly Invoices: {billing.usage?.invoicesThisMonth ?? 0} /{' '}
               {billing.plan?.limits?.invoicesPerMonth ?? '∞'}
             </Text>
-            <Text style={styles.usageText}>
+            <Text style={[styles.usageText, { color: colors.muted }]}>
               Team Users: {billing.usage?.teamUsers ?? 0} /{' '}
               {billing.plan?.limits?.teamUsers ?? '∞'}
             </Text>
             {billing.subscription?.planId === 'starter' && !billing.subscription?.hasUsedTrial && (
               <TouchableOpacity
-                style={styles.trialBtn}
+                style={[styles.trialBtn, { backgroundColor: colors.primary }]}
                 onPress={handleStartTrial}
                 disabled={trialBusy}
               >
-                <Sparkles size={15} color="#FFFFFF" />
-                <Text style={styles.trialBtnText}>
+                <Sparkles size={15} color={colors.primaryFg} />
+                <Text style={[styles.trialBtnText, { color: colors.primaryFg }]}>
                   {trialBusy ? 'Activating...' : 'Start 14-Day Free Trial'}
                 </Text>
               </TouchableOpacity>
@@ -173,58 +485,151 @@ export function AccountScreen({
               <View style={{ flexDirection: 'row', gap: 8, marginTop: 8 }}>
                 {billing.subscription?.planId !== 'growth' && (
                   <TouchableOpacity
-                    style={[styles.trialBtn, { flex: 1, marginTop: 0, backgroundColor: COLORS.primarySoft }]}
+                    style={[
+                      styles.trialBtn,
+                      { flex: 1, marginTop: 0, backgroundColor: colors.primarySoft },
+                    ]}
                     onPress={() => handleUpgradePlan('growth')}
                     disabled={trialBusy}
                   >
-                    <Text style={[styles.trialBtnText, { color: COLORS.primary }]}>
+                    <Text style={[styles.trialBtnText, { color: colors.primary }]}>
                       Growth ₹499/mo
                     </Text>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
-                  style={[styles.trialBtn, { flex: 1, marginTop: 0, backgroundColor: '#11221C' }]}
+                  style={[
+                    styles.trialBtn,
+                    {
+                      flex: 1,
+                      marginTop: 0,
+                      backgroundColor: colors.isDark ? '#27272A' : '#11221C',
+                    },
+                  ]}
                   onPress={() => handleUpgradePlan('enterprise')}
                   disabled={trialBusy}
                 >
-                  <Text style={styles.trialBtnText}>Enterprise ₹1,299/mo</Text>
+                  <Text style={[styles.trialBtnText, { color: '#FFFFFF' }]}>
+                    Enterprise ₹1,299/mo
+                  </Text>
                 </TouchableOpacity>
               </View>
             )}
           </>
         ) : (
-          <Text style={styles.usageText}>Unable to load plan details.</Text>
+          <Text style={[styles.usageText, { color: colors.muted }]}>
+            Unable to load plan details.
+          </Text>
         )}
       </View>
 
-      <TouchableOpacity style={styles.logoutBtn} onPress={onLogout}>
-        <LogOut size={16} color={COLORS.text} />
-        <Text style={styles.logoutText}>Sign Out</Text>
-      </TouchableOpacity>
-
-      <TouchableOpacity style={styles.deleteBtn} onPress={handleDeleteAccount}>
-        <Trash2 size={16} color={COLORS.danger} />
-        <Text style={styles.deleteText}>Delete Account</Text>
+      <TouchableOpacity
+        style={[
+          styles.logoutBtn,
+          { backgroundColor: colors.card, borderColor: colors.border },
+        ]}
+        onPress={onLogout}
+      >
+        <LogOut size={16} color={colors.text} />
+        <Text style={[styles.logoutText, { color: colors.text }]}>Sign Out</Text>
       </TouchableOpacity>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.bg },
+  screen: { flex: 1 },
   content: { padding: 16, gap: 12, paddingBottom: 32 },
   card: {
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 16,
   },
-  name: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  email: { fontSize: 13, color: COLORS.muted, marginTop: 2 },
-  server: { fontSize: 11, color: COLORS.muted, marginTop: 8 },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  avatarWrap: {
+    width: 66,
+    height: 66,
+    borderRadius: 33,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  avatarImg: { width: 62, height: 62, borderRadius: 31 },
+  avatarInitials: { fontSize: 22, fontWeight: '800' },
+  cameraBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  profileInfo: { flex: 1 },
+  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  editIconBtn: { padding: 4 },
+  nameEditRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  nameInput: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  iconActionBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  name: { fontSize: 18, fontWeight: '800', flexShrink: 1 },
+  email: { fontSize: 13, marginTop: 2 },
+  photoActionsRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  photoActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  photoActionText: { fontSize: 11.5, fontWeight: '700' },
+  server: { fontSize: 11, marginTop: 12 },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
-  cardTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  cardTitle: { fontSize: 14, fontWeight: '700' },
+  subLabel: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
+  modeRow: { flexDirection: 'row', gap: 10 },
+  modeBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1.5,
+    borderRadius: 10,
+    paddingVertical: 10,
+  },
+  modeBtnText: { fontSize: 13, fontWeight: '700' },
+  presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  presetChip: {
+    width: '48.5%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1.5,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+  },
+  swatchDot: { width: 16, height: 16, borderRadius: 8 },
+  presetName: { fontSize: 12, fontWeight: '700' },
+  presetBadge: { fontSize: 10, marginTop: 1 },
   companyItem: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -233,42 +638,28 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginTop: 4,
   },
-  companyItemActive: { backgroundColor: COLORS.primarySoft },
-  companyName: { fontSize: 13, fontWeight: '600', color: COLORS.text },
-  activeTag: { fontSize: 11, fontWeight: '800', color: COLORS.primary },
-  planText: { fontSize: 15, fontWeight: '800', color: COLORS.primary },
-  usageText: { fontSize: 12, color: COLORS.muted, marginTop: 4 },
+  companyName: { fontSize: 13, fontWeight: '600' },
+  activeTag: { fontSize: 11, fontWeight: '800' },
+  planText: { fontSize: 15, fontWeight: '800' },
+  usageText: { fontSize: 12, marginTop: 4 },
   trialBtn: {
     marginTop: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.primary,
     borderRadius: 10,
     paddingVertical: 10,
   },
-  trialBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '700' },
+  trialBtnText: { fontSize: 13, fontWeight: '700' },
   logoutBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 12,
     paddingVertical: 13,
   },
-  logoutText: { fontSize: 14, fontWeight: '700', color: COLORS.text },
-  deleteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.dangerSoft,
-    borderRadius: 12,
-    paddingVertical: 13,
-  },
-  deleteText: { fontSize: 14, fontWeight: '700', color: COLORS.danger },
+  logoutText: { fontSize: 14, fontWeight: '700' },
 });

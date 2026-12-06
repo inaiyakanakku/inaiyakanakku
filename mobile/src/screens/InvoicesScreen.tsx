@@ -15,9 +15,27 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Ban, CreditCard, FileText, Plus, Search, Trash2, X } from 'lucide-react-native';
+import {
+  Ban,
+  CreditCard,
+  FileText,
+  Plus,
+  Search,
+  Trash2,
+  UserPlus,
+  PackagePlus,
+  X,
+} from 'lucide-react-native';
 import { apiRequest, extractArray, MobileCompany } from '../api/client';
-import { COLORS, formatMoney, formatShortDate } from '../theme';
+import { formatMoney, formatShortDate, useAppTheme } from '../theme';
+import {
+  CustomerFormModal,
+  DropdownButton,
+  GST_RATES,
+  PickerOption,
+  ProductFormModal,
+  SearchablePickerModal,
+} from '../components/QuickForms';
 
 interface InvoicesScreenProps {
   company: MobileCompany;
@@ -36,8 +54,14 @@ interface DraftLineItem {
   taxRate: number;
 }
 
+type InvoiceSubModal =
+  | null
+  | 'customerPicker'
+  | 'productPicker'
+  | 'customerForm'
+  | 'productForm';
+
 const STATUS_FILTERS = ['ALL', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'] as const;
-const GST_RATES = [0, 5, 12, 18, 28];
 
 function parseItems(inv: any): any[] {
   const raw = inv?.issue_snapshot?.items ?? inv?.items ?? [];
@@ -53,6 +77,28 @@ function parseItems(inv: any): any[] {
   return [];
 }
 
+function getCustomerLabel(c: any): string {
+  return c?.display_name || c?.legal_name || c?.name || 'Customer';
+}
+
+function getProductLabel(p: any): string {
+  return p?.name || p?.product_name || 'Item';
+}
+
+function getProductRate(p: any): number {
+  const val =
+    p?.pricingProfile?.unit_rate ??
+    p?.pricingProfile?.unitRate ??
+    p?.selling_price ??
+    p?.unit_rate ??
+    0;
+  return Number.isFinite(Number(val)) ? Number(val) : 0;
+}
+
+function getProductUnit(p: any): string {
+  return p?.pricingProfile?.unit_label || p?.unit_of_measure || 'PCS';
+}
+
 export function InvoicesScreen({
   company,
   openInvoiceId,
@@ -61,6 +107,8 @@ export function InvoicesScreen({
   onClearOpenInvoice,
   onDataChanged,
 }: InvoicesScreenProps) {
+  const { colors } = useAppTheme();
+
   const [invoices, setInvoices] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -77,6 +125,7 @@ export function InvoicesScreen({
 
   // Create modal state
   const [createOpen, setCreateOpen] = useState(false);
+  const [subModal, setSubModal] = useState<InvoiceSubModal>(null);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState<string | null>(null);
   const [customers, setCustomers] = useState<any[]>([]);
@@ -96,6 +145,29 @@ export function InvoicesScreen({
   const [saving, setSaving] = useState(false);
 
   const currency = company.baseCurrency === 'INR' ? '₹' : `${company.baseCurrency} `;
+
+  const transitionSubModal = (next: InvoiceSubModal) => {
+    if (subModal && next) {
+      setSubModal(null);
+      setTimeout(() => setSubModal(next), 120);
+    } else {
+      setSubModal(next);
+    }
+  };
+
+  const applySelectedCustomer = (c: any) => {
+    if (!c) return;
+    setSelectedCustomerId(c.id || '');
+    setCustomerNameInput(getCustomerLabel(c));
+  };
+
+  const applySelectedProduct = (p: any) => {
+    if (!p) return;
+    setSelectedProductId(p.id || '');
+    setItemNameInput(getProductLabel(p));
+    setRateInput(String(getProductRate(p)));
+    setTaxRateInput(Number(p.tax_rate || 0));
+  };
 
   const loadInvoices = useCallback(async () => {
     setListError(null);
@@ -139,6 +211,7 @@ export function InvoicesScreen({
 
   const openCreateModal = useCallback(async () => {
     setCreateOpen(true);
+    setSubModal(null);
     setCatalogLoading(true);
     setCatalogError(null);
     setSelectedCustomerId('');
@@ -162,14 +235,10 @@ export function InvoicesScreen({
       setCustomers(cList);
       setProducts(pList);
       if (cList[0]) {
-        setSelectedCustomerId(cList[0].id);
-        setCustomerNameInput(cList[0].display_name || cList[0].legal_name || cList[0].name || '');
+        applySelectedCustomer(cList[0]);
       }
       if (pList[0]) {
-        setSelectedProductId(pList[0].id);
-        setItemNameInput(pList[0].name || pList[0].product_name || '');
-        setRateInput(String(pList[0].selling_price ?? pList[0].unit_rate ?? 0));
-        setTaxRateInput(Number(pList[0].tax_rate || 0));
+        applySelectedProduct(pList[0]);
       }
     } catch (err: any) {
       setCatalogError(err?.message || 'Unable to load saved customers & products.');
@@ -186,11 +255,11 @@ export function InvoicesScreen({
 
   const addDraftLine = () => {
     const prod = products.find((p) => p.id === selectedProductId);
-    const productName = (itemNameInput || prod?.name || prod?.product_name || '').trim();
+    const productName = (itemNameInput || getProductLabel(prod) || '').trim();
     const quantity = Math.max(1, parseFloat(qtyInput) || 1);
     const unitPrice = Math.max(0, parseFloat(rateInput) || 0);
     if (!productName) {
-      Alert.alert('Item Required', 'Enter a product/item name or select a product.');
+      Alert.alert('Item Required', 'Choose or create a product, or enter an item name.');
       return;
     }
     setLineItems((prev) => [
@@ -235,14 +304,11 @@ export function InvoicesScreen({
     const custObj = customers.find((c) => c.id === selectedCustomerId);
     const finalCustomerName = (
       customerNameInput ||
-      custObj?.display_name ||
-      custObj?.legal_name ||
-      custObj?.name ||
-      ''
+      (custObj ? getCustomerLabel(custObj) : '')
     ).trim();
 
     if (!finalCustomerName) {
-      Alert.alert('Customer Required', 'Select a customer or type a customer name.');
+      Alert.alert('Customer Required', 'Select, create, or type a customer name.');
       return;
     }
     if (draftItemsPreview.length === 0) {
@@ -379,21 +445,54 @@ export function InvoicesScreen({
 
   const detailItems = detailInvoice ? parseItems(detailInvoice) : [];
 
+  const customerPickerOptions: PickerOption[] = customers.map((c) => {
+    const details = [c.phone, c.billing_city, c.gstin ? `GSTIN ${c.gstin}` : '']
+      .filter(Boolean)
+      .join(' · ');
+    return {
+      value: String(c.id),
+      label: getCustomerLabel(c),
+      subtitle: details || c.email || c.customer_type || 'Customer',
+    };
+  });
+
+  const productPickerOptions: PickerOption[] = products.map((p) => {
+    const rate = getProductRate(p);
+    const unit = getProductUnit(p);
+    const gst = Number(p.tax_rate || 0);
+    return {
+      value: String(p.id),
+      label: getProductLabel(p),
+      subtitle: `${formatMoney(rate, currency)} / ${unit} · GST ${gst}%${p.sku ? ` · ${p.sku}` : ''}`,
+    };
+  });
+
+  const selectedCustomerObj = customers.find((c) => c.id === selectedCustomerId);
+  const selectedProductObj = products.find((p) => p.id === selectedProductId);
+
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       <View style={styles.topBar}>
-        <View style={styles.searchBox}>
-          <Search size={16} color={COLORS.muted} />
+        <View
+          style={[
+            styles.searchBox,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Search size={16} color={colors.muted} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: colors.text }]}
             value={query}
             onChangeText={setQuery}
             placeholder="Search invoice # or customer..."
-            placeholderTextColor={COLORS.muted}
+            placeholderTextColor={colors.muted}
           />
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={openCreateModal}>
-          <Plus size={18} color="#FFFFFF" />
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={openCreateModal}
+        >
+          <Plus size={18} color={colors.primaryFg} />
         </TouchableOpacity>
       </View>
 
@@ -408,10 +507,20 @@ export function InvoicesScreen({
             return (
               <TouchableOpacity
                 key={st}
-                style={[styles.filterChip, active && styles.filterChipActive]}
+                style={[
+                  styles.filterChip,
+                  { backgroundColor: colors.card, borderColor: colors.border },
+                  active && { backgroundColor: colors.primary, borderColor: colors.primary },
+                ]}
                 onPress={() => setStatusFilter(st)}
               >
-                <Text style={[styles.filterText, active && styles.filterTextActive]}>
+                <Text
+                  style={[
+                    styles.filterText,
+                    { color: colors.muted },
+                    active && { color: colors.primaryFg },
+                  ]}
+                >
                   {st.replace('_', ' ')}
                 </Text>
               </TouchableOpacity>
@@ -421,14 +530,24 @@ export function InvoicesScreen({
       </View>
 
       {listError && (
-        <View style={{ marginHorizontal: 14, marginBottom: 8, padding: 10, borderRadius: 10, backgroundColor: COLORS.dangerSoft }}>
-          <Text style={{ fontSize: 12, color: COLORS.danger, fontWeight: '600' }}>{listError}</Text>
+        <View
+          style={{
+            marginHorizontal: 14,
+            marginBottom: 8,
+            padding: 10,
+            borderRadius: 10,
+            backgroundColor: colors.dangerSoft,
+          }}
+        >
+          <Text style={{ fontSize: 12, color: colors.danger, fontWeight: '600' }}>
+            {listError}
+          </Text>
         </View>
       )}
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
         <FlatList
@@ -442,24 +561,33 @@ export function InvoicesScreen({
                 setRefreshing(true);
                 loadInvoices();
               }}
-              tintColor={COLORS.primary}
+              tintColor={colors.primary}
             />
           }
           ListEmptyComponent={
             <View style={styles.center}>
-              <FileText size={30} color={COLORS.muted} />
-              <Text style={styles.emptyTitle}>No invoices found</Text>
-              <Text style={styles.emptySub}>Tap + in the top right to create an invoice.</Text>
+              <FileText size={30} color={colors.muted} />
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>No invoices found</Text>
+              <Text style={[styles.emptySub, { color: colors.muted }]}>
+                Tap + in the top right to create an invoice.
+              </Text>
             </View>
           }
           renderItem={({ item }) => {
             const st = String(item.status || 'ISSUED').toUpperCase();
             return (
-              <TouchableOpacity style={styles.card} onPress={() => openInvoiceDetail(item.id)}>
+              <TouchableOpacity
+                style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+                onPress={() => openInvoiceDetail(item.id)}
+              >
                 <View style={styles.cardLeft}>
-                  <Text style={styles.invNum}>{item.invoice_number}</Text>
-                  <Text style={styles.custName}>{item.customer_name}</Text>
-                  <Text style={styles.dateText}>
+                  <Text style={[styles.invNum, { color: colors.primary }]}>
+                    {item.invoice_number}
+                  </Text>
+                  <Text style={[styles.custName, { color: colors.text }]}>
+                    {item.customer_name}
+                  </Text>
+                  <Text style={[styles.dateText, { color: colors.muted }]}>
                     Issued {formatShortDate(item.issue_date)}
                     {Number(item.balance_due || 0) > 0
                       ? ` · Due ${formatMoney(item.balance_due, currency)}`
@@ -467,18 +595,22 @@ export function InvoicesScreen({
                   </Text>
                 </View>
                 <View style={styles.cardRight}>
-                  <Text style={styles.amount}>{formatMoney(item.grand_total ?? 0, currency)}</Text>
+                  <Text style={[styles.amount, { color: colors.text }]}>
+                    {formatMoney(item.grand_total ?? 0, currency)}
+                  </Text>
                   <View
                     style={[
                       styles.badge,
                       st === 'PAID'
-                        ? { backgroundColor: COLORS.primarySoft }
+                        ? { backgroundColor: colors.primarySoft }
                         : st === 'OVERDUE' || st === 'CANCELLED'
-                        ? { backgroundColor: COLORS.dangerSoft }
-                        : { backgroundColor: COLORS.warningSoft },
+                        ? { backgroundColor: colors.dangerSoft }
+                        : { backgroundColor: colors.warningSoft },
                     ]}
                   >
-                    <Text style={styles.badgeText}>{st.replace('_', ' ')}</Text>
+                    <Text style={[styles.badgeText, { color: colors.text }]}>
+                      {st.replace('_', ' ')}
+                    </Text>
                   </View>
                 </View>
               </TouchableOpacity>
@@ -493,69 +625,88 @@ export function InvoicesScreen({
         animationType="slide"
         onRequestClose={() => setDetailInvoice(null)}
       >
-        <SafeAreaView style={styles.modalWrap} edges={['top', 'bottom']}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>
+        <SafeAreaView style={[styles.modalWrap, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+          <View
+            style={[
+              styles.modalHeader,
+              { backgroundColor: colors.card, borderBottomColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
               {detailInvoice?.invoice_number || 'Invoice Details'}
             </Text>
             <TouchableOpacity onPress={() => setDetailInvoice(null)}>
-              <X size={22} color={COLORS.text} />
+              <X size={22} color={colors.text} />
             </TouchableOpacity>
           </View>
 
           {detailLoading ? (
             <View style={styles.center}>
-              <ActivityIndicator color={COLORS.primary} />
+              <ActivityIndicator color={colors.primary} />
             </View>
           ) : detailInvoice ? (
             <ScrollView style={styles.modalBody} contentContainerStyle={{ paddingBottom: 36, gap: 12 }}>
-              <View style={styles.detailCard}>
+              <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <View style={styles.detailTop}>
-                  <View>
-                    <Text style={styles.detailSub}>{detailInvoice.customer_name}</Text>
+                  <View style={{ flex: 1, paddingRight: 8 }}>
+                    <Text style={[styles.detailSub, { color: colors.text }]}>
+                      {detailInvoice.customer_name}
+                    </Text>
                     {detailInvoice.customer_phone ? (
-                      <Text style={styles.metaSmall}>{detailInvoice.customer_phone}</Text>
+                      <Text style={[styles.metaSmall, { color: colors.muted }]}>
+                        {detailInvoice.customer_phone}
+                      </Text>
                     ) : null}
                     {detailInvoice.customer_gstin ? (
-                      <Text style={styles.metaSmall}>GSTIN: {detailInvoice.customer_gstin}</Text>
+                      <Text style={[styles.metaSmall, { color: colors.muted }]}>
+                        GSTIN: {detailInvoice.customer_gstin}
+                      </Text>
                     ) : null}
                   </View>
-                  <View style={styles.badge}>
-                    <Text style={styles.badgeText}>{String(detailInvoice.status || 'ISSUED')}</Text>
+                  <View style={[styles.badge, { backgroundColor: colors.primarySoft }]}>
+                    <Text style={[styles.badgeText, { color: colors.text }]}>
+                      {String(detailInvoice.status || 'ISSUED')}
+                    </Text>
                   </View>
                 </View>
                 <View style={styles.splitDates}>
-                  <Text style={styles.metaSmall}>
+                  <Text style={[styles.metaSmall, { color: colors.muted }]}>
                     Issue: {formatShortDate(detailInvoice.issue_date)}
                   </Text>
-                  <Text style={styles.metaSmall}>
+                  <Text style={[styles.metaSmall, { color: colors.muted }]}>
                     Due: {formatShortDate(detailInvoice.due_date)}
                   </Text>
                 </View>
                 {detailInvoice.billing_address ? (
-                  <Text style={styles.metaSmall}>{detailInvoice.billing_address}</Text>
+                  <Text style={[styles.metaSmall, { color: colors.muted }]}>
+                    {detailInvoice.billing_address}
+                  </Text>
                 ) : null}
               </View>
 
-              <View style={styles.detailCard}>
-                <Text style={styles.sectionHeading}>Line Items ({detailItems.length})</Text>
+              <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                <Text style={[styles.sectionHeading, { color: colors.text }]}>
+                  Line Items ({detailItems.length})
+                </Text>
                 {detailItems.length === 0 ? (
-                  <Text style={styles.metaSmall}>No itemized lines recorded.</Text>
+                  <Text style={[styles.metaSmall, { color: colors.muted }]}>
+                    No itemized lines recorded.
+                  </Text>
                 ) : (
                   detailItems.map((it: any, idx: number) => (
-                    <View key={idx} style={styles.itemLine}>
+                    <View key={idx} style={[styles.itemLine, { borderTopColor: colors.divider }]}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.itemLineName}>
+                        <Text style={[styles.itemLineName, { color: colors.text }]}>
                           {it.productName || it.product_name || it.name || 'Item'}
                         </Text>
-                        <Text style={styles.metaSmall}>
+                        <Text style={[styles.metaSmall, { color: colors.muted }]}>
                           Qty {it.quantity} × {formatMoney(it.unitPrice ?? it.unit_price ?? 0, currency)}
                           {Number(it.taxPercent ?? it.taxRate ?? it.tax_rate ?? 0) > 0
                             ? ` (+${it.taxPercent ?? it.taxRate ?? it.tax_rate}% GST)`
                             : ''}
                         </Text>
                       </View>
-                      <Text style={styles.itemLineAmt}>
+                      <Text style={[styles.itemLineAmt, { color: colors.text }]}>
                         {formatMoney(
                           it.lineTotal ??
                             it.line_total ??
@@ -568,7 +719,7 @@ export function InvoicesScreen({
                 )}
               </View>
 
-              <View style={styles.detailCard}>
+              <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <DetailRow
                   label="Subtotal"
                   value={formatMoney(detailInvoice.subtotal ?? 0, currency)}
@@ -585,28 +736,30 @@ export function InvoicesScreen({
                 <DetailRow
                   label="Amount Paid"
                   value={formatMoney(detailInvoice.amount_paid ?? 0, currency)}
-                  color={COLORS.primary}
+                  color={colors.primary}
                 />
                 <DetailRow
                   label="Balance Due"
                   value={formatMoney(detailInvoice.balance_due ?? 0, currency)}
                   bold
-                  color={Number(detailInvoice.balance_due || 0) > 0 ? COLORS.warning : COLORS.primary}
+                  color={Number(detailInvoice.balance_due || 0) > 0 ? colors.warning : colors.primary}
                 />
               </View>
 
               {Array.isArray(detailInvoice.payments) && detailInvoice.payments.length > 0 && (
-                <View style={styles.detailCard}>
-                  <Text style={styles.sectionHeading}>Linked Payments</Text>
+                <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
+                  <Text style={[styles.sectionHeading, { color: colors.text }]}>Linked Payments</Text>
                   {detailInvoice.payments.map((p: any) => (
-                    <View key={p.id} style={styles.itemLine}>
+                    <View key={p.id} style={[styles.itemLine, { borderTopColor: colors.divider }]}>
                       <View>
-                        <Text style={styles.itemLineName}>{p.payment_number}</Text>
-                        <Text style={styles.metaSmall}>
+                        <Text style={[styles.itemLineName, { color: colors.text }]}>
+                          {p.payment_number}
+                        </Text>
+                        <Text style={[styles.metaSmall, { color: colors.muted }]}>
                           {p.payment_method} · {formatShortDate(p.payment_date)}
                         </Text>
                       </View>
-                      <Text style={[styles.itemLineAmt, { color: COLORS.primary }]}>
+                      <Text style={[styles.itemLineAmt, { color: colors.primary }]}>
                         {formatMoney(p.allocated_amount ?? p.total_payment_amount, currency)}
                       </Text>
                     </View>
@@ -617,14 +770,14 @@ export function InvoicesScreen({
               {Number(detailInvoice.balance_due || 0) > 0 &&
                 detailInvoice.status !== 'CANCELLED' && (
                   <TouchableOpacity
-                    style={styles.payBtn}
+                    style={[styles.payBtn, { backgroundColor: colors.primary }]}
                     onPress={() => {
                       setPayAmount(String(detailInvoice.balance_due));
                       setPayModalOpen(true);
                     }}
                   >
-                    <CreditCard size={16} color="#FFFFFF" />
-                    <Text style={styles.saveBtnText}>
+                    <CreditCard size={16} color={colors.primaryFg} />
+                    <Text style={[styles.saveBtnText, { color: colors.primaryFg }]}>
                       Record Payment ({formatMoney(detailInvoice.balance_due, currency)})
                     </Text>
                   </TouchableOpacity>
@@ -632,16 +785,22 @@ export function InvoicesScreen({
 
               <View style={styles.actionRow2}>
                 {detailInvoice.status !== 'CANCELLED' && (
-                  <TouchableOpacity style={styles.outlineDangerBtn} onPress={handleCancelInvoice}>
-                    <Ban size={15} color={COLORS.warning} />
-                    <Text style={[styles.outlineBtnText, { color: COLORS.warning }]}>
+                  <TouchableOpacity
+                    style={[styles.outlineDangerBtn, { backgroundColor: colors.warningSoft }]}
+                    onPress={handleCancelInvoice}
+                  >
+                    <Ban size={15} color={colors.warning} />
+                    <Text style={[styles.outlineBtnText, { color: colors.warning }]}>
                       Cancel Invoice
                     </Text>
                   </TouchableOpacity>
                 )}
-                <TouchableOpacity style={styles.deleteBtn} onPress={handleDeleteInvoice}>
-                  <Trash2 size={15} color={COLORS.danger} />
-                  <Text style={[styles.outlineBtnText, { color: COLORS.danger }]}>Delete</Text>
+                <TouchableOpacity
+                  style={[styles.deleteBtn, { backgroundColor: colors.dangerSoft }]}
+                  onPress={handleDeleteInvoice}
+                >
+                  <Trash2 size={15} color={colors.danger} />
+                  <Text style={[styles.outlineBtnText, { color: colors.danger }]}>Delete</Text>
                 </TouchableOpacity>
               </View>
             </ScrollView>
@@ -655,24 +814,40 @@ export function InvoicesScreen({
             onRequestClose={() => setPayModalOpen(false)}
           >
             <View style={styles.overlayBackdrop}>
-              <View style={styles.overlayCard}>
-                <Text style={styles.modalTitle}>Record Payment</Text>
-                <Text style={styles.label}>Amount ({currency})</Text>
+              <View style={[styles.overlayCard, { backgroundColor: colors.card }]}>
+                <Text style={[styles.modalTitle, { color: colors.text }]}>Record Payment</Text>
+                <Text style={[styles.label, { color: colors.text }]}>Amount ({currency})</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[
+                    styles.input,
+                    { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+                  ]}
                   value={payAmount}
                   onChangeText={setPayAmount}
                   keyboardType="numeric"
                 />
-                <Text style={styles.label}>Method</Text>
+                <Text style={[styles.label, { color: colors.text }]}>Method</Text>
                 <View style={styles.rateRow}>
                   {(['UPI', 'BANK_TRANSFER', 'CASH'] as const).map((m) => (
                     <TouchableOpacity
                       key={m}
-                      style={[styles.chip, payMethod === m && styles.chipActive]}
+                      style={[
+                        styles.chip,
+                        { backgroundColor: colors.inputBg, borderColor: colors.border },
+                        payMethod === m && {
+                          backgroundColor: colors.primary,
+                          borderColor: colors.primary,
+                        },
+                      ]}
                       onPress={() => setPayMethod(m)}
                     >
-                      <Text style={[styles.chipText, payMethod === m && styles.chipTextActive]}>
+                      <Text
+                        style={[
+                          styles.chipText,
+                          { color: colors.text },
+                          payMethod === m && { color: colors.primaryFg },
+                        ]}
+                      >
                         {m.replace('_', ' ')}
                       </Text>
                     </TouchableOpacity>
@@ -680,17 +855,30 @@ export function InvoicesScreen({
                 </View>
                 <View style={styles.overlayBtns}>
                   <TouchableOpacity
-                    style={[styles.chip, { flex: 1, alignItems: 'center' }]}
+                    style={[
+                      styles.chip,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                      },
+                    ]}
                     onPress={() => setPayModalOpen(false)}
                   >
-                    <Text style={styles.chipText}>Cancel</Text>
+                    <Text style={[styles.chipText, { color: colors.text }]}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                    style={[styles.saveBtn, { flex: 1, marginTop: 0, height: 40 }]}
+                    style={[
+                      styles.saveBtn,
+                      { flex: 1, marginTop: 0, height: 40, backgroundColor: colors.primary },
+                    ]}
                     onPress={handleRecordInvoicePayment}
                     disabled={payBusy}
                   >
-                    <Text style={styles.saveBtnText}>{payBusy ? 'Saving...' : 'Confirm'}</Text>
+                    <Text style={[styles.saveBtnText, { color: colors.primaryFg }]}>
+                      {payBusy ? 'Saving...' : 'Confirm'}
+                    </Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -705,15 +893,20 @@ export function InvoicesScreen({
         animationType="slide"
         onRequestClose={() => setCreateOpen(false)}
       >
-        <SafeAreaView style={styles.modalWrap} edges={['top', 'bottom']}>
+        <SafeAreaView style={[styles.modalWrap, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>New Invoice</Text>
+            <View
+              style={[
+                styles.modalHeader,
+                { backgroundColor: colors.card, borderBottomColor: colors.border },
+              ]}
+            >
+              <Text style={[styles.modalTitle, { color: colors.text }]}>New Invoice</Text>
               <TouchableOpacity onPress={() => setCreateOpen(false)}>
-                <X size={22} color={COLORS.text} />
+                <X size={22} color={colors.text} />
               </TouchableOpacity>
             </View>
 
@@ -724,142 +917,210 @@ export function InvoicesScreen({
             >
               {catalogLoading && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <ActivityIndicator size="small" color={COLORS.primary} />
-                  <Text style={styles.helperText}>Loading saved customers and products...</Text>
+                  <ActivityIndicator size="small" color={colors.primary} />
+                  <Text style={[styles.helperText, { color: colors.muted }]}>
+                    Loading saved customers and products...
+                  </Text>
                 </View>
               )}
               {catalogError && (
-                <Text style={[styles.helperText, { color: COLORS.danger }]}>{catalogError}</Text>
+                <Text style={[styles.helperText, { color: colors.danger }]}>{catalogError}</Text>
               )}
-              <Text style={styles.label}>Customer *</Text>
-              {customers.length > 0 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                  {customers.map((c) => {
-                    const label = c.display_name || c.legal_name || c.name || 'Customer';
-                    const active = selectedCustomerId === c.id;
-                    return (
-                      <TouchableOpacity
-                        key={c.id}
-                        style={[styles.chip, active && styles.chipActive]}
-                        onPress={() => {
-                          setSelectedCustomerId(c.id);
-                          setCustomerNameInput(label);
-                        }}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              ) : (
-                <Text style={styles.helperText}>
-                  No saved customers yet — type a customer name below (or add in Catalog).
+
+              {/* CUSTOMER DROPDOWN + CREATE NEW */}
+              <View style={styles.fieldHeaderRow}>
+                <Text style={[styles.label, { color: colors.text, marginTop: 6, marginBottom: 0 }]}>
+                  Customer *
                 </Text>
-              )}
+                <TouchableOpacity
+                  style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
+                  onPress={() => transitionSubModal('customerForm')}
+                >
+                  <UserPlus size={12} color={colors.primary} />
+                  <Text style={[styles.inlineNewText, { color: colors.primary }]}>
+                    + New Customer
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <DropdownButton
+                valueText={
+                  selectedCustomerObj
+                    ? `${getCustomerLabel(selectedCustomerObj)}${
+                        selectedCustomerObj.phone ? ` · ${selectedCustomerObj.phone}` : ''
+                      }`
+                    : ''
+                }
+                placeholder={
+                  customers.length > 0
+                    ? 'Choose existing customer...'
+                    : 'No saved customers — tap + New Customer'
+                }
+                onPress={() => transitionSubModal('customerPicker')}
+              />
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  {
+                    marginTop: 8,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
                 value={customerNameInput}
                 onChangeText={(v) => {
                   setCustomerNameInput(v);
-                  setSelectedCustomerId('');
+                  if (!selectedCustomerObj || getCustomerLabel(selectedCustomerObj) !== v) {
+                    setSelectedCustomerId('');
+                  }
                 }}
-                placeholder="Customer / Business name"
-                placeholderTextColor={COLORS.muted}
+                placeholder="Or type walk-in customer / business name"
+                placeholderTextColor={colors.muted}
               />
 
-              <Text style={styles.label}>Product / Item *</Text>
-              {products.length > 0 ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                  {products.map((p) => {
-                    const label = p.name || p.product_name || 'Item';
-                    const active = selectedProductId === p.id;
-                    return (
-                      <TouchableOpacity
-                        key={p.id}
-                        style={[styles.chip, active && styles.chipActive]}
-                        onPress={() => {
-                          setSelectedProductId(p.id);
-                          setItemNameInput(label);
-                          setRateInput(String(p.selling_price ?? p.unit_rate ?? 0));
-                          setTaxRateInput(Number(p.tax_rate || 0));
-                        }}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {label} ({formatMoney(p.selling_price ?? 0, currency)})
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              ) : (
-                <Text style={styles.helperText}>
-                  No saved products yet — type an item name and rate below.
+              {/* PRODUCT DROPDOWN + CREATE NEW */}
+              <View style={[styles.fieldHeaderRow, { marginTop: 14 }]}>
+                <Text style={[styles.label, { color: colors.text, marginTop: 0, marginBottom: 0 }]}>
+                  Product / Item *
                 </Text>
-              )}
+                <TouchableOpacity
+                  style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
+                  onPress={() => transitionSubModal('productForm')}
+                >
+                  <PackagePlus size={12} color={colors.primary} />
+                  <Text style={[styles.inlineNewText, { color: colors.primary }]}>
+                    + New Product
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <DropdownButton
+                valueText={
+                  selectedProductObj
+                    ? `${getProductLabel(selectedProductObj)} (${formatMoney(
+                        getProductRate(selectedProductObj),
+                        currency
+                      )} / ${getProductUnit(selectedProductObj)})`
+                    : ''
+                }
+                placeholder={
+                  products.length > 0
+                    ? 'Choose existing product...'
+                    : 'No saved products — tap + New Product'
+                }
+                onPress={() => transitionSubModal('productPicker')}
+              />
 
               <TextInput
-                style={styles.input}
+                style={[
+                  styles.input,
+                  {
+                    marginTop: 8,
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
                 value={itemNameInput}
                 onChangeText={(v) => {
                   setItemNameInput(v);
                   if (!v) setSelectedProductId('');
                 }}
-                placeholder="Item / service name"
-                placeholderTextColor={COLORS.muted}
+                placeholder="Item / service description"
+                placeholderTextColor={colors.muted}
               />
 
               <View style={styles.row2}>
                 <View style={styles.col}>
-                  <Text style={styles.label}>Quantity</Text>
+                  <Text style={[styles.label, { color: colors.text }]}>Quantity</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                      },
+                    ]}
                     value={qtyInput}
                     onChangeText={setQtyInput}
                     keyboardType="numeric"
                   />
                 </View>
                 <View style={styles.col}>
-                  <Text style={styles.label}>Unit Price ({currency})</Text>
+                  <Text style={[styles.label, { color: colors.text }]}>Unit Price ({currency})</Text>
                   <TextInput
-                    style={styles.input}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                      },
+                    ]}
                     value={rateInput}
                     onChangeText={setRateInput}
                     keyboardType="numeric"
                     placeholder="0.00"
-                    placeholderTextColor={COLORS.muted}
+                    placeholderTextColor={colors.muted}
                   />
                 </View>
               </View>
 
-              <Text style={styles.label}>GST Rate (%)</Text>
+              <Text style={[styles.label, { color: colors.text }]}>GST Rate (%)</Text>
               <View style={styles.rateRow}>
                 {GST_RATES.map((r) => (
                   <TouchableOpacity
                     key={r}
-                    style={[styles.chip, taxRateInput === r && styles.chipActive]}
+                    style={[
+                      styles.chip,
+                      { backgroundColor: colors.card, borderColor: colors.border },
+                      taxRateInput === r && {
+                        backgroundColor: colors.primary,
+                        borderColor: colors.primary,
+                      },
+                    ]}
                     onPress={() => setTaxRateInput(r)}
                   >
-                    <Text style={[styles.chipText, taxRateInput === r && styles.chipTextActive]}>
+                    <Text
+                      style={[
+                        styles.chipText,
+                        { color: colors.text },
+                        taxRateInput === r && { color: colors.primaryFg },
+                      ]}
+                    >
                       {r}%
                     </Text>
                   </TouchableOpacity>
                 ))}
               </View>
 
-              <TouchableOpacity style={styles.addLineBtn} onPress={addDraftLine}>
-                <Plus size={15} color={COLORS.primary} />
-                <Text style={styles.addLineText}>Add Item to Invoice ({lineItems.length} added)</Text>
+              <TouchableOpacity
+                style={[
+                  styles.addLineBtn,
+                  { borderColor: colors.primary, backgroundColor: colors.primarySoft },
+                ]}
+                onPress={addDraftLine}
+              >
+                <Plus size={15} color={colors.primary} />
+                <Text style={[styles.addLineText, { color: colors.primary }]}>
+                  Add Item to Invoice ({lineItems.length} added)
+                </Text>
               </TouchableOpacity>
 
               {lineItems.length > 0 && (
-                <View style={styles.detailCard}>
+                <View
+                  style={[
+                    styles.detailCard,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                  ]}
+                >
                   {lineItems.map((it, idx) => (
-                    <View key={idx} style={styles.itemLine}>
+                    <View key={idx} style={[styles.itemLine, { borderTopColor: colors.divider }]}>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.itemLineName}>{it.productName}</Text>
-                        <Text style={styles.metaSmall}>
+                        <Text style={[styles.itemLineName, { color: colors.text }]}>
+                          {it.productName}
+                        </Text>
+                        <Text style={[styles.metaSmall, { color: colors.muted }]}>
                           {it.quantity} × {formatMoney(it.unitPrice, currency)} (+{it.taxRate}% GST)
                         </Text>
                       </View>
@@ -868,7 +1129,7 @@ export function InvoicesScreen({
                           setLineItems((prev) => prev.filter((_, index) => index !== idx))
                         }
                       >
-                        <X size={16} color={COLORS.danger} />
+                        <X size={16} color={colors.danger} />
                       </TouchableOpacity>
                     </View>
                   ))}
@@ -877,59 +1138,142 @@ export function InvoicesScreen({
 
               <View style={styles.row2}>
                 <View style={styles.col}>
-                  <Text style={styles.label}>Amount Paid Now ({currency})</Text>
+                  <Text style={[styles.label, { color: colors.text }]}>
+                    Amount Paid Now ({currency})
+                  </Text>
                   <TextInput
-                    style={styles.input}
+                    style={[
+                      styles.input,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                      },
+                    ]}
                     value={amountPaidInput}
                     onChangeText={setAmountPaidInput}
                     keyboardType="numeric"
                     placeholder="0 (Optional)"
-                    placeholderTextColor={COLORS.muted}
+                    placeholderTextColor={colors.muted}
                   />
                 </View>
                 <View style={styles.col}>
-                  <Text style={styles.label}>Payment Mode</Text>
+                  <Text style={[styles.label, { color: colors.text }]}>Payment Mode</Text>
                   <TouchableOpacity
-                    style={[styles.input, { justifyContent: 'center' }]}
+                    style={[
+                      styles.input,
+                      {
+                        justifyContent: 'center',
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                      },
+                    ]}
                     onPress={() =>
                       setPaymentModeInput((m) =>
                         m === 'UPI' ? 'BANK_TRANSFER' : m === 'BANK_TRANSFER' ? 'CASH' : 'UPI'
                       )
                     }
                   >
-                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.text }}>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
                       {paymentModeInput.replace('_', ' ')} (Tap)
                     </Text>
                   </TouchableOpacity>
                 </View>
               </View>
 
-              <View style={[styles.detailCard, { marginTop: 14 }]}>
+              <View
+                style={[
+                  styles.detailCard,
+                  { marginTop: 14, backgroundColor: colors.card, borderColor: colors.border },
+                ]}
+              >
                 <DetailRow label="Subtotal" value={formatMoney(subtotalPreview, currency)} />
                 <DetailRow label="Estimated GST" value={formatMoney(taxPreview, currency)} />
                 <DetailRow
                   label="Estimated Total"
                   value={formatMoney(grandTotalPreview, currency)}
                   bold
-                  color={COLORS.primary}
+                  color={colors.primary}
                 />
               </View>
 
               <TouchableOpacity
-                style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+                style={[styles.saveBtn, { backgroundColor: colors.primary }, saving && { opacity: 0.7 }]}
                 onPress={handleCreateInvoice}
                 disabled={saving}
               >
                 {saving ? (
-                  <ActivityIndicator color="#FFFFFF" />
+                  <ActivityIndicator color={colors.primaryFg} />
                 ) : (
-                  <Text style={styles.saveBtnText}>Issue Invoice</Text>
+                  <Text style={[styles.saveBtnText, { color: colors.primaryFg }]}>
+                    Issue Invoice
+                  </Text>
                 )}
               </TouchableOpacity>
             </ScrollView>
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
+
+      {/* SUB-MODALS: CUSTOMER & PRODUCT PICKERS + INLINE CREATE FORMS */}
+      <SearchablePickerModal
+        visible={subModal === 'customerPicker'}
+        title="Select Customer"
+        searchPlaceholder="Search by customer name, phone or city..."
+        options={customerPickerOptions}
+        selectedValue={selectedCustomerId}
+        emptyText="No customers saved yet."
+        createNewLabel="New Customer"
+        onCreateNew={() => transitionSubModal('customerForm')}
+        onSelect={(opt) => {
+          const found = customers.find((c) => String(c.id) === opt.value);
+          if (found) applySelectedCustomer(found);
+        }}
+        onClose={() => setSubModal(null)}
+      />
+
+      <SearchablePickerModal
+        visible={subModal === 'productPicker'}
+        title="Select Product"
+        searchPlaceholder="Search by product name or SKU..."
+        options={productPickerOptions}
+        selectedValue={selectedProductId}
+        emptyText="No products saved yet."
+        createNewLabel="New Product"
+        onCreateNew={() => transitionSubModal('productForm')}
+        onSelect={(opt) => {
+          const found = products.find((p) => String(p.id) === opt.value);
+          if (found) applySelectedProduct(found);
+        }}
+        onClose={() => setSubModal(null)}
+      />
+
+      <CustomerFormModal
+        visible={subModal === 'customerForm'}
+        onClose={() => setSubModal(null)}
+        onSaved={(savedCustomer) => {
+          setCustomers((prev) => [
+            savedCustomer,
+            ...prev.filter((c) => c.id !== savedCustomer.id),
+          ]);
+          applySelectedCustomer(savedCustomer);
+          onDataChanged?.();
+        }}
+      />
+
+      <ProductFormModal
+        visible={subModal === 'productForm'}
+        currency={currency}
+        onClose={() => setSubModal(null)}
+        onSaved={(savedProduct) => {
+          setProducts((prev) => [
+            savedProduct,
+            ...prev.filter((p) => p.id !== savedProduct.id),
+          ]);
+          applySelectedProduct(savedProduct);
+          onDataChanged?.();
+        }}
+      />
     </View>
   );
 }
@@ -945,14 +1289,22 @@ function DetailRow({
   bold?: boolean;
   color?: string;
 }) {
+  const { colors } = useAppTheme();
   return (
     <View style={styles.detailRow}>
-      <Text style={[styles.detailRowLabel, bold && { fontWeight: '700', color: COLORS.text }]}>
+      <Text
+        style={[
+          styles.detailRowLabel,
+          { color: colors.muted },
+          bold && { fontWeight: '700', color: colors.text },
+        ]}
+      >
         {label}
       </Text>
       <Text
         style={[
           styles.detailRowVal,
+          { color: colors.text },
           bold && { fontSize: 15, fontWeight: '800' },
           color ? { color } : null,
         ]}
@@ -964,26 +1316,23 @@ function DetailRow({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.bg },
+  screen: { flex: 1 },
   topBar: { flexDirection: 'row', gap: 10, padding: 14, paddingBottom: 8 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 12,
     height: 42,
   },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.text },
+  searchInput: { flex: 1, fontSize: 13 },
   addBtn: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -992,80 +1341,79 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
   },
-  filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  filterText: { fontSize: 11, fontWeight: '700', color: COLORS.muted },
-  filterTextActive: { color: '#FFFFFF' },
+  filterText: { fontSize: 11, fontWeight: '700' },
   listContent: { padding: 14, paddingTop: 4, gap: 10 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 6 },
-  emptyTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  emptySub: { fontSize: 12, color: COLORS.muted, textAlign: 'center' },
+  emptyTitle: { fontSize: 15, fontWeight: '700' },
+  emptySub: { fontSize: 12, textAlign: 'center' },
   card: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
   },
   cardLeft: { flex: 1, paddingRight: 8 },
-  invNum: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
-  custName: { fontSize: 14, fontWeight: '600', color: COLORS.text, marginTop: 2 },
-  dateText: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
+  invNum: { fontSize: 13, fontWeight: '800' },
+  custName: { fontSize: 14, fontWeight: '600', marginTop: 2 },
+  dateText: { fontSize: 11, marginTop: 3 },
   cardRight: { alignItems: 'flex-end', justifyContent: 'space-between' },
-  amount: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  amount: { fontSize: 15, fontWeight: '800' },
   badge: {
-    backgroundColor: COLORS.primarySoft,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     alignSelf: 'flex-start',
   },
-  badgeText: { fontSize: 10, fontWeight: '800', color: COLORS.text },
-  modalWrap: { flex: 1, backgroundColor: COLORS.bg },
+  badgeText: { fontSize: 10, fontWeight: '800' },
+  modalWrap: { flex: 1 },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: COLORS.card,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  modalTitle: { fontSize: 17, fontWeight: '800' },
   modalBody: { flex: 1, padding: 16 },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.text, marginTop: 14, marginBottom: 6 },
-  helperText: { fontSize: 11, color: COLORS.muted, marginBottom: 6 },
-  chipRow: { flexDirection: 'row', marginBottom: 8 },
+  fieldHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 6,
+    marginBottom: 6,
+  },
+  inlineNewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  inlineNewText: { fontSize: 11.5, fontWeight: '700' },
+  label: { fontSize: 12, fontWeight: '700', marginTop: 14, marginBottom: 6 },
+  helperText: { fontSize: 11, marginBottom: 6 },
   rateRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 6 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     marginRight: 6,
   },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.text },
-  chipTextActive: { color: '#FFFFFF' },
+  chipText: { fontSize: 12, fontWeight: '600' },
   row2: { flexDirection: 'row', gap: 12 },
   col: { flex: 1 },
   input: {
     height: 44,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 14,
-    color: COLORS.text,
   },
   addLineBtn: {
     flexDirection: 'row',
@@ -1073,56 +1421,49 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 6,
     borderWidth: 1,
-    borderColor: COLORS.primary,
     borderStyle: 'dashed',
     borderRadius: 10,
     paddingVertical: 10,
     marginTop: 10,
     marginBottom: 10,
-    backgroundColor: '#ECFDF5',
   },
-  addLineText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  addLineText: { fontSize: 12, fontWeight: '700' },
   saveBtn: {
-    backgroundColor: COLORS.primary,
     borderRadius: 12,
     height: 46,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 18,
   },
-  saveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  saveBtnText: { fontSize: 15, fontWeight: '700' },
   detailCard: {
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
     gap: 8,
   },
   detailTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  detailSub: { fontSize: 16, fontWeight: '800', color: COLORS.text },
-  metaSmall: { fontSize: 12, color: COLORS.muted, marginTop: 2 },
+  detailSub: { fontSize: 16, fontWeight: '800' },
+  metaSmall: { fontSize: 12, marginTop: 2 },
   splitDates: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
-  sectionHeading: { fontSize: 13, fontWeight: '800', color: COLORS.text },
+  sectionHeading: { fontSize: 13, fontWeight: '800' },
   itemLine: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingVertical: 6,
     borderTopWidth: 1,
-    borderTopColor: '#EEF4F1',
   },
-  itemLineName: { fontSize: 13, fontWeight: '700', color: COLORS.text },
-  itemLineAmt: { fontSize: 13, fontWeight: '800', color: COLORS.text },
+  itemLineName: { fontSize: 13, fontWeight: '700' },
+  itemLineAmt: { fontSize: 13, fontWeight: '800' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
-  detailRowLabel: { fontSize: 12, color: COLORS.muted },
-  detailRowVal: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  detailRowLabel: { fontSize: 12 },
+  detailRowVal: { fontSize: 13, fontWeight: '700' },
   payBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.primary,
     borderRadius: 12,
     paddingVertical: 13,
   },
@@ -1133,7 +1474,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.warningSoft,
     borderRadius: 12,
     paddingVertical: 12,
   },
@@ -1143,7 +1483,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.dangerSoft,
     borderRadius: 12,
     paddingVertical: 12,
   },
@@ -1155,7 +1494,6 @@ const styles = StyleSheet.create({
     padding: 20,
   },
   overlayCard: {
-    backgroundColor: COLORS.card,
     borderRadius: 16,
     padding: 18,
     gap: 8,

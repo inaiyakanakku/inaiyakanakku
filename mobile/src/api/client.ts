@@ -11,6 +11,7 @@ export interface MobileUser {
   id: string;
   email: string;
   displayName: string;
+  imageUrl?: string | null;
   status: string;
 }
 

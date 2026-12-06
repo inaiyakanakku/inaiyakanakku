@@ -13,9 +13,15 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CreditCard, Plus, Search, Trash2, X } from 'lucide-react-native';
+import { CreditCard, Plus, Search, Trash2, UserPlus, X } from 'lucide-react-native';
 import { apiRequest, extractArray, MobileCompany } from '../api/client';
-import { COLORS, formatMoney, formatShortDate } from '../theme';
+import { formatMoney, formatShortDate, useAppTheme } from '../theme';
+import {
+  CustomerFormModal,
+  DropdownButton,
+  PickerOption,
+  SearchablePickerModal,
+} from '../components/QuickForms';
 
 interface PaymentsScreenProps {
   company: MobileCompany;
@@ -25,11 +31,15 @@ interface PaymentsScreenProps {
 
 const METHODS = ['UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'CHEQUE'] as const;
 
+type PaymentSubModal = null | 'customerPicker' | 'invoicePicker' | 'customerForm';
+
 export function PaymentsScreen({
   company,
   refreshSignal = 0,
   onDataChanged,
 }: PaymentsScreenProps) {
+  const { colors } = useAppTheme();
+
   const [payments, setPayments] = useState<any[]>([]);
   const [summary, setSummary] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -41,6 +51,7 @@ export function PaymentsScreen({
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [recordOpen, setRecordOpen] = useState(false);
+  const [subModal, setSubModal] = useState<PaymentSubModal>(null);
   const [customers, setCustomers] = useState<any[]>([]);
   const [openInvoices, setOpenInvoices] = useState<any[]>([]);
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>('');
@@ -53,6 +64,15 @@ export function PaymentsScreen({
   const [saving, setSaving] = useState(false);
 
   const currency = company.baseCurrency === 'INR' ? '₹' : `${company.baseCurrency} `;
+
+  const transitionSubModal = (next: PaymentSubModal) => {
+    if (subModal && next) {
+      setSubModal(null);
+      setTimeout(() => setSubModal(next), 120);
+    } else {
+      setSubModal(next);
+    }
+  };
 
   const loadPayments = useCallback(async () => {
     setListError(null);
@@ -93,10 +113,13 @@ export function PaymentsScreen({
 
   const handleOpenRecordModal = async () => {
     setRecordOpen(true);
+    setSubModal(null);
     setAmount('');
     setReferenceNumber('');
     setNotes('');
     setSelectedInvoiceId('');
+    setSelectedCustomerId('');
+    setCustomCustomerName('');
     try {
       const [cData, iData] = await Promise.all([
         apiRequest('/customers?limit=100').catch(() => []),
@@ -108,7 +131,7 @@ export function PaymentsScreen({
       setOpenInvoices(iList);
       if (cList[0]) {
         setSelectedCustomerId(cList[0].id);
-        setCustomCustomerName(cList[0].display_name || cList[0].name || '');
+        setCustomCustomerName(cList[0].display_name || cList[0].legal_name || cList[0].name || '');
       }
     } catch {
       // ignore
@@ -117,7 +140,13 @@ export function PaymentsScreen({
 
   const handleRecordPayment = async () => {
     const pickedCust = customers.find((c) => c.id === selectedCustomerId);
-    const customerName = (pickedCust?.display_name || pickedCust?.name || customCustomerName).trim();
+    const customerName = (
+      customCustomerName ||
+      pickedCust?.display_name ||
+      pickedCust?.legal_name ||
+      pickedCust?.name ||
+      ''
+    ).trim();
     const amtNum = parseFloat(amount);
     if (!customerName) {
       Alert.alert('Customer Required', 'Please select or enter a customer name.');
@@ -196,50 +225,90 @@ export function PaymentsScreen({
     );
   });
 
+  const customerPickerOptions: PickerOption[] = customers.map((c) => ({
+    value: String(c.id),
+    label: c.display_name || c.legal_name || c.name || 'Customer',
+    subtitle: [c.phone, c.billing_city].filter(Boolean).join(' · ') || c.email || undefined,
+  }));
+
+  const invoicePickerOptions: PickerOption[] = [
+    { value: '', label: 'None (Advance / On-Account Payment)', subtitle: 'Do not link to a specific invoice' },
+    ...openInvoices.map((inv) => ({
+      value: String(inv.id),
+      label: `${inv.invoice_number} · ${inv.customer_name}`,
+      subtitle: `Due ${formatMoney(inv.balance_due, currency)} of ${formatMoney(inv.grand_total, currency)}`,
+    })),
+  ];
+
+  const pickedCustomer = customers.find((c) => c.id === selectedCustomerId);
+  const pickedInvoice = openInvoices.find((i) => i.id === selectedInvoiceId);
+
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, { backgroundColor: colors.bg }]}>
       {summary && (
         <View style={styles.summaryBar}>
-          <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Total Collected</Text>
-            <Text style={styles.summaryVal}>
+          <View
+            style={[styles.summaryItem, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Text style={[styles.summaryLabel, { color: colors.muted }]}>Total Collected</Text>
+            <Text style={[styles.summaryVal, { color: colors.primary }]}>
               {formatMoney(summary.summary?.total_payments ?? summary.total_payments ?? 0, currency)}
             </Text>
           </View>
-          <View style={styles.summaryItem}>
-            <Text style={styles.summaryLabel}>Unallocated</Text>
-            <Text style={[styles.summaryVal, { color: COLORS.warning }]}>
-              {formatMoney(summary.summary?.total_unallocated ?? summary.total_unallocated ?? 0, currency)}
+          <View
+            style={[styles.summaryItem, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <Text style={[styles.summaryLabel, { color: colors.muted }]}>Unallocated</Text>
+            <Text style={[styles.summaryVal, { color: colors.warning }]}>
+              {formatMoney(
+                summary.summary?.total_unallocated ?? summary.total_unallocated ?? 0,
+                currency
+              )}
             </Text>
           </View>
         </View>
       )}
 
       <View style={styles.topBar}>
-        <View style={styles.searchBox}>
-          <Search size={16} color={COLORS.muted} />
+        <View
+          style={[styles.searchBox, { backgroundColor: colors.card, borderColor: colors.border }]}
+        >
+          <Search size={16} color={colors.muted} />
           <TextInput
-            style={styles.searchInput}
+            style={[styles.searchInput, { color: colors.text }]}
             value={query}
             onChangeText={setQuery}
             placeholder="Search payment #, customer, ref..."
-            placeholderTextColor={COLORS.muted}
+            placeholderTextColor={colors.muted}
           />
         </View>
-        <TouchableOpacity style={styles.addBtn} onPress={handleOpenRecordModal}>
-          <Plus size={18} color="#FFFFFF" />
+        <TouchableOpacity
+          style={[styles.addBtn, { backgroundColor: colors.primary }]}
+          onPress={handleOpenRecordModal}
+        >
+          <Plus size={18} color={colors.primaryFg} />
         </TouchableOpacity>
       </View>
 
       {listError && (
-        <View style={{ marginHorizontal: 14, marginBottom: 8, padding: 10, borderRadius: 10, backgroundColor: COLORS.dangerSoft }}>
-          <Text style={{ fontSize: 12, color: COLORS.danger, fontWeight: '600' }}>{listError}</Text>
+        <View
+          style={{
+            marginHorizontal: 14,
+            marginBottom: 8,
+            padding: 10,
+            borderRadius: 10,
+            backgroundColor: colors.dangerSoft,
+          }}
+        >
+          <Text style={{ fontSize: 12, color: colors.danger, fontWeight: '600' }}>
+            {listError}
+          </Text>
         </View>
       )}
 
       {loading ? (
         <View style={styles.center}>
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
         <FlatList
@@ -253,30 +322,43 @@ export function PaymentsScreen({
                 setRefreshing(true);
                 loadPayments();
               }}
-              tintColor={COLORS.primary}
+              tintColor={colors.primary}
             />
           }
           ListEmptyComponent={
             <View style={styles.center}>
-              <CreditCard size={30} color={COLORS.muted} />
-              <Text style={styles.emptyTitle}>No payments recorded yet</Text>
-              <Text style={styles.emptySub}>Tap + to record a customer payment receipt.</Text>
+              <CreditCard size={30} color={colors.muted} />
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                No payments recorded yet
+              </Text>
+              <Text style={[styles.emptySub, { color: colors.muted }]}>
+                Tap + to record a customer payment receipt.
+              </Text>
             </View>
           }
           renderItem={({ item }) => (
-            <TouchableOpacity style={styles.card} onPress={() => openPaymentDetail(item.id)}>
+            <TouchableOpacity
+              style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}
+              onPress={() => openPaymentDetail(item.id)}
+            >
               <View style={styles.cardLeft}>
-                <Text style={styles.payNum}>{item.payment_number}</Text>
-                <Text style={styles.custName}>{item.customer_name}</Text>
-                <Text style={styles.dateText}>
+                <Text style={[styles.payNum, { color: colors.primary }]}>
+                  {item.payment_number}
+                </Text>
+                <Text style={[styles.custName, { color: colors.text }]}>{item.customer_name}</Text>
+                <Text style={[styles.dateText, { color: colors.muted }]}>
                   {formatShortDate(item.payment_date)} · {item.payment_method}
                   {item.invoice_number ? ` · ${item.invoice_number}` : ''}
                 </Text>
               </View>
               <View style={styles.cardRight}>
-                <Text style={styles.amount}>{formatMoney(item.amount, currency)}</Text>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{String(item.status || 'COMPLETED')}</Text>
+                <Text style={[styles.amount, { color: colors.primary }]}>
+                  {formatMoney(item.amount, currency)}
+                </Text>
+                <View style={[styles.badge, { backgroundColor: colors.primarySoft }]}>
+                  <Text style={[styles.badgeText, { color: colors.primary }]}>
+                    {String(item.status || 'COMPLETED')}
+                  </Text>
                 </View>
               </View>
             </TouchableOpacity>
@@ -285,42 +367,60 @@ export function PaymentsScreen({
       )}
 
       {/* Payment View / Detail Modal */}
-      <Modal visible={!!detailPayment} animationType="slide" onRequestClose={() => setDetailPayment(null)}>
-        <SafeAreaView style={styles.modalWrap} edges={['top', 'bottom']}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>
+      <Modal
+        visible={!!detailPayment}
+        animationType="slide"
+        onRequestClose={() => setDetailPayment(null)}
+      >
+        <SafeAreaView style={[styles.modalWrap, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+          <View
+            style={[
+              styles.modalHeader,
+              { backgroundColor: colors.card, borderBottomColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>
               {detailPayment?.payment_number || 'Payment Receipt'}
             </Text>
             <TouchableOpacity onPress={() => setDetailPayment(null)}>
-              <X size={22} color={COLORS.text} />
+              <X size={22} color={colors.text} />
             </TouchableOpacity>
           </View>
           {detailLoading ? (
             <View style={styles.center}>
-              <ActivityIndicator color={COLORS.primary} />
+              <ActivityIndicator color={colors.primary} />
             </View>
           ) : detailPayment ? (
             <ScrollView style={styles.modalBody} contentContainerStyle={{ paddingBottom: 30, gap: 12 }}>
-              <View style={styles.detailCard}>
-                <Text style={styles.detailLabel}>Amount Received</Text>
-                <Text style={styles.detailBig}>{formatMoney(detailPayment.amount, currency)}</Text>
-                <Text style={styles.detailSub}>
+              <View
+                style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              >
+                <Text style={[styles.detailLabel, { color: colors.muted }]}>Amount Received</Text>
+                <Text style={[styles.detailBig, { color: colors.primary }]}>
+                  {formatMoney(detailPayment.amount, currency)}
+                </Text>
+                <Text style={[styles.detailSub, { color: colors.text }]}>
                   {detailPayment.customer_name} · {detailPayment.payment_method}
                 </Text>
               </View>
-              <View style={styles.detailCard}>
+              <View
+                style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              >
                 <Row label="Date" value={formatShortDate(detailPayment.payment_date)} />
                 <Row label="Status" value={detailPayment.status || 'COMPLETED'} />
                 <Row label="Reference #" value={detailPayment.reference_number || '—'} />
-                <Row label="Unallocated" value={formatMoney(detailPayment.unallocated_amount || 0, currency)} />
+                <Row
+                  label="Unallocated"
+                  value={formatMoney(detailPayment.unallocated_amount || 0, currency)}
+                />
                 {detailPayment.notes ? <Row label="Notes" value={detailPayment.notes} /> : null}
               </View>
               <TouchableOpacity
-                style={styles.deleteBtn}
+                style={[styles.deleteBtn, { backgroundColor: colors.dangerSoft }]}
                 onPress={() => handleDeletePayment(detailPayment.id)}
               >
-                <Trash2 size={16} color={COLORS.danger} />
-                <Text style={styles.deleteBtnText}>Delete Payment</Text>
+                <Trash2 size={16} color={colors.danger} />
+                <Text style={[styles.deleteBtnText, { color: colors.danger }]}>Delete Payment</Text>
               </TouchableOpacity>
             </ScrollView>
           ) : null}
@@ -328,139 +428,229 @@ export function PaymentsScreen({
       </Modal>
 
       {/* Record Payment Modal */}
-      <Modal visible={recordOpen} animationType="slide" onRequestClose={() => setRecordOpen(false)}>
-        <SafeAreaView style={styles.modalWrap} edges={['top', 'bottom']}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Record Payment</Text>
+      <Modal
+        visible={recordOpen}
+        animationType="slide"
+        onRequestClose={() => setRecordOpen(false)}
+      >
+        <SafeAreaView style={[styles.modalWrap, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+          <View
+            style={[
+              styles.modalHeader,
+              { backgroundColor: colors.card, borderBottomColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.modalTitle, { color: colors.text }]}>Record Payment</Text>
             <TouchableOpacity onPress={() => setRecordOpen(false)}>
-              <X size={22} color={COLORS.text} />
+              <X size={22} color={colors.text} />
             </TouchableOpacity>
           </View>
           <ScrollView style={styles.modalBody} keyboardShouldPersistTaps="handled">
-            <Text style={styles.label}>Customer *</Text>
-            {customers.length > 0 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                {customers.map((c) => {
-                  const label = c.display_name || c.name || 'Customer';
-                  const active = selectedCustomerId === c.id;
-                  return (
-                    <TouchableOpacity
-                      key={c.id}
-                      style={[styles.chip, active && styles.chipActive]}
-                      onPress={() => {
-                        setSelectedCustomerId(c.id);
-                        setCustomCustomerName(label);
-                      }}
-                    >
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            )}
+            <View style={styles.fieldHeaderRow}>
+              <Text style={[styles.label, { color: colors.text, marginTop: 4, marginBottom: 0 }]}>
+                Customer *
+              </Text>
+              <TouchableOpacity
+                style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
+                onPress={() => transitionSubModal('customerForm')}
+              >
+                <UserPlus size={12} color={colors.primary} />
+                <Text style={[styles.inlineNewText, { color: colors.primary }]}>
+                  + New Customer
+                </Text>
+              </TouchableOpacity>
+            </View>
+            <DropdownButton
+              valueText={
+                pickedCustomer
+                  ? pickedCustomer.display_name || pickedCustomer.legal_name || pickedCustomer.name
+                  : ''
+              }
+              placeholder="Choose customer..."
+              onPress={() => transitionSubModal('customerPicker')}
+            />
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                {
+                  marginTop: 8,
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
               value={customCustomerName}
               onChangeText={(v) => {
                 setCustomCustomerName(v);
                 setSelectedCustomerId('');
               }}
               placeholder="Or type customer name"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={colors.muted}
             />
 
             {openInvoices.length > 0 && (
-              <>
-                <Text style={styles.label}>Link to Open Invoice (Optional)</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
-                  {openInvoices.map((inv) => {
-                    const active = selectedInvoiceId === inv.id;
-                    return (
-                      <TouchableOpacity
-                        key={inv.id}
-                        style={[styles.chip, active && styles.chipActive]}
-                        onPress={() => {
-                          setSelectedInvoiceId(active ? '' : inv.id);
-                          if (!active) {
-                            setAmount(String(inv.balance_due || inv.grand_total || ''));
-                            setCustomCustomerName(inv.customer_name || '');
-                            if (inv.customer_id) setSelectedCustomerId(inv.customer_id);
-                          }
-                        }}
-                      >
-                        <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                          {inv.invoice_number} ({formatMoney(inv.balance_due, currency)})
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </>
+              <DropdownButton
+                label="Link to Open Invoice (Optional)"
+                valueText={
+                  pickedInvoice
+                    ? `${pickedInvoice.invoice_number} (Due ${formatMoney(
+                        pickedInvoice.balance_due,
+                        currency
+                      )})`
+                    : ''
+                }
+                placeholder="Select open invoice (optional)..."
+                onPress={() => transitionSubModal('invoicePicker')}
+              />
             )}
 
-            <Text style={styles.label}>Amount ({currency}) *</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Amount ({currency}) *</Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
               value={amount}
               onChangeText={setAmount}
               keyboardType="numeric"
               placeholder="0.00"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={colors.muted}
             />
 
-            <Text style={styles.label}>Payment Method</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Payment Method</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRow}>
               {METHODS.map((m) => (
                 <TouchableOpacity
                   key={m}
-                  style={[styles.chip, paymentMethod === m && styles.chipActive]}
+                  style={[
+                    styles.chip,
+                    { backgroundColor: colors.card, borderColor: colors.border },
+                    paymentMethod === m && {
+                      backgroundColor: colors.primary,
+                      borderColor: colors.primary,
+                    },
+                  ]}
                   onPress={() => setPaymentMethod(m)}
                 >
-                  <Text style={[styles.chipText, paymentMethod === m && styles.chipTextActive]}>
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: colors.text },
+                      paymentMethod === m && { color: colors.primaryFg },
+                    ]}
+                  >
                     {m.replace('_', ' ')}
                   </Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
 
-            <Text style={styles.label}>Reference / UTR Number</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Reference / UTR Number</Text>
             <TextInput
-              style={styles.input}
+              style={[
+                styles.input,
+                { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
+              ]}
               value={referenceNumber}
               onChangeText={setReferenceNumber}
               placeholder="Optional transaction ID"
-              placeholderTextColor={COLORS.muted}
+              placeholderTextColor={colors.muted}
             />
 
             <TouchableOpacity
-              style={[styles.saveBtn, saving && { opacity: 0.7 }]}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: colors.primary },
+                saving && { opacity: 0.7 },
+              ]}
               onPress={handleRecordPayment}
               disabled={saving}
             >
               {saving ? (
-                <ActivityIndicator color="#FFFFFF" />
+                <ActivityIndicator color={colors.primaryFg} />
               ) : (
-                <Text style={styles.saveBtnText}>Save Payment Receipt</Text>
+                <Text style={[styles.saveBtnText, { color: colors.primaryFg }]}>
+                  Save Payment Receipt
+                </Text>
               )}
             </TouchableOpacity>
           </ScrollView>
         </SafeAreaView>
       </Modal>
+
+      <SearchablePickerModal
+        visible={subModal === 'customerPicker'}
+        title="Select Customer"
+        searchPlaceholder="Search customer..."
+        options={customerPickerOptions}
+        selectedValue={selectedCustomerId}
+        emptyText="No customers saved yet."
+        createNewLabel="New Customer"
+        onCreateNew={() => transitionSubModal('customerForm')}
+        onSelect={(opt) => {
+          const found = customers.find((c) => String(c.id) === opt.value);
+          if (found) {
+            setSelectedCustomerId(found.id);
+            setCustomCustomerName(found.display_name || found.legal_name || found.name || '');
+          }
+        }}
+        onClose={() => setSubModal(null)}
+      />
+
+      <SearchablePickerModal
+        visible={subModal === 'invoicePicker'}
+        title="Link Open Invoice"
+        searchPlaceholder="Search invoice # or customer..."
+        options={invoicePickerOptions}
+        selectedValue={selectedInvoiceId}
+        emptyText="No unpaid invoices found."
+        onSelect={(opt) => {
+          if (!opt.value) {
+            setSelectedInvoiceId('');
+            return;
+          }
+          const inv = openInvoices.find((i) => String(i.id) === opt.value);
+          if (inv) {
+            setSelectedInvoiceId(inv.id);
+            setAmount(String(inv.balance_due || inv.grand_total || ''));
+            setCustomCustomerName(inv.customer_name || '');
+            if (inv.customer_id) setSelectedCustomerId(inv.customer_id);
+          }
+        }}
+        onClose={() => setSubModal(null)}
+      />
+
+      <CustomerFormModal
+        visible={subModal === 'customerForm'}
+        onClose={() => setSubModal(null)}
+        onSaved={(savedCustomer) => {
+          setCustomers((prev) => [
+            savedCustomer,
+            ...prev.filter((c) => c.id !== savedCustomer.id),
+          ]);
+          setSelectedCustomerId(savedCustomer.id);
+          setCustomCustomerName(
+            savedCustomer.display_name || savedCustomer.legal_name || savedCustomer.name || ''
+          );
+          onDataChanged?.();
+        }}
+      />
     </View>
   );
 }
 
 function Row({ label, value }: { label: string; value: string }) {
+  const { colors } = useAppTheme();
   return (
     <View style={styles.detailRow}>
-      <Text style={styles.detailRowLabel}>{label}</Text>
-      <Text style={styles.detailRowVal}>{value}</Text>
+      <Text style={[styles.detailRowLabel, { color: colors.muted }]}>{label}</Text>
+      <Text style={[styles.detailRowVal, { color: colors.text }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.bg },
+  screen: { flex: 1 },
   summaryBar: {
     flexDirection: 'row',
     gap: 10,
@@ -469,96 +659,95 @@ const styles = StyleSheet.create({
   },
   summaryItem: {
     flex: 1,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 12,
     padding: 12,
   },
-  summaryLabel: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
-  summaryVal: { fontSize: 16, fontWeight: '800', color: COLORS.primary, marginTop: 4 },
+  summaryLabel: { fontSize: 11, fontWeight: '600' },
+  summaryVal: { fontSize: 16, fontWeight: '800', marginTop: 4 },
   topBar: { flexDirection: 'row', gap: 10, padding: 14, paddingBottom: 8 },
   searchBox: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 12,
     paddingHorizontal: 12,
     height: 42,
   },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.text },
+  searchInput: { flex: 1, fontSize: 13 },
   addBtn: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: COLORS.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   listContent: { padding: 14, paddingTop: 6, gap: 10 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 6 },
-  emptyTitle: { fontSize: 15, fontWeight: '700', color: COLORS.text },
-  emptySub: { fontSize: 12, color: COLORS.muted },
+  emptyTitle: { fontSize: 15, fontWeight: '700' },
+  emptySub: { fontSize: 12 },
   card: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
   },
   cardLeft: { flex: 1, paddingRight: 8 },
-  payNum: { fontSize: 13, fontWeight: '800', color: COLORS.primary },
-  custName: { fontSize: 14, fontWeight: '600', color: COLORS.text, marginTop: 2 },
-  dateText: { fontSize: 11, color: COLORS.muted, marginTop: 3 },
+  payNum: { fontSize: 13, fontWeight: '800' },
+  custName: { fontSize: 14, fontWeight: '600', marginTop: 2 },
+  dateText: { fontSize: 11, marginTop: 3 },
   cardRight: { alignItems: 'flex-end', justifyContent: 'space-between' },
-  amount: { fontSize: 15, fontWeight: '800', color: COLORS.primary },
-  badge: { backgroundColor: COLORS.primarySoft, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-  badgeText: { fontSize: 10, fontWeight: '700', color: COLORS.primary },
-  modalWrap: { flex: 1, backgroundColor: COLORS.bg },
+  amount: { fontSize: 15, fontWeight: '800' },
+  badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
+  badgeText: { fontSize: 10, fontWeight: '700' },
+  modalWrap: { flex: 1 },
   modalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: COLORS.card,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  modalTitle: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  modalTitle: { fontSize: 17, fontWeight: '800' },
   modalBody: { flex: 1, padding: 16 },
-  label: { fontSize: 12, fontWeight: '700', color: COLORS.text, marginTop: 14, marginBottom: 6 },
+  fieldHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+    marginBottom: 6,
+  },
+  inlineNewPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  inlineNewText: { fontSize: 11.5, fontWeight: '700' },
+  label: { fontSize: 12, fontWeight: '700', marginTop: 14, marginBottom: 6 },
   chipRow: { flexDirection: 'row', marginBottom: 8 },
   chip: {
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 10,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     marginRight: 8,
   },
-  chipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  chipText: { fontSize: 12, fontWeight: '600', color: COLORS.text },
-  chipTextActive: { color: '#FFFFFF' },
+  chipText: { fontSize: 12, fontWeight: '600' },
   input: {
     height: 44,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 10,
     paddingHorizontal: 12,
     fontSize: 14,
-    color: COLORS.text,
   },
   saveBtn: {
-    backgroundColor: COLORS.primary,
     borderRadius: 12,
     height: 46,
     alignItems: 'center',
@@ -566,29 +755,26 @@ const styles = StyleSheet.create({
     marginTop: 24,
     marginBottom: 24,
   },
-  saveBtnText: { color: '#FFFFFF', fontSize: 15, fontWeight: '700' },
+  saveBtnText: { fontSize: 15, fontWeight: '700' },
   detailCard: {
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 16,
     gap: 8,
   },
-  detailLabel: { fontSize: 12, color: COLORS.muted, fontWeight: '600' },
-  detailBig: { fontSize: 26, fontWeight: '800', color: COLORS.primary },
-  detailSub: { fontSize: 13, fontWeight: '600', color: COLORS.text },
+  detailLabel: { fontSize: 12, fontWeight: '600' },
+  detailBig: { fontSize: 26, fontWeight: '800' },
+  detailSub: { fontSize: 13, fontWeight: '600' },
   detailRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 },
-  detailRowLabel: { fontSize: 12, color: COLORS.muted },
-  detailRowVal: { fontSize: 13, fontWeight: '700', color: COLORS.text },
+  detailRowLabel: { fontSize: 12 },
+  detailRowVal: { fontSize: 13, fontWeight: '700' },
   deleteBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    backgroundColor: COLORS.dangerSoft,
     borderRadius: 12,
     paddingVertical: 13,
   },
-  deleteBtnText: { fontSize: 14, fontWeight: '700', color: COLORS.danger },
+  deleteBtnText: { fontSize: 14, fontWeight: '700' },
 });

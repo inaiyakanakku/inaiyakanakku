@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -20,7 +21,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import { apiRequest, extractArray, MobileCompany, MobileUser } from '../api/client';
-import { COLORS, formatMoney, formatShortDate } from '../theme';
+import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 
 interface DashboardScreenProps {
   user: MobileUser;
@@ -32,6 +33,13 @@ interface DashboardScreenProps {
   onGoCatalog: (initialTab?: 'customers' | 'products') => void;
 }
 
+function getInitials(name?: string | null, email?: string | null): string {
+  const src = (name || email || 'IK').trim();
+  const parts = src.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  return src.slice(0, 2).toUpperCase();
+}
+
 export function DashboardScreen({
   user,
   company,
@@ -41,6 +49,8 @@ export function DashboardScreen({
   onGoPayments,
   onGoCatalog,
 }: DashboardScreenProps) {
+  const { colors } = useAppTheme();
+
   const [metrics, setMetrics] = useState<any>(null);
   const [counts, setCounts] = useState({ customers: 0, products: 0 });
   const [loading, setLoading] = useState(true);
@@ -87,10 +97,11 @@ export function DashboardScreen({
   const hasMonthlyData = monthlySeries.some((m) => m.invoiced > 0 || m.collected > 0);
   const recentInvoices = metrics?.recentInvoices || [];
   const recentActivity = metrics?.recentActivity || [];
+  const initials = getInitials(user.displayName, user.email);
 
   return (
     <ScrollView
-      style={styles.screen}
+      style={[styles.screen, { backgroundColor: colors.bg }]}
       contentContainerStyle={styles.content}
       refreshControl={
         <RefreshControl
@@ -99,106 +110,173 @@ export function DashboardScreen({
             setRefreshing(true);
             loadOverview();
           }}
-          tintColor={COLORS.primary}
+          tintColor={colors.primary}
         />
       }
     >
-      <View style={styles.header}>
-        <Text style={styles.greeting}>Hello, {user.displayName}</Text>
-        <Text style={styles.companyLabel}>{company.displayName} · Overview</Text>
+      <View style={styles.headerRow}>
+        <View
+          style={[
+            styles.avatarCircle,
+            { backgroundColor: colors.primarySoft, borderColor: colors.primary },
+          ]}
+        >
+          {user.imageUrl ? (
+            <Image source={{ uri: user.imageUrl }} style={styles.avatarImage} />
+          ) : (
+            <Text style={[styles.avatarInitials, { color: colors.primary }]}>{initials}</Text>
+          )}
+        </View>
+        <View style={styles.headerText}>
+          <Text style={[styles.greeting, { color: colors.text }]} numberOfLines={1}>
+            Hello, {user.displayName}
+          </Text>
+          <Text style={[styles.companyLabel, { color: colors.muted }]} numberOfLines={1}>
+            {company.displayName} · Overview
+          </Text>
+        </View>
       </View>
 
       <View style={styles.quickGrid}>
-        <TouchableOpacity style={styles.quickPrimary} onPress={onCreateInvoice}>
-          <Plus size={15} color="#FFFFFF" />
-          <Text style={styles.quickPrimaryText}>New Invoice</Text>
+        <TouchableOpacity
+          style={[styles.quickPrimary, { backgroundColor: colors.primary }]}
+          onPress={onCreateInvoice}
+        >
+          <Plus size={15} color={colors.primaryFg} />
+          <Text style={[styles.quickPrimaryText, { color: colors.primaryFg }]}>New Invoice</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickSecondary} onPress={onGoPayments}>
-          <CreditCard size={15} color={COLORS.primary} />
-          <Text style={styles.quickSecondaryText}>Payments</Text>
+        <TouchableOpacity
+          style={[styles.quickSecondary, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={onGoPayments}
+        >
+          <CreditCard size={15} color={colors.primary} />
+          <Text style={[styles.quickSecondaryText, { color: colors.primary }]}>Payments</Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickSecondary} onPress={() => onGoCatalog('customers')}>
-          <Users size={15} color={COLORS.primary} />
-          <Text style={styles.quickSecondaryText}>Customers ({counts.customers})</Text>
+        <TouchableOpacity
+          style={[styles.quickSecondary, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={() => onGoCatalog('customers')}
+        >
+          <Users size={15} color={colors.primary} />
+          <Text style={[styles.quickSecondaryText, { color: colors.primary }]}>
+            Customers ({counts.customers})
+          </Text>
         </TouchableOpacity>
-        <TouchableOpacity style={styles.quickSecondary} onPress={() => onGoCatalog('products')}>
-          <Package size={15} color={COLORS.primary} />
-          <Text style={styles.quickSecondaryText}>Products ({counts.products})</Text>
+        <TouchableOpacity
+          style={[styles.quickSecondary, { backgroundColor: colors.card, borderColor: colors.border }]}
+          onPress={() => onGoCatalog('products')}
+        >
+          <Package size={15} color={colors.primary} />
+          <Text style={[styles.quickSecondaryText, { color: colors.primary }]}>
+            Products ({counts.products})
+          </Text>
         </TouchableOpacity>
       </View>
 
       {error && (
-        <View style={styles.errorBox}>
-          <Text style={styles.errorText}>{error}</Text>
+        <View style={[styles.errorBox, { backgroundColor: colors.dangerSoft }]}>
+          <Text style={[styles.errorText, { color: colors.danger }]}>{error}</Text>
         </View>
       )}
 
       {loading && !metrics ? (
         <View style={styles.loaderBox}>
-          <ActivityIndicator color={COLORS.primary} />
+          <ActivityIndicator color={colors.primary} />
         </View>
       ) : (
         <>
           <View style={styles.kpiGrid}>
-            <TouchableOpacity style={styles.kpiCard} onPress={() => onGoInvoices()}>
-              <Text style={styles.kpiLabel}>Invoice Value Issued</Text>
-              <Text style={styles.kpiValue}>{formatMoney(inv?.invoicedTotal ?? 0, currency)}</Text>
-              <Text style={styles.kpiSub}>{inv?.totalCount ?? 0} total invoices</Text>
+            <TouchableOpacity
+              style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              onPress={() => onGoInvoices()}
+            >
+              <Text style={[styles.kpiLabel, { color: colors.muted }]}>Invoice Value Issued</Text>
+              <Text style={[styles.kpiValue, { color: colors.text }]}>
+                {formatMoney(inv?.invoicedTotal ?? 0, currency)}
+              </Text>
+              <Text style={[styles.kpiSub, { color: colors.muted }]}>
+                {inv?.totalCount ?? 0} total invoices
+              </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.kpiCard} onPress={onGoPayments}>
-              <Text style={styles.kpiLabel}>Payments Collected</Text>
-              <Text style={[styles.kpiValue, { color: COLORS.primary }]}>
+            <TouchableOpacity
+              style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              onPress={onGoPayments}
+            >
+              <Text style={[styles.kpiLabel, { color: colors.muted }]}>Payments Collected</Text>
+              <Text style={[styles.kpiValue, { color: colors.primary }]}>
                 {formatMoney(inv?.collectedTotal ?? 0, currency)}
               </Text>
-              <Text style={styles.kpiSub}>Received to date</Text>
+              <Text style={[styles.kpiSub, { color: colors.muted }]}>Received to date</Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.kpiCard} onPress={() => onGoInvoices()}>
-              <Text style={styles.kpiLabel}>Outstanding Balance</Text>
-              <Text style={[styles.kpiValue, { color: COLORS.warning }]}>
+            <TouchableOpacity
+              style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+              onPress={() => onGoInvoices()}
+            >
+              <Text style={[styles.kpiLabel, { color: colors.muted }]}>Outstanding Balance</Text>
+              <Text style={[styles.kpiValue, { color: colors.warning }]}>
                 {formatMoney(inv?.outstandingTotal ?? 0, currency)}
               </Text>
-              <Text style={styles.kpiSub}>{inv?.overdueCount ?? 0} overdue</Text>
+              <Text style={[styles.kpiSub, { color: colors.muted }]}>
+                {inv?.overdueCount ?? 0} overdue
+              </Text>
             </TouchableOpacity>
 
-            <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>Open Quotations</Text>
-              <Text style={styles.kpiValue}>
+            <View
+              style={[styles.kpiCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <Text style={[styles.kpiLabel, { color: colors.muted }]}>Open Quotations</Text>
+              <Text style={[styles.kpiValue, { color: colors.text }]}>
                 {formatMoney(quo?.openPipelineTotal ?? 0, currency)}
               </Text>
-              <Text style={styles.kpiSub}>{quo?.openDealsCount ?? 0} active quotes</Text>
+              <Text style={[styles.kpiSub, { color: colors.muted }]}>
+                {quo?.openDealsCount ?? 0} active quotes
+              </Text>
             </View>
           </View>
 
           {/* Needs Attention Summary */}
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
+          <View
+            style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.sectionTitleRow}>
                 {(inv?.overdueCount ?? 0) > 0 || (pay?.pendingCount ?? 0) > 0 ? (
-                  <AlertTriangle size={16} color={COLORS.warning} />
+                  <AlertTriangle size={16} color={colors.warning} />
                 ) : (
-                  <CheckCircle2 size={16} color={COLORS.primary} />
+                  <CheckCircle2 size={16} color={colors.primary} />
                 )}
-                <Text style={styles.sectionTitle}>Needs Attention</Text>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Needs Attention</Text>
               </View>
             </View>
             {(inv?.overdueCount ?? 0) === 0 && (pay?.pendingCount ?? 0) === 0 ? (
-              <Text style={styles.caughtUpText}>All caught up — no overdue invoices or pending payments.</Text>
+              <Text style={[styles.caughtUpText, { color: colors.muted }]}>
+                All caught up — no overdue invoices or pending payments.
+              </Text>
             ) : (
               <View style={{ gap: 8 }}>
                 {(inv?.overdueCount ?? 0) > 0 && (
-                  <TouchableOpacity style={styles.alertRow} onPress={() => onGoInvoices()}>
-                    <Text style={styles.alertTitle}>
+                  <TouchableOpacity
+                    style={[styles.alertRow, { backgroundColor: colors.warningSoft }]}
+                    onPress={() => onGoInvoices()}
+                  >
+                    <Text style={[styles.alertTitle, { color: colors.text }]}>
                       {inv.overdueCount} invoice{inv.overdueCount === 1 ? '' : 's'} need follow-up
                     </Text>
-                    <Text style={styles.alertAmt}>{formatMoney(inv.overdueAmount, currency)}</Text>
+                    <Text style={[styles.alertAmt, { color: colors.warning }]}>
+                      {formatMoney(inv.overdueAmount, currency)}
+                    </Text>
                   </TouchableOpacity>
                 )}
                 {(pay?.pendingCount ?? 0) > 0 && (
-                  <TouchableOpacity style={styles.alertRow} onPress={onGoPayments}>
-                    <Text style={styles.alertTitle}>{pay.pendingCount} pending payments</Text>
-                    <ArrowRight size={14} color={COLORS.warning} />
+                  <TouchableOpacity
+                    style={[styles.alertRow, { backgroundColor: colors.warningSoft }]}
+                    onPress={onGoPayments}
+                  >
+                    <Text style={[styles.alertTitle, { color: colors.text }]}>
+                      {pay.pendingCount} pending payments
+                    </Text>
+                    <ArrowRight size={14} color={colors.warning} />
                   </TouchableOpacity>
                 )}
               </View>
@@ -206,15 +284,21 @@ export function DashboardScreen({
           </View>
 
           {/* 6-Month Invoiced vs Collected Chart */}
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
+          <View
+            style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.sectionTitleRow}>
-                <BarChart2 size={16} color={COLORS.primary} />
-                <Text style={styles.sectionTitle}>Invoiced vs Collected (6M)</Text>
+                <BarChart2 size={16} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Invoiced vs Collected (6M)
+                </Text>
               </View>
             </View>
             {!hasMonthlyData ? (
-              <Text style={styles.emptyText}>No invoice or payment activity in the last 6 months yet.</Text>
+              <Text style={[styles.emptyText, { color: colors.muted }]}>
+                No invoice or payment activity in the last 6 months yet.
+              </Text>
             ) : (
               <View style={styles.chartWrap}>
                 {monthlySeries.map((m) => {
@@ -223,14 +307,27 @@ export function DashboardScreen({
                   return (
                     <View key={m.month} style={styles.barCol}>
                       <View style={styles.barsPair}>
-                        <View style={styles.barTrack}>
-                          <View style={[styles.barInvoiced, { height: `${Math.max(4, invPct)}%` }]} />
+                        <View style={[styles.barTrack, { backgroundColor: colors.divider }]}>
+                          <View
+                            style={[
+                              styles.barInvoiced,
+                              { backgroundColor: colors.primary, height: `${Math.max(4, invPct)}%` },
+                            ]}
+                          />
                         </View>
-                        <View style={styles.barTrack}>
-                          <View style={[styles.barCollected, { height: `${Math.max(4, colPct)}%` }]} />
+                        <View style={[styles.barTrack, { backgroundColor: colors.divider }]}>
+                          <View
+                            style={[
+                              styles.barCollected,
+                              {
+                                backgroundColor: colors.chartSecondary,
+                                height: `${Math.max(4, colPct)}%`,
+                              },
+                            ]}
+                          />
                         </View>
                       </View>
-                      <Text style={styles.barMonth}>{m.month}</Text>
+                      <Text style={[styles.barMonth, { color: colors.muted }]}>{m.month}</Text>
                     </View>
                   );
                 })}
@@ -239,45 +336,59 @@ export function DashboardScreen({
           </View>
 
           {/* Recent Invoices */}
-          <View style={styles.sectionCard}>
-            <View style={styles.sectionHeader}>
+          <View
+            style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+          >
+            <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}>
               <View style={styles.sectionTitleRow}>
-                <FileText size={16} color={COLORS.primary} />
-                <Text style={styles.sectionTitle}>Recent Invoices</Text>
+                <FileText size={16} color={colors.primary} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Invoices</Text>
               </View>
               <TouchableOpacity onPress={() => onGoInvoices()} style={styles.linkRow}>
-                <Text style={styles.linkText}>View all</Text>
-                <ArrowRight size={14} color={COLORS.primary} />
+                <Text style={[styles.linkText, { color: colors.primary }]}>View all</Text>
+                <ArrowRight size={14} color={colors.primary} />
               </TouchableOpacity>
             </View>
 
             {recentInvoices.length === 0 ? (
-              <Text style={styles.emptyText}>No invoices created yet. Tap New Invoice above.</Text>
+              <Text style={[styles.emptyText, { color: colors.muted }]}>
+                No invoices created yet. Tap New Invoice above.
+              </Text>
             ) : (
               recentInvoices.map((row: any) => (
                 <TouchableOpacity
                   key={row.id}
-                  style={styles.invoiceRow}
+                  style={[styles.invoiceRow, { borderBottomColor: colors.divider }]}
                   onPress={() => onGoInvoices(row.id)}
                 >
                   <View style={styles.invoiceLeft}>
-                    <Text style={styles.invoiceNum}>{row.invoiceNumber}</Text>
-                    <Text style={styles.invoiceCust}>{row.customerName}</Text>
-                    <Text style={styles.invoiceDate}>{formatShortDate(row.issueDate)}</Text>
+                    <Text style={[styles.invoiceNum, { color: colors.primary }]}>
+                      {row.invoiceNumber}
+                    </Text>
+                    <Text style={[styles.invoiceCust, { color: colors.text }]}>
+                      {row.customerName}
+                    </Text>
+                    <Text style={[styles.invoiceDate, { color: colors.muted }]}>
+                      {formatShortDate(row.issueDate)}
+                    </Text>
                   </View>
                   <View style={styles.invoiceRight}>
-                    <Text style={styles.invoiceAmt}>{formatMoney(row.grandTotal, currency)}</Text>
+                    <Text style={[styles.invoiceAmt, { color: colors.text }]}>
+                      {formatMoney(row.grandTotal, currency)}
+                    </Text>
                     <View
                       style={[
                         styles.badge,
                         row.status === 'PAID'
-                          ? styles.badgePaid
+                          ? { backgroundColor: colors.primarySoft }
                           : row.status === 'OVERDUE'
-                          ? styles.badgeOverdue
-                          : styles.badgePending,
+                          ? { backgroundColor: colors.dangerSoft }
+                          : { backgroundColor: colors.warningSoft },
                       ]}
                     >
-                      <Text style={styles.badgeText}>{String(row.status || 'ISSUED')}</Text>
+                      <Text style={[styles.badgeText, { color: colors.text }]}>
+                        {String(row.status || 'ISSUED')}
+                      </Text>
                     </View>
                   </View>
                 </TouchableOpacity>
@@ -287,14 +398,19 @@ export function DashboardScreen({
 
           {/* Recent Activity */}
           {recentActivity.length > 0 && (
-            <View style={styles.sectionCard}>
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionTitle}>Recent Activity</Text>
+            <View
+              style={[styles.sectionCard, { backgroundColor: colors.card, borderColor: colors.border }]}
+            >
+              <View style={[styles.sectionHeader, { borderBottomColor: colors.border }]}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Recent Activity</Text>
               </View>
               {recentActivity.map((act: any) => (
-                <View key={act.id} style={styles.activityRow}>
-                  <Text style={styles.activityAction}>{act.action}</Text>
-                  <Text style={styles.activityMeta}>
+                <View
+                  key={act.id}
+                  style={[styles.activityRow, { borderBottomColor: colors.divider }]}
+                >
+                  <Text style={[styles.activityAction, { color: colors.text }]}>{act.action}</Text>
+                  <Text style={[styles.activityMeta, { color: colors.muted }]}>
                     {act.entityType} · {formatShortDate(act.occurredAt)}
                   </Text>
                 </View>
@@ -308,11 +424,23 @@ export function DashboardScreen({
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: COLORS.bg },
+  screen: { flex: 1 },
   content: { padding: 16, paddingBottom: 32, gap: 14 },
-  header: {},
-  greeting: { fontSize: 22, fontWeight: '800', color: COLORS.text },
-  companyLabel: { fontSize: 13, color: COLORS.muted, marginTop: 2, fontWeight: '600' },
+  headerRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatarCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: { width: 46, height: 46, borderRadius: 23 },
+  avatarInitials: { fontSize: 16, fontWeight: '800' },
+  headerText: { flex: 1 },
+  greeting: { fontSize: 21, fontWeight: '800' },
+  companyLabel: { fontSize: 13, marginTop: 2, fontWeight: '600' },
   quickGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickPrimary: {
     width: '48.5%',
@@ -320,44 +448,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.primary,
     borderRadius: 12,
     paddingVertical: 11,
   },
-  quickPrimaryText: { color: '#FFFFFF', fontWeight: '700', fontSize: 13 },
+  quickPrimaryText: { fontWeight: '700', fontSize: 13 },
   quickSecondary: {
     width: '48.5%',
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    backgroundColor: COLORS.card,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 12,
     paddingVertical: 11,
   },
-  quickSecondaryText: { color: COLORS.primary, fontWeight: '700', fontSize: 12 },
-  errorBox: { backgroundColor: COLORS.dangerSoft, borderRadius: 10, padding: 10 },
-  errorText: { fontSize: 12, color: COLORS.danger, fontWeight: '600' },
+  quickSecondaryText: { fontWeight: '700', fontSize: 12 },
+  errorBox: { borderRadius: 10, padding: 10 },
+  errorText: { fontSize: 12, fontWeight: '600' },
   loaderBox: { paddingVertical: 48, alignItems: 'center' },
   kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiCard: {
     width: '48.4%',
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
   },
-  kpiLabel: { fontSize: 11, color: COLORS.muted, fontWeight: '600' },
-  kpiValue: { fontSize: 18, fontWeight: '800', color: COLORS.text, marginTop: 6 },
-  kpiSub: { fontSize: 11, color: COLORS.muted, marginTop: 4 },
+  kpiLabel: { fontSize: 11, fontWeight: '600' },
+  kpiValue: { fontSize: 18, fontWeight: '800', marginTop: 6 },
+  kpiSub: { fontSize: 11, marginTop: 4 },
   sectionCard: {
-    backgroundColor: COLORS.card,
     borderRadius: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
     padding: 14,
   },
   sectionHeader: {
@@ -367,51 +488,45 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingBottom: 8,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
   sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  sectionTitle: { fontSize: 14, fontWeight: '700', color: COLORS.text },
+  sectionTitle: { fontSize: 14, fontWeight: '700' },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  linkText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
-  caughtUpText: { fontSize: 12, color: COLORS.muted, paddingVertical: 6 },
+  linkText: { fontSize: 12, fontWeight: '700' },
+  caughtUpText: { fontSize: 12, paddingVertical: 6 },
   alertRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.warningSoft,
     padding: 10,
     borderRadius: 10,
   },
-  alertTitle: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  alertAmt: { fontSize: 12, fontWeight: '800', color: COLORS.warning },
+  alertTitle: { fontSize: 12, fontWeight: '700' },
+  alertAmt: { fontSize: 12, fontWeight: '800' },
   chartWrap: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', height: 110, paddingTop: 10 },
   barCol: { flex: 1, alignItems: 'center', height: '100%', justifyContent: 'flex-end' },
   barsPair: { flexDirection: 'row', gap: 3, alignItems: 'flex-end', height: 80 },
-  barTrack: { width: 10, height: '100%', justifyContent: 'flex-end', backgroundColor: '#EDF3F0', borderRadius: 4, overflow: 'hidden' },
-  barInvoiced: { width: '100%', backgroundColor: COLORS.primary, borderRadius: 4 },
-  barCollected: { width: '100%', backgroundColor: '#6EE7B7', borderRadius: 4 },
-  barMonth: { fontSize: 10, color: COLORS.muted, marginTop: 4, fontWeight: '600' },
-  emptyText: { fontSize: 13, color: COLORS.muted, textAlign: 'center', paddingVertical: 16 },
+  barTrack: { width: 10, height: '100%', justifyContent: 'flex-end', borderRadius: 4, overflow: 'hidden' },
+  barInvoiced: { width: '100%', borderRadius: 4 },
+  barCollected: { width: '100%', borderRadius: 4 },
+  barMonth: { fontSize: 10, marginTop: 4, fontWeight: '600' },
+  emptyText: { fontSize: 13, textAlign: 'center', paddingVertical: 16 },
   invoiceRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEF4F1',
   },
   invoiceLeft: { flex: 1, paddingRight: 8 },
-  invoiceNum: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
-  invoiceCust: { fontSize: 13, fontWeight: '600', color: COLORS.text, marginTop: 2 },
-  invoiceDate: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  invoiceNum: { fontSize: 13, fontWeight: '700' },
+  invoiceCust: { fontSize: 13, fontWeight: '600', marginTop: 2 },
+  invoiceDate: { fontSize: 11, marginTop: 2 },
   invoiceRight: { alignItems: 'flex-end', gap: 4 },
-  invoiceAmt: { fontSize: 14, fontWeight: '800', color: COLORS.text },
+  invoiceAmt: { fontSize: 14, fontWeight: '800' },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6 },
-  badgePaid: { backgroundColor: COLORS.primarySoft },
-  badgeOverdue: { backgroundColor: COLORS.dangerSoft },
-  badgePending: { backgroundColor: COLORS.warningSoft },
-  badgeText: { fontSize: 10, fontWeight: '700', color: COLORS.text },
-  activityRow: { paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: '#EEF4F1' },
-  activityAction: { fontSize: 12, fontWeight: '700', color: COLORS.text },
-  activityMeta: { fontSize: 11, color: COLORS.muted, marginTop: 2 },
+  badgeText: { fontSize: 10, fontWeight: '700' },
+  activityRow: { paddingVertical: 7, borderBottomWidth: 1 },
+  activityAction: { fontSize: 12, fontWeight: '700' },
+  activityMeta: { fontSize: 11, marginTop: 2 },
 });

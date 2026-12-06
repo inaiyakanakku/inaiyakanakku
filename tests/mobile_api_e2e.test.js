@@ -176,6 +176,7 @@ describe('Dedicated Mobile App End-to-End API Validation', () => {
         unitRate: 95,
         unitOfMeasure: 'KG',
         taxRate: 0,
+        isTaxInclusive: false,
         pricingProfile: {
           sellingMode: 'PACK_AND_WEIGHT',
           unitRate: 95,
@@ -305,7 +306,55 @@ describe('Dedicated Mobile App End-to-End API Validation', () => {
     console.log('[Mobile E2E] Verified Dashboard Overview:', JSON.stringify(dash.data.invoicesSummary));
   });
 
-  it('6. Validates SaaS Billing usage meters, Trial, Plan Upgrade, Cancel Invoice, and Account Deletion', async () => {
+  it('6. Updates Profile displayName + imageUrl (/me/profile) and Dark/Light + Theme Preset (/layouts/theme)', async () => {
+    const sampleAvatar = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const updProfile = await api('/me/profile', {
+      method: 'PATCH',
+      token,
+      companyId,
+      body: {
+        displayName: 'E2E Updated Owner',
+        imageUrl: sampleAvatar,
+      },
+    });
+    expect(updProfile.status).toBe(200);
+    expect(updProfile.data.displayName).toBe('E2E Updated Owner');
+    expect(updProfile.data.imageUrl).toBe(sampleAvatar);
+
+    const meAfter = await api('/me', { token, companyId });
+    expect(meAfter.status).toBe(200);
+    expect(meAfter.data.user.displayName).toBe('E2E Updated Owner');
+    expect(meAfter.data.user.imageUrl).toBe(sampleAvatar);
+
+    const clearAvatar = await api('/me/profile', {
+      method: 'PATCH',
+      token,
+      companyId,
+      body: { imageUrl: null },
+    });
+    expect(clearAvatar.status).toBe(200);
+    expect(clearAvatar.data.imageUrl).toBeNull();
+
+    const saveTheme = await api('/layouts/theme', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        themePreset: 'indigo',
+        displayMode: 'dark',
+      },
+    });
+    expect(saveTheme.status).toBe(200);
+    expect(saveTheme.data.themePreset).toBe('indigo');
+    expect(saveTheme.data.displayMode).toBe('dark');
+
+    const getTheme = await api('/layouts/theme', { token, companyId });
+    expect(getTheme.status).toBe(200);
+    expect(getTheme.data.themePreset).toBe('indigo');
+    expect(getTheme.data.displayMode).toBe('dark');
+  });
+
+  it('7. Validates SaaS Billing usage meters, Trial, Plan Upgrade, Cancel Invoice, and Account Deletion', async () => {
     const sub1 = await api('/billing/subscription', { token, companyId });
     expect(sub1.status).toBe(200);
     expect(sub1.data.plan.id).toBe('starter');

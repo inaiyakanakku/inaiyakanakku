@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { CreditCard, FileText, LayoutDashboard, Users, UserCircle } from 'lucide-react-native';
@@ -10,7 +11,13 @@ import {
   MobileUser,
   setStoredSession,
 } from './src/api/client';
-import { COLORS } from './src/theme';
+import {
+  buildThemeColors,
+  DisplayMode,
+  THEME_PRESETS,
+  ThemeContext,
+  ThemePresetId,
+} from './src/theme';
 import { AuthScreen } from './src/screens/AuthScreen';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { InvoicesScreen } from './src/screens/InvoicesScreen';
@@ -20,6 +27,10 @@ import { AccountScreen } from './src/screens/AccountScreen';
 
 type TabKey = 'dashboard' | 'invoices' | 'payments' | 'catalog' | 'account';
 
+const THEME_PRESET_KEY = 'inaiya_theme_preset';
+const DISPLAY_MODE_KEY = 'inaiya_display_mode';
+const VALID_PRESETS = new Set<string>(THEME_PRESETS.map((p) => p.id));
+
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [token, setToken] = useState<string | null>(null);
@@ -28,15 +39,55 @@ export default function App() {
   const [companies, setCompanies] = useState<MobileCompany[]>([]);
   const [tab, setTab] = useState<TabKey>('dashboard');
 
+  const [themePreset, setThemePresetState] = useState<ThemePresetId>('emerald');
+  const [displayMode, setDisplayModeState] = useState<DisplayMode>('light');
+
   const [refreshSignal, setRefreshSignal] = useState(0);
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
   const [openCreateInvoiceTrigger, setOpenCreateInvoiceTrigger] = useState(0);
   const [catalogInitialTab, setCatalogInitialTab] = useState<'customers' | 'products'>('customers');
 
+  const colors = useMemo(
+    () => buildThemeColors(themePreset, displayMode),
+    [themePreset, displayMode]
+  );
+
+  const syncThemeFromServer = async (authToken: string, companyId?: string | null) => {
+    try {
+      const themeRes = await apiRequest<{ themePreset?: string; displayMode?: string }>(
+        '/layouts/theme',
+        { token: authToken, companyId: companyId || undefined }
+      );
+      if (themeRes?.themePreset && VALID_PRESETS.has(themeRes.themePreset)) {
+        const nextPreset = themeRes.themePreset as ThemePresetId;
+        setThemePresetState(nextPreset);
+        await AsyncStorage.setItem(THEME_PRESET_KEY, nextPreset);
+      }
+      if (themeRes?.displayMode === 'light' || themeRes?.displayMode === 'dark') {
+        setDisplayModeState(themeRes.displayMode);
+        await AsyncStorage.setItem(DISPLAY_MODE_KEY, themeRes.displayMode);
+      }
+    } catch {
+      // Keep local theme preferences if server sync is unavailable
+    }
+  };
+
   useEffect(() => {
     (async () => {
       try {
-        const stored = await getStoredToken();
+        const [savedPreset, savedMode, stored] = await Promise.all([
+          AsyncStorage.getItem(THEME_PRESET_KEY).catch(() => null),
+          AsyncStorage.getItem(DISPLAY_MODE_KEY).catch(() => null),
+          getStoredToken(),
+        ]);
+
+        if (savedPreset && VALID_PRESETS.has(savedPreset)) {
+          setThemePresetState(savedPreset as ThemePresetId);
+        }
+        if (savedMode === 'light' || savedMode === 'dark') {
+          setDisplayModeState(savedMode);
+        }
+
         if (stored) {
           const [me, myCompanies] = await Promise.all([
             apiRequest<{
@@ -54,6 +105,7 @@ export default function App() {
           if (resolvedCompany?.id) {
             await setStoredSession(stored, resolvedCompany.id);
           }
+          await syncThemeFromServer(stored, resolvedCompany?.id);
         }
       } catch {
         await setStoredSession(null, null);
@@ -62,6 +114,28 @@ export default function App() {
       }
     })();
   }, []);
+
+  const persistServerTheme = (preset: ThemePresetId, mode: DisplayMode) => {
+    if (!token || !activeCompany) return;
+    apiRequest('/layouts/theme', {
+      method: 'POST',
+      token,
+      companyId: activeCompany.id,
+      body: JSON.stringify({ themePreset: preset, displayMode: mode }),
+    }).catch(() => {});
+  };
+
+  const setThemePreset = (preset: ThemePresetId) => {
+    setThemePresetState(preset);
+    AsyncStorage.setItem(THEME_PRESET_KEY, preset).catch(() => {});
+    persistServerTheme(preset, displayMode);
+  };
+
+  const setDisplayMode = (mode: DisplayMode) => {
+    setDisplayModeState(mode);
+    AsyncStorage.setItem(DISPLAY_MODE_KEY, mode).catch(() => {});
+    persistServerTheme(themePreset, mode);
+  };
 
   const handleLogout = async () => {
     try {
@@ -77,61 +151,86 @@ export default function App() {
     setTab('dashboard');
   };
 
+  const themeContextValue = useMemo(
+    () => ({
+      themePreset,
+      displayMode,
+      colors,
+      setThemePreset,
+      setDisplayMode,
+    }),
+    [themePreset, displayMode, colors, token, activeCompany]
+  );
+
   if (booting) {
     return (
-      <SafeAreaProvider>
-        <SafeAreaView style={styles.bootWrap}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
-          <Text style={styles.bootText}>Loading Inaiya Kanakku...</Text>
-        </SafeAreaView>
-      </SafeAreaProvider>
+      <ThemeContext.Provider value={themeContextValue}>
+        <SafeAreaProvider>
+          <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+          <SafeAreaView style={[styles.bootWrap, { backgroundColor: colors.bg }]}>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={[styles.bootText, { color: colors.muted }]}>Loading Inaiya Kanakku...</Text>
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </ThemeContext.Provider>
     );
   }
 
   if (!token || !user || !activeCompany) {
     return (
-      <SafeAreaProvider>
-        <StatusBar style="dark" />
-        <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
-          <AuthScreen
-            onAuthenticated={(payload) => {
-              setToken(payload.token);
-              setUser(payload.user);
-              setActiveCompany(payload.activeCompany);
-              setCompanies(payload.companies || []);
-              setTab('dashboard');
-              setRefreshSignal((s) => s + 1);
-            }}
-          />
-        </SafeAreaView>
-      </SafeAreaProvider>
+      <ThemeContext.Provider value={themeContextValue}>
+        <SafeAreaProvider>
+          <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+          <SafeAreaView style={[styles.flex, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+            <AuthScreen
+              onAuthenticated={(payload) => {
+                setToken(payload.token);
+                setUser(payload.user);
+                setActiveCompany(payload.activeCompany);
+                setCompanies(payload.companies || []);
+                setTab('dashboard');
+                setRefreshSignal((s) => s + 1);
+                syncThemeFromServer(payload.token, payload.activeCompany?.id);
+              }}
+            />
+          </SafeAreaView>
+        </SafeAreaProvider>
+      </ThemeContext.Provider>
     );
   }
 
   const bumpRefresh = () => setRefreshSignal((s) => s + 1);
 
   return (
-    <SafeAreaProvider>
-      <StatusBar style="dark" />
-      <SafeAreaView style={styles.flex} edges={['top', 'bottom']}>
-        <View style={styles.topHeader}>
-          <Text style={styles.headerTitle}>
-            {tab === 'dashboard'
-              ? 'Dashboard'
-              : tab === 'invoices'
-              ? 'Invoices'
-              : tab === 'payments'
-              ? 'Payments'
-              : tab === 'catalog'
-              ? 'Catalog'
-              : 'Account & Plan'}
-          </Text>
-          <TouchableOpacity onPress={() => setTab('account')}>
-            <Text style={styles.headerCompany}>{activeCompany.displayName}</Text>
-          </TouchableOpacity>
-        </View>
+    <ThemeContext.Provider value={themeContextValue}>
+      <SafeAreaProvider>
+        <StatusBar style={colors.isDark ? 'light' : 'dark'} />
+        <SafeAreaView style={[styles.flex, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
+          <View
+            style={[
+              styles.topHeader,
+              { backgroundColor: colors.card, borderBottomColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.headerTitle, { color: colors.text }]}>
+              {tab === 'dashboard'
+                ? 'Dashboard'
+                : tab === 'invoices'
+                ? 'Invoices'
+                : tab === 'payments'
+                ? 'Payments'
+                : tab === 'catalog'
+                ? 'Catalog'
+                : 'Account & Plan'}
+            </Text>
+            <TouchableOpacity onPress={() => setTab('account')}>
+              <Text style={[styles.headerCompany, { color: colors.primary }]}>
+                {activeCompany.displayName}
+              </Text>
+            </TouchableOpacity>
+          </View>
 
-        <View style={styles.flex}>
+        <View style={[styles.flex, { backgroundColor: colors.bg }]}>
           {tab === 'dashboard' && (
             <DashboardScreen
               user={user}
@@ -182,9 +281,11 @@ export default function App() {
               user={user}
               company={activeCompany}
               companies={companies}
+              onUserUpdated={(updatedUser) => setUser(updatedUser)}
               onSwitchCompany={async (c) => {
                 setActiveCompany(c);
                 await setStoredSession(token, c.id);
+                syncThemeFromServer(token, c.id);
                 bumpRefresh();
               }}
               onLogout={handleLogout}
@@ -192,7 +293,12 @@ export default function App() {
           )}
         </View>
 
-        <View style={styles.tabBar}>
+        <View
+          style={[
+            styles.tabBar,
+            { backgroundColor: colors.card, borderTopColor: colors.border },
+          ]}
+        >
           {[
             { key: 'dashboard' as TabKey, label: 'Dashboard', Icon: LayoutDashboard },
             { key: 'invoices' as TabKey, label: 'Invoices', Icon: FileText },
@@ -207,47 +313,51 @@ export default function App() {
                 style={styles.tabItem}
                 onPress={() => setTab(key)}
               >
-                <Icon size={19} color={active ? COLORS.primary : COLORS.muted} />
-                <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
+                <Icon size={19} color={active ? colors.primary : colors.muted} />
+                <Text
+                  style={[
+                    styles.tabLabel,
+                    { color: active ? colors.primary : colors.muted },
+                    active && styles.tabLabelActive,
+                  ]}
+                >
+                  {label}
+                </Text>
               </TouchableOpacity>
             );
           })}
         </View>
       </SafeAreaView>
     </SafeAreaProvider>
+  </ThemeContext.Provider>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: COLORS.bg },
+  flex: { flex: 1 },
   bootWrap: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: COLORS.bg,
     gap: 12,
   },
-  bootText: { fontSize: 14, fontWeight: '600', color: COLORS.muted },
+  bootText: { fontSize: 14, fontWeight: '600' },
   topHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
     paddingVertical: 12,
-    backgroundColor: COLORS.card,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
   },
-  headerTitle: { fontSize: 18, fontWeight: '800', color: COLORS.text },
-  headerCompany: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
+  headerTitle: { fontSize: 18, fontWeight: '800' },
+  headerCompany: { fontSize: 12, fontWeight: '700' },
   tabBar: {
     flexDirection: 'row',
-    backgroundColor: COLORS.card,
     borderTopWidth: 1,
-    borderTopColor: COLORS.border,
     paddingVertical: 8,
   },
   tabItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  tabLabel: { fontSize: 10.5, fontWeight: '600', color: COLORS.muted },
-  tabLabelActive: { color: COLORS.primary, fontWeight: '800' },
+  tabLabel: { fontSize: 10.5, fontWeight: '600' },
+  tabLabelActive: { fontWeight: '800' },
 });

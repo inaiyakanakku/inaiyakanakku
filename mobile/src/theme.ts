@@ -1,19 +1,151 @@
-export const COLORS = {
-  primary: '#047857',
-  primaryLight: '#059669',
-  primarySoft: '#DCFCE7',
-  bg: '#F4F8F6',
-  card: '#FFFFFF',
-  border: '#DFEAE4',
-  text: '#11221C',
-  muted: '#5D7068',
-  danger: '#DC2626',
-  dangerSoft: '#FEE2E2',
-  warning: '#D97706',
-  warningSoft: '#FEF3C7',
-  info: '#0284C7',
-  infoSoft: '#E0F2FE',
+import React, { createContext, useContext } from 'react';
+
+export type ThemePresetId =
+  | 'emerald'
+  | 'graphite'
+  | 'indigo'
+  | 'cyan'
+  | 'amber'
+  | 'violet'
+  | 'rose'
+  | 'obsidian';
+
+export type DisplayMode = 'light' | 'dark';
+
+export interface ThemePresetMeta {
+  id: ThemePresetId;
+  name: string;
+  badge: string;
+  lightPrimary: string;
+  darkPrimary: string;
+}
+
+export const THEME_PRESETS: ThemePresetMeta[] = [
+  { id: 'emerald', name: 'Emerald Wealth', badge: 'Default', lightPrimary: '#047857', darkPrimary: '#10B981' },
+  { id: 'graphite', name: 'Graphite Studio', badge: 'Editorial', lightPrimary: '#18181B', darkPrimary: '#F4F4F5' },
+  { id: 'indigo', name: 'Cyber Indigo', badge: 'Classic', lightPrimary: '#4F46E5', darkPrimary: '#818CF8' },
+  { id: 'cyan', name: 'Ocean Cyan', badge: 'Fresh', lightPrimary: '#0891B2', darkPrimary: '#22D3EE' },
+  { id: 'amber', name: 'Sunset Amber', badge: 'Warm', lightPrimary: '#D97706', darkPrimary: '#FBBF24' },
+  { id: 'violet', name: 'Royal Amethyst', badge: 'Creative', lightPrimary: '#7C3AED', darkPrimary: '#A78BFA' },
+  { id: 'rose', name: 'Rose Quartz', badge: 'Bold', lightPrimary: '#E11D48', darkPrimary: '#FB7185' },
+  { id: 'obsidian', name: 'Midnight Obsidian', badge: 'Minimal', lightPrimary: '#09090B', darkPrimary: '#FAFAFA' },
+];
+
+export interface ThemePalette {
+  isDark: boolean;
+  primary: string;
+  primaryFg: string;
+  primarySoft: string;
+  bg: string;
+  card: string;
+  inputBg: string;
+  border: string;
+  divider: string;
+  text: string;
+  muted: string;
+  danger: string;
+  dangerSoft: string;
+  warning: string;
+  warningSoft: string;
+  info: string;
+  infoSoft: string;
+  chartSecondary: string;
+}
+
+const LIGHT_ACCENTS: Record<ThemePresetId, { primary: string; fg: string; soft: string; bg: string; border: string }> = {
+  emerald: { primary: '#047857', fg: '#FFFFFF', soft: '#DCFCE7', bg: '#F4F8F6', border: '#DFEAE4' },
+  graphite: { primary: '#18181B', fg: '#FFFFFF', soft: '#F4F4F5', bg: '#FFFFFF', border: '#E4E4E7' },
+  indigo: { primary: '#4F46E5', fg: '#FFFFFF', soft: '#E0E7FF', bg: '#F5F7FF', border: '#E0E7FF' },
+  cyan: { primary: '#0891B2', fg: '#FFFFFF', soft: '#CFFAFE', bg: '#F4FAFC', border: '#D7ECF2' },
+  amber: { primary: '#D97706', fg: '#FFFFFF', soft: '#FEF3C7', bg: '#FFFBF4', border: '#F2E4CE' },
+  violet: { primary: '#7C3AED', fg: '#FFFFFF', soft: '#EDE9FE', bg: '#F8F6FF', border: '#E5DDFB' },
+  rose: { primary: '#E11D48', fg: '#FFFFFF', soft: '#FFE4E6', bg: '#FFF6F7', border: '#F6DCE0' },
+  obsidian: { primary: '#09090B', fg: '#FFFFFF', soft: '#F1F5F9', bg: '#F8FAFC', border: '#E2E8F0' },
 };
+
+const DARK_ACCENTS: Record<ThemePresetId, { primary: string; fg: string; soft: string; bg: string; card: string; border: string }> = {
+  emerald: { primary: '#10B981', fg: '#06281E', soft: '#0F2E24', bg: '#0F1117', card: '#161922', border: '#262C3A' },
+  graphite: { primary: '#F4F4F5', fg: '#09090B', soft: '#27272A', bg: '#0B0C0E', card: '#131518', border: '#27272A' },
+  indigo: { primary: '#818CF8', fg: '#0F172A', soft: '#1E1B4B', bg: '#0F1117', card: '#161922', border: '#272B3B' },
+  cyan: { primary: '#22D3EE', fg: '#082F49', soft: '#0E2D38', bg: '#0D1217', card: '#131A22', border: '#233140' },
+  amber: { primary: '#FBBF24', fg: '#1C1404', soft: '#2D210B', bg: '#11100C', card: '#191712', border: '#2F2A20' },
+  violet: { primary: '#A78BFA', fg: '#1E1033', soft: '#24183E', bg: '#100F17', card: '#171522', border: '#2B273C' },
+  rose: { primary: '#FB7185', fg: '#2C0A12', soft: '#35141D', bg: '#120E11', card: '#1B1418', border: '#33242B' },
+  obsidian: { primary: '#FAFAFA', fg: '#09090B', soft: '#27272A', bg: '#09090B', card: '#121214', border: '#26262A' },
+};
+
+export function buildThemeColors(
+  preset: ThemePresetId = 'emerald',
+  mode: DisplayMode = 'light'
+): ThemePalette {
+  const safePreset: ThemePresetId = LIGHT_ACCENTS[preset] ? preset : 'emerald';
+  if (mode === 'dark') {
+    const d = DARK_ACCENTS[safePreset];
+    return {
+      isDark: true,
+      primary: d.primary,
+      primaryFg: d.fg,
+      primarySoft: d.soft,
+      bg: d.bg,
+      card: d.card,
+      inputBg: '#1D212B',
+      border: d.border,
+      divider: d.border,
+      text: '#F3F4F6',
+      muted: '#9CA3AF',
+      danger: '#F87171',
+      dangerSoft: '#3B181C',
+      warning: '#FBBF24',
+      warningSoft: '#382810',
+      info: '#38BDF8',
+      infoSoft: '#0E293B',
+      chartSecondary: '#64748B',
+    };
+  }
+  const l = LIGHT_ACCENTS[safePreset];
+  return {
+    isDark: false,
+    primary: l.primary,
+    primaryFg: l.fg,
+    primarySoft: l.soft,
+    bg: l.bg,
+    card: '#FFFFFF',
+    inputBg: '#FFFFFF',
+    border: l.border,
+    divider: '#EEF4F1',
+    text: '#11221C',
+    muted: '#5D7068',
+    danger: '#DC2626',
+    dangerSoft: '#FEE2E2',
+    warning: '#D97706',
+    warningSoft: '#FEF3C7',
+    info: '#0284C7',
+    infoSoft: '#E0F2FE',
+    chartSecondary: '#6EE7B7',
+  };
+}
+
+export const COLORS: ThemePalette = buildThemeColors('emerald', 'light');
+
+export interface ThemeContextValue {
+  themePreset: ThemePresetId;
+  displayMode: DisplayMode;
+  colors: ThemePalette;
+  setThemePreset: (preset: ThemePresetId) => void;
+  setDisplayMode: (mode: DisplayMode) => void;
+}
+
+export const ThemeContext = createContext<ThemeContextValue>({
+  themePreset: 'emerald',
+  displayMode: 'light',
+  colors: COLORS,
+  setThemePreset: () => {},
+  setDisplayMode: () => {},
+});
+
+export function useAppTheme(): ThemeContextValue {
+  return useContext(ThemeContext);
+}
 
 export function formatMoney(amount: number | string | null | undefined, currency = '₹'): string {
   const num = Number(amount || 0);
