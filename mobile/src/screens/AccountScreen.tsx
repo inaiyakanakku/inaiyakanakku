@@ -11,15 +11,18 @@ import {
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import * as WebBrowser from 'expo-web-browser';
 import {
   Building2,
   Camera,
   Check,
   CreditCard,
+  ExternalLink,
   LogOut,
   Moon,
   Palette,
   Pencil,
+  ShieldCheck,
   Sparkles,
   Sun,
   X,
@@ -198,6 +201,15 @@ export function AccountScreen({
   };
 
   const initials = getInitials(user.displayName, user.email);
+  const webOrigin = API_BASE_URL.replace(/\/api\/v1$/, '') || 'https://www.inaiyakanakku.com';
+
+  const openLegalUrl = async (path: string) => {
+    try {
+      await WebBrowser.openBrowserAsync(`${webOrigin}${path}`);
+    } catch {
+      Alert.alert('Open Link', `Visit ${webOrigin}${path} in your browser.`);
+    }
+  };
 
   return (
     <ScrollView
@@ -521,6 +533,31 @@ export function AccountScreen({
             Unable to load plan details.
           </Text>
         )}
+      </View>
+
+      {/* Privacy & Legal (Play Store Compliance Links) */}
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={styles.rowHeader}>
+          <ShieldCheck size={16} color={colors.primary} />
+          <Text style={[styles.cardTitle, { color: colors.text }]}>Privacy &amp; Legal</Text>
+        </View>
+        {[
+          { label: 'Privacy Policy', path: '/privacy' },
+          { label: 'Terms of Service', path: '/terms' },
+          { label: 'Account & Data Deletion (Web)', path: '/delete-account' },
+        ].map((item) => (
+          <TouchableOpacity
+            key={item.path}
+            style={[
+              styles.companyItem,
+              { borderTopWidth: 1, borderTopColor: colors.divider, borderRadius: 0 },
+            ]}
+            onPress={() => openLegalUrl(item.path)}
+          >
+            <Text style={[styles.companyName, { color: colors.text }]}>{item.label}</Text>
+            <ExternalLink size={14} color={colors.muted} />
+          </TouchableOpacity>
+        ))}
       </View>
 
       <TouchableOpacity

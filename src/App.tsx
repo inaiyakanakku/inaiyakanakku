@@ -131,6 +131,11 @@ import { WorkflowsView } from '@/components/views/WorkflowsView';
 import { CommunicationsView } from '@/components/views/CommunicationsView';
 import { ReportsView } from '@/components/views/ReportsView';
 import { LandingAndAuthView } from '@/components/views/LandingAndAuthView';
+import {
+  getPublicLegalPageFromLocation,
+  PublicLegalPage,
+  PublicLegalView,
+} from '@/components/views/PublicLegalView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
@@ -805,6 +810,18 @@ export default function App() {
   const [customModulesList, setCustomModulesList] = useState<CustomModuleSummary[]>([]);
 
   // App UI state - restored from permalink URL hash or localStorage upon reload
+  const [publicLegalPage, setPublicLegalPage] = useState<PublicLegalPage | null>(() =>
+    getPublicLegalPageFromLocation()
+  );
+  const navigatePublicLegal = useCallback((page: PublicLegalPage | null) => {
+    setPublicLegalPage(page);
+    if (typeof window !== 'undefined') {
+      const targetUrl = page ? `/${page}` : '/';
+      if (window.location.pathname !== targetUrl) {
+        window.history.pushState(null, '', targetUrl);
+      }
+    }
+  }, []);
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>(() => parseRouteFromLocation().subTab);
   const [userManualCollapsed, setUserManualCollapsed] = useState<boolean>(() => {
@@ -1313,7 +1330,7 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    if (token) {
+    if (token && !getPublicLegalPageFromLocation()) {
       const initial = parseRouteFromLocation();
       const currentHash = window.location.hash;
       // Only normalize if hash is completely empty or bare root
@@ -1324,6 +1341,10 @@ export default function App() {
     }
 
     const handleLocationChange = () => {
+      const legalMatch = getPublicLegalPageFromLocation();
+      setPublicLegalPage(legalMatch);
+      if (legalMatch) return;
+
       // Don't hijack section anchor hashes (#features, #gst-invoicing, #pricing, #contact) when logged out
       if (!token) return;
 
@@ -1418,7 +1439,9 @@ export default function App() {
                 setSsoOnboardingError(null);
                 setSsoOnboardingOpen(true);
               }
-              navigateToTab('overview', undefined, { replace: true });
+              if (!getPublicLegalPageFromLocation()) {
+                navigateToTab('overview', undefined, { replace: true });
+              }
               loadThemeSettings(payload.token);
               loadCompanyProfile(payload.token, payload.activeCompany);
             })
@@ -2490,6 +2513,25 @@ export default function App() {
     customPrimary,
   });
 
+  if (publicLegalPage) {
+    return (
+      <PublicLegalView
+        page={publicLegalPage}
+        logoSrc={appLogoSrc}
+        token={token}
+        user={user}
+        googleEnabled={Boolean(oidcConfig?.googleEnabled)}
+        onNavigatePage={navigatePublicLegal}
+        onAccountDeleted={() => {
+          setToken(null);
+          setUser(null);
+          setActiveCompany(null);
+          setCompanies([]);
+        }}
+      />
+    );
+  }
+
   // Render Loading Splash
   if (initializing) {
     return (
@@ -2598,6 +2640,7 @@ export default function App() {
         regBusy={regBusy}
         oidcConfig={oidcConfig}
         ssoError={ssoError}
+        onOpenLegalPage={navigatePublicLegal}
       />
     );
   }

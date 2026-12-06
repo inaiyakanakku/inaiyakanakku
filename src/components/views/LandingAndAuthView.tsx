@@ -62,6 +62,7 @@ export interface LandingAndAuthViewProps {
     googleRedirectUri?: string;
   } | null;
   ssoError?: string | null;
+  onOpenLegalPage?: (page: 'privacy' | 'terms' | 'delete-account') => void;
 }
 
 function resolveResponsiveLayout(width: number): {
@@ -315,6 +316,7 @@ export function LandingAndAuthView({
   regBusy,
   oidcConfig,
   ssoError,
+  onOpenLegalPage,
 }: LandingAndAuthViewProps) {
   const activeLandingTheme = EMERALD_LEDGER_THEME;
 
@@ -1904,8 +1906,14 @@ export function LandingAndAuthView({
               <a href="#pricing" onClick={(e) => scrollToSection(e, 'pricing')} className="hover:text-foreground transition-colors">
                 Pricing
               </a>
-              <a href="#resources" onClick={(e) => scrollToSection(e, 'resources')} className="hover:text-foreground transition-colors">
-                Resources
+              <a href="/privacy" onClick={(e) => { if (onOpenLegalPage) { e.preventDefault(); onOpenLegalPage('privacy'); } }} className="hover:text-foreground transition-colors">
+                Privacy Policy
+              </a>
+              <a href="/terms" onClick={(e) => { if (onOpenLegalPage) { e.preventDefault(); onOpenLegalPage('terms'); } }} className="hover:text-foreground transition-colors">
+                Terms
+              </a>
+              <a href="/delete-account" onClick={(e) => { if (onOpenLegalPage) { e.preventDefault(); onOpenLegalPage('delete-account'); } }} className="hover:text-foreground transition-colors">
+                Delete Account
               </a>
             </div>
           </div>

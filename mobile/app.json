@@ -9,10 +9,12 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.inaiyakanakku.app"
+      "bundleIdentifier": "com.inaiyakanakku.app",
+      "buildNumber": "1"
     },
     "android": {
       "package": "com.inaiyakanakku.app",
+      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#047857",
         "foregroundImage": "./assets/adaptive-icon.png",
