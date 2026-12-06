@@ -21,6 +21,7 @@ import { CustomerFormModal, ProductFormModal } from '../components/QuickForms';
 interface CatalogScreenProps {
   company: MobileCompany;
   initialTab?: 'customers' | 'products';
+  openAddRequest?: { tab: 'customers' | 'products'; seq: number };
   refreshSignal?: number;
   onDataChanged?: () => void;
 }
@@ -28,6 +29,7 @@ interface CatalogScreenProps {
 export function CatalogScreen({
   company,
   initialTab = 'customers',
+  openAddRequest,
   refreshSignal = 0,
   onDataChanged,
 }: CatalogScreenProps) {
@@ -54,6 +56,20 @@ export function CatalogScreen({
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!openAddRequest?.seq) return;
+    setTab(openAddRequest.tab);
+    setDetailItem(null);
+    setEditingRecord(null);
+    if (openAddRequest.tab === 'customers') {
+      setProductFormOpen(false);
+      setCustomerFormOpen(true);
+    } else {
+      setCustomerFormOpen(false);
+      setProductFormOpen(true);
+    }
+  }, [openAddRequest?.seq]);
 
   const loadList = useCallback(async () => {
     setListError(null);
@@ -283,11 +299,15 @@ export function CatalogScreen({
                     ? [item.phone, item.billing_city, item.customer_type].filter(Boolean).join(' · ') ||
                       item.email ||
                       'Tap to view details'
-                    : `SKU: ${item.sku || '—'} · GST ${item.tax_rate ?? 0}% · ${
+                    : `Unit: ${
                         item.pricingProfile?.unit_label ||
                         item.unit_of_measure ||
-                        item.measurement_type
-                      }`}
+                        'PCS'
+                      } · ${
+                        Number(item.tax_rate || 0) > 0
+                          ? `${item.tax_rate}% GST (${item.is_tax_inclusive ? 'With Tax' : 'Without Tax'})`
+                          : 'Without GST'
+                      }${item.sku ? ` · ${item.sku}` : ''}`}
                 </Text>
               </View>
               {tab === 'products' ? (
@@ -386,10 +406,13 @@ export function CatalogScreen({
                       label="Measurement"
                       value={detailItem.measurement_type || 'QUANTITY'}
                     />
-                    <DetailRow label="GST Rate" value={`${detailItem.tax_rate ?? 0}%`} />
                     <DetailRow
-                      label="Tax Inclusive"
-                      value={detailItem.is_tax_inclusive ? 'Yes' : 'No'}
+                      label="GST Mode"
+                      value={
+                        Number(detailItem.tax_rate || 0) > 0
+                          ? `With GST (${detailItem.tax_rate}% · ${detailItem.is_tax_inclusive ? 'Tax Included' : 'Tax Extra'})`
+                          : 'Without GST (0%)'
+                      }
                     />
                     <DetailRow
                       label="Status"

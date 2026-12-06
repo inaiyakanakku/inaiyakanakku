@@ -26,6 +26,7 @@ import {
 interface PaymentsScreenProps {
   company: MobileCompany;
   refreshSignal?: number;
+  onGoCatalog?: (sub: 'customers' | 'products', openAdd?: boolean) => void;
   onDataChanged?: () => void;
 }
 
@@ -36,6 +37,7 @@ type PaymentSubModal = null | 'customerPicker' | 'invoicePicker' | 'customerForm
 export function PaymentsScreen({
   company,
   refreshSignal = 0,
+  onGoCatalog,
   onDataChanged,
 }: PaymentsScreenProps) {
   const { colors } = useAppTheme();
@@ -51,6 +53,7 @@ export function PaymentsScreen({
   const [detailLoading, setDetailLoading] = useState(false);
 
   const [recordOpen, setRecordOpen] = useState(false);
+  const [catalogLoading, setCatalogLoading] = useState(false);
   const [subModal, setSubModal] = useState<PaymentSubModal>(null);
   const [customers, setCustomers] = useState<any[]>([]);
   const [openInvoices, setOpenInvoices] = useState<any[]>([]);
@@ -113,6 +116,7 @@ export function PaymentsScreen({
 
   const handleOpenRecordModal = async () => {
     setRecordOpen(true);
+    setCatalogLoading(true);
     setSubModal(null);
     setAmount('');
     setReferenceNumber('');
@@ -135,23 +139,27 @@ export function PaymentsScreen({
       }
     } catch {
       // ignore
+    } finally {
+      setCatalogLoading(false);
     }
   };
 
   const handleRecordPayment = async () => {
     const pickedCust = customers.find((c) => c.id === selectedCustomerId);
+    if (!pickedCust) {
+      Alert.alert(
+        'Customer Required',
+        'Please choose an existing customer or add a new customer with full details.'
+      );
+      return;
+    }
     const customerName = (
-      customCustomerName ||
-      pickedCust?.display_name ||
-      pickedCust?.legal_name ||
-      pickedCust?.name ||
+      pickedCust.display_name ||
+      pickedCust.legal_name ||
+      pickedCust.name ||
       ''
     ).trim();
     const amtNum = parseFloat(amount);
-    if (!customerName) {
-      Alert.alert('Customer Required', 'Please select or enter a customer name.');
-      return;
-    }
     if (!Number.isFinite(amtNum) || amtNum <= 0) {
       Alert.alert('Invalid Amount', 'Please enter a positive payment amount.');
       return;
@@ -460,33 +468,73 @@ export function PaymentsScreen({
                 </Text>
               </TouchableOpacity>
             </View>
-            <DropdownButton
-              valueText={
-                pickedCustomer
-                  ? pickedCustomer.display_name || pickedCustomer.legal_name || pickedCustomer.name
-                  : ''
-              }
-              placeholder="Choose customer..."
-              onPress={() => transitionSubModal('customerPicker')}
-            />
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  marginTop: 8,
-                  backgroundColor: colors.inputBg,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              value={customCustomerName}
-              onChangeText={(v) => {
-                setCustomCustomerName(v);
-                setSelectedCustomerId('');
-              }}
-              placeholder="Or type customer name"
-              placeholderTextColor={colors.muted}
-            />
+            {!catalogLoading && customers.length === 0 ? (
+              <View
+                style={[
+                  styles.detailCard,
+                  { backgroundColor: colors.card, borderColor: colors.border, marginTop: 4 },
+                ]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                  No Customers Added Yet
+                </Text>
+                <Text style={{ fontSize: 12, color: colors.muted }}>
+                  Add a customer with full details (name, phone number, GSTIN &amp; address) before recording a payment.
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                  <TouchableOpacity
+                    style={[
+                      styles.inlineNewPill,
+                      {
+                        flex: 1,
+                        justifyContent: 'center',
+                        paddingVertical: 10,
+                        borderRadius: 10,
+                        backgroundColor: colors.primary,
+                      },
+                    ]}
+                    onPress={() => transitionSubModal('customerForm')}
+                  >
+                    <UserPlus size={14} color={colors.primaryFg} />
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primaryFg }}>
+                      Add Customer
+                    </Text>
+                  </TouchableOpacity>
+                  {onGoCatalog && (
+                    <TouchableOpacity
+                      style={[
+                        styles.inlineNewPill,
+                        {
+                          flex: 1,
+                          justifyContent: 'center',
+                          paddingVertical: 10,
+                          borderRadius: 10,
+                          backgroundColor: colors.primarySoft,
+                        },
+                      ]}
+                      onPress={() => {
+                        setRecordOpen(false);
+                        onGoCatalog('customers', true);
+                      }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
+                        Go to Customers Page →
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            ) : (
+              <DropdownButton
+                valueText={
+                  pickedCustomer
+                    ? pickedCustomer.display_name || pickedCustomer.legal_name || pickedCustomer.name
+                    : ''
+                }
+                placeholder="Choose customer..."
+                onPress={() => transitionSubModal('customerPicker')}
+              />
+            )}
 
             {openInvoices.length > 0 && (
               <DropdownButton
@@ -584,9 +632,19 @@ export function PaymentsScreen({
         searchPlaceholder="Search customer..."
         options={customerPickerOptions}
         selectedValue={selectedCustomerId}
-        emptyText="No customers saved yet."
+        emptyText="No customers saved yet. Add a customer with full details first."
         createNewLabel="New Customer"
         onCreateNew={() => transitionSubModal('customerForm')}
+        onManageInCatalog={
+          onGoCatalog
+            ? () => {
+                setSubModal(null);
+                setRecordOpen(false);
+                onGoCatalog('customers', true);
+              }
+            : undefined
+        }
+        manageInCatalogLabel="Go to Customers Page →"
         onSelect={(opt) => {
           const found = customers.find((c) => String(c.id) === opt.value);
           if (found) {

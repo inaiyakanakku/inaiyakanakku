@@ -43,15 +43,18 @@ interface InvoicesScreenProps {
   openCreateTrigger?: number;
   refreshSignal?: number;
   onClearOpenInvoice?: () => void;
+  onGoCatalog?: (sub: 'customers' | 'products', openAdd?: boolean) => void;
   onDataChanged?: () => void;
 }
 
 interface DraftLineItem {
   productId?: string | null;
   productName: string;
+  unit?: string;
   quantity: number;
   unitPrice: number;
   taxRate: number;
+  isTaxInclusive?: boolean;
 }
 
 type InvoiceSubModal =
@@ -105,6 +108,7 @@ export function InvoicesScreen({
   openCreateTrigger = 0,
   refreshSignal = 0,
   onClearOpenInvoice,
+  onGoCatalog,
   onDataChanged,
 }: InvoicesScreenProps) {
   const { colors } = useAppTheme();
@@ -138,6 +142,8 @@ export function InvoicesScreen({
   const [qtyInput, setQtyInput] = useState('1');
   const [rateInput, setRateInput] = useState('');
   const [taxRateInput, setTaxRateInput] = useState<number>(0);
+  const [unitInput, setUnitInput] = useState<string>('PCS');
+  const [taxInclusiveInput, setTaxInclusiveInput] = useState<boolean>(false);
   const [lineItems, setLineItems] = useState<DraftLineItem[]>([]);
   const [amountPaidInput, setAmountPaidInput] = useState('');
   const [paymentModeInput, setPaymentModeInput] = useState<'UPI' | 'BANK_TRANSFER' | 'CASH'>('UPI');
@@ -165,8 +171,11 @@ export function InvoicesScreen({
     if (!p) return;
     setSelectedProductId(p.id || '');
     setItemNameInput(getProductLabel(p));
+    setUnitInput(getProductUnit(p));
     setRateInput(String(getProductRate(p)));
-    setTaxRateInput(Number(p.tax_rate || 0));
+    const rate = Number(p.tax_rate || 0);
+    setTaxRateInput(rate);
+    setTaxInclusiveInput(rate > 0 ? Boolean(p.is_tax_inclusive) : false);
   };
 
   const loadInvoices = useCallback(async () => {
@@ -221,6 +230,8 @@ export function InvoicesScreen({
     setQtyInput('1');
     setRateInput('');
     setTaxRateInput(0);
+    setUnitInput('PCS');
+    setTaxInclusiveInput(false);
     setLineItems([]);
     setAmountPaidInput('');
     setNotesInput('');
@@ -255,64 +266,86 @@ export function InvoicesScreen({
 
   const addDraftLine = () => {
     const prod = products.find((p) => p.id === selectedProductId);
-    const productName = (itemNameInput || getProductLabel(prod) || '').trim();
-    const quantity = Math.max(1, parseFloat(qtyInput) || 1);
-    const unitPrice = Math.max(0, parseFloat(rateInput) || 0);
-    if (!productName) {
-      Alert.alert('Item Required', 'Choose or create a product, or enter an item name.');
+    if (!prod) {
+      Alert.alert(
+        'Product Required',
+        'Select an existing product or create a new product with full details.'
+      );
       return;
     }
+    const productName = getProductLabel(prod).trim();
+    const quantity = Math.max(1, parseFloat(qtyInput) || 1);
+    const unitPrice = Math.max(0, parseFloat(rateInput) || getProductRate(prod));
+    const unit = unitInput || getProductUnit(prod);
     setLineItems((prev) => [
       ...prev,
       {
-        productId: prod?.id || null,
+        productId: prod.id,
         productName,
+        unit,
         quantity,
         unitPrice,
         taxRate: taxRateInput,
+        isTaxInclusive: taxRateInput > 0 ? taxInclusiveInput : false,
       },
     ]);
     setItemNameInput('');
     setQtyInput('1');
     setRateInput('');
     setSelectedProductId('');
+    setTaxRateInput(0);
+    setTaxInclusiveInput(false);
   };
 
   const draftItemsPreview: DraftLineItem[] =
     lineItems.length > 0
       ? lineItems
-      : itemNameInput.trim() || rateInput.trim()
+      : selectedProductId
       ? [
           {
-            productId: selectedProductId || null,
+            productId: selectedProductId,
             productName: itemNameInput.trim() || 'Item',
+            unit: unitInput,
             quantity: Math.max(1, parseFloat(qtyInput) || 1),
             unitPrice: Math.max(0, parseFloat(rateInput) || 0),
             taxRate: taxRateInput,
+            isTaxInclusive: taxRateInput > 0 ? taxInclusiveInput : false,
           },
         ]
       : [];
 
-  const subtotalPreview = draftItemsPreview.reduce((s, it) => s + it.quantity * it.unitPrice, 0);
-  const taxPreview = draftItemsPreview.reduce(
-    (s, it) => s + it.quantity * it.unitPrice * (it.taxRate / 100),
-    0
-  );
+  const subtotalPreview = draftItemsPreview.reduce((s, it) => {
+    const gross = it.quantity * it.unitPrice;
+    if (it.isTaxInclusive && it.taxRate > 0) {
+      return s + gross / (1 + it.taxRate / 100);
+    }
+    return s + gross;
+  }, 0);
+  const taxPreview = draftItemsPreview.reduce((s, it) => {
+    const gross = it.quantity * it.unitPrice;
+    if (it.taxRate <= 0) return s;
+    if (it.isTaxInclusive) {
+      return s + (gross - gross / (1 + it.taxRate / 100));
+    }
+    return s + gross * (it.taxRate / 100);
+  }, 0);
   const grandTotalPreview = Math.round(subtotalPreview + taxPreview);
 
   const handleCreateInvoice = async () => {
     const custObj = customers.find((c) => c.id === selectedCustomerId);
-    const finalCustomerName = (
-      customerNameInput ||
-      (custObj ? getCustomerLabel(custObj) : '')
-    ).trim();
-
-    if (!finalCustomerName) {
-      Alert.alert('Customer Required', 'Select, create, or type a customer name.');
+    if (!custObj) {
+      Alert.alert(
+        'Customer Required',
+        'Please choose an existing customer or add a new customer with full details.'
+      );
       return;
     }
+    const finalCustomerName = getCustomerLabel(custObj).trim();
     if (draftItemsPreview.length === 0) {
-      Alert.alert('Item Required', 'Add at least one line item before issuing the invoice.');
+      Alert.alert(
+        'Product Required',
+        'Please select or create a product with full details before issuing the invoice.'
+      );
       return;
     }
 
@@ -329,9 +362,11 @@ export function InvoicesScreen({
           items: draftItemsPreview.map((it) => ({
             productId: it.productId || null,
             productName: it.productName,
+            unit: it.unit || 'PCS',
             quantity: it.quantity,
             unitPrice: it.unitPrice,
             taxRate: it.taxRate,
+            isTaxInclusive: Boolean(it.isTaxInclusive),
           })),
         }),
       });
@@ -463,7 +498,11 @@ export function InvoicesScreen({
     return {
       value: String(p.id),
       label: getProductLabel(p),
-      subtitle: `${formatMoney(rate, currency)} / ${unit} · GST ${gst}%${p.sku ? ` · ${p.sku}` : ''}`,
+      subtitle: `${formatMoney(rate, currency)} / ${unit} · ${
+        gst > 0
+          ? `${gst}% GST (${p.is_tax_inclusive ? 'With Tax' : 'Without Tax'})`
+          : 'Without GST'
+      }${p.sku ? ` · ${p.sku}` : ''}`,
     };
   });
 
@@ -927,58 +966,86 @@ export function InvoicesScreen({
                 <Text style={[styles.helperText, { color: colors.danger }]}>{catalogError}</Text>
               )}
 
-              {/* CUSTOMER DROPDOWN + CREATE NEW */}
+              {/* CUSTOMER DROPDOWN + CREATE NEW OR NAVIGATE TO CATALOG */}
               <View style={styles.fieldHeaderRow}>
                 <Text style={[styles.label, { color: colors.text, marginTop: 6, marginBottom: 0 }]}>
                   Customer *
                 </Text>
-                <TouchableOpacity
-                  style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
-                  onPress={() => transitionSubModal('customerForm')}
-                >
-                  <UserPlus size={12} color={colors.primary} />
-                  <Text style={[styles.inlineNewText, { color: colors.primary }]}>
-                    + New Customer
-                  </Text>
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.inlineNewPill, { backgroundColor: colors.primarySoft }]}
+                    onPress={() => transitionSubModal('customerForm')}
+                  >
+                    <UserPlus size={12} color={colors.primary} />
+                    <Text style={[styles.inlineNewText, { color: colors.primary }]}>
+                      + New Customer
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
-              <DropdownButton
-                valueText={
-                  selectedCustomerObj
-                    ? `${getCustomerLabel(selectedCustomerObj)}${
-                        selectedCustomerObj.phone ? ` · ${selectedCustomerObj.phone}` : ''
-                      }`
-                    : ''
-                }
-                placeholder={
-                  customers.length > 0
-                    ? 'Choose existing customer...'
-                    : 'No saved customers — tap + New Customer'
-                }
-                onPress={() => transitionSubModal('customerPicker')}
-              />
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    marginTop: 8,
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-                value={customerNameInput}
-                onChangeText={(v) => {
-                  setCustomerNameInput(v);
-                  if (!selectedCustomerObj || getCustomerLabel(selectedCustomerObj) !== v) {
-                    setSelectedCustomerId('');
-                  }
-                }}
-                placeholder="Or type walk-in customer / business name"
-                placeholderTextColor={colors.muted}
-              />
 
-              {/* PRODUCT DROPDOWN + CREATE NEW */}
+              {!catalogLoading && customers.length === 0 ? (
+                <View
+                  style={[
+                    styles.detailCard,
+                    { backgroundColor: colors.card, borderColor: colors.border, marginTop: 4 },
+                  ]}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                    No Customers Added Yet
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.muted }}>
+                    A customer record with name, phone number, GSTIN &amp; address is required before issuing an invoice.
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    <TouchableOpacity
+                      style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primary }]}
+                      onPress={() => transitionSubModal('customerForm')}
+                    >
+                      <UserPlus size={14} color={colors.primaryFg} />
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primaryFg }}>
+                        Add Customer
+                      </Text>
+                    </TouchableOpacity>
+                    {onGoCatalog && (
+                      <TouchableOpacity
+                        style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primarySoft }]}
+                        onPress={() => {
+                          setCreateOpen(false);
+                          onGoCatalog('customers', true);
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
+                          Go to Customers Page →
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <DropdownButton
+                    valueText={
+                      selectedCustomerObj
+                        ? `${getCustomerLabel(selectedCustomerObj)}${
+                            selectedCustomerObj.phone ? ` · ${selectedCustomerObj.phone}` : ''
+                          }`
+                        : ''
+                    }
+                    placeholder="Choose existing customer..."
+                    onPress={() => transitionSubModal('customerPicker')}
+                  />
+                  {selectedCustomerObj ? (
+                    <Text style={[styles.helperText, { color: colors.muted, marginTop: 4 }]}>
+                      {[selectedCustomerObj.billing_city, selectedCustomerObj.billing_state, selectedCustomerObj.gstin ? `GSTIN ${selectedCustomerObj.gstin}` : '']
+                        .filter(Boolean)
+                        .join(' · ') || 'Saved customer selected'}
+                    </Text>
+                  ) : null}
+                </>
+              )}
+
+              {/* PRODUCT DROPDOWN + CREATE NEW OR NAVIGATE TO CATALOG */}
               <View style={[styles.fieldHeaderRow, { marginTop: 14 }]}>
                 <Text style={[styles.label, { color: colors.text, marginTop: 0, marginBottom: 0 }]}>
                   Product / Item *
@@ -993,41 +1060,61 @@ export function InvoicesScreen({
                   </Text>
                 </TouchableOpacity>
               </View>
-              <DropdownButton
-                valueText={
-                  selectedProductObj
-                    ? `${getProductLabel(selectedProductObj)} (${formatMoney(
-                        getProductRate(selectedProductObj),
-                        currency
-                      )} / ${getProductUnit(selectedProductObj)})`
-                    : ''
-                }
-                placeholder={
-                  products.length > 0
-                    ? 'Choose existing product...'
-                    : 'No saved products — tap + New Product'
-                }
-                onPress={() => transitionSubModal('productPicker')}
-              />
 
-              <TextInput
-                style={[
-                  styles.input,
-                  {
-                    marginTop: 8,
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-                value={itemNameInput}
-                onChangeText={(v) => {
-                  setItemNameInput(v);
-                  if (!v) setSelectedProductId('');
-                }}
-                placeholder="Item / service description"
-                placeholderTextColor={colors.muted}
-              />
+              {!catalogLoading && products.length === 0 ? (
+                <View
+                  style={[
+                    styles.detailCard,
+                    { backgroundColor: colors.card, borderColor: colors.border, marginTop: 4 },
+                  ]}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                    No Products Added Yet
+                  </Text>
+                  <Text style={{ fontSize: 12, color: colors.muted }}>
+                    Create a product with unit of measure, selling price, HSN/SAC &amp; GST rate before adding line items.
+                  </Text>
+                  <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                    <TouchableOpacity
+                      style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primary }]}
+                      onPress={() => transitionSubModal('productForm')}
+                    >
+                      <PackagePlus size={14} color={colors.primaryFg} />
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primaryFg }}>
+                        Add Product
+                      </Text>
+                    </TouchableOpacity>
+                    {onGoCatalog && (
+                      <TouchableOpacity
+                        style={[styles.inlineNewPill, { flex: 1, justifyContent: 'center', paddingVertical: 10, borderRadius: 10, backgroundColor: colors.primarySoft }]}
+                        onPress={() => {
+                          setCreateOpen(false);
+                          onGoCatalog('products', true);
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
+                          Go to Products Page →
+                        </Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                </View>
+              ) : (
+                <>
+                  <DropdownButton
+                    valueText={
+                      selectedProductObj
+                        ? `${getProductLabel(selectedProductObj)} (${formatMoney(
+                            getProductRate(selectedProductObj),
+                            currency
+                          )} / ${getProductUnit(selectedProductObj)})`
+                        : ''
+                    }
+                    placeholder="Choose existing product..."
+                    onPress={() => transitionSubModal('productPicker')}
+                  />
+                </>
+              )}
 
               <View style={styles.row2}>
                 <View style={styles.col}>
@@ -1066,7 +1153,18 @@ export function InvoicesScreen({
                 </View>
               </View>
 
-              <Text style={[styles.label, { color: colors.text }]}>GST Rate (%)</Text>
+              <View style={styles.fieldHeaderRow}>
+                <Text style={[styles.label, { color: colors.text, marginTop: 14, marginBottom: 0 }]}>
+                  GST Rate (%)
+                </Text>
+                {taxRateInput > 0 && (
+                  <TouchableOpacity onPress={() => setTaxInclusiveInput((v) => !v)}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.primary, marginTop: 14 }}>
+                      {taxInclusiveInput ? 'With Tax (Incl.) · Tap to switch' : 'Without Tax (Excl.) · Tap to switch'}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+              </View>
               <View style={styles.rateRow}>
                 {GST_RATES.map((r) => (
                   <TouchableOpacity
@@ -1079,7 +1177,10 @@ export function InvoicesScreen({
                         borderColor: colors.primary,
                       },
                     ]}
-                    onPress={() => setTaxRateInput(r)}
+                    onPress={() => {
+                      setTaxRateInput(r);
+                      if (r === 0) setTaxInclusiveInput(false);
+                    }}
                   >
                     <Text
                       style={[
@@ -1088,7 +1189,7 @@ export function InvoicesScreen({
                         taxRateInput === r && { color: colors.primaryFg },
                       ]}
                     >
-                      {r}%
+                      {r === 0 ? 'No GST (0%)' : `${r}%`}
                     </Text>
                   </TouchableOpacity>
                 ))}
@@ -1121,7 +1222,11 @@ export function InvoicesScreen({
                           {it.productName}
                         </Text>
                         <Text style={[styles.metaSmall, { color: colors.muted }]}>
-                          {it.quantity} × {formatMoney(it.unitPrice, currency)} (+{it.taxRate}% GST)
+                          {it.quantity} {it.unit || 'PCS'} × {formatMoney(it.unitPrice, currency)} (
+                          {it.taxRate > 0
+                            ? `${it.isTaxInclusive ? 'Incl.' : '+'} ${it.taxRate}% GST`
+                            : 'Without GST'}
+                          )
                         </Text>
                       </View>
                       <TouchableOpacity
@@ -1222,9 +1327,19 @@ export function InvoicesScreen({
         searchPlaceholder="Search by customer name, phone or city..."
         options={customerPickerOptions}
         selectedValue={selectedCustomerId}
-        emptyText="No customers saved yet."
+        emptyText="No customers saved yet. Add a customer with full details first."
         createNewLabel="New Customer"
         onCreateNew={() => transitionSubModal('customerForm')}
+        onManageInCatalog={
+          onGoCatalog
+            ? () => {
+                setSubModal(null);
+                setCreateOpen(false);
+                onGoCatalog('customers', true);
+              }
+            : undefined
+        }
+        manageInCatalogLabel="Go to Customers Page →"
         onSelect={(opt) => {
           const found = customers.find((c) => String(c.id) === opt.value);
           if (found) applySelectedCustomer(found);
@@ -1238,9 +1353,19 @@ export function InvoicesScreen({
         searchPlaceholder="Search by product name or SKU..."
         options={productPickerOptions}
         selectedValue={selectedProductId}
-        emptyText="No products saved yet."
+        emptyText="No products saved yet. Add a product with unit, price & GST first."
         createNewLabel="New Product"
         onCreateNew={() => transitionSubModal('productForm')}
+        onManageInCatalog={
+          onGoCatalog
+            ? () => {
+                setSubModal(null);
+                setCreateOpen(false);
+                onGoCatalog('products', true);
+              }
+            : undefined
+        }
+        manageInCatalogLabel="Go to Products Page →"
         onSelect={(opt) => {
           const found = products.find((p) => String(p.id) === opt.value);
           if (found) applySelectedProduct(found);

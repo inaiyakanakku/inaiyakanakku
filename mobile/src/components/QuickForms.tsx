@@ -8,7 +8,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -20,18 +19,26 @@ import { apiRequest } from '../api/client';
 import { useAppTheme } from '../theme';
 
 export const PRODUCT_UNITS = [
-  { value: 'BOX', label: 'BOX — Box of items', measurementType: 'QUANTITY' as const },
-  { value: 'PAC', label: 'PAC — Packs / Pouches', measurementType: 'QUANTITY' as const },
-  { value: 'PCS', label: 'PCS — Pieces / Units', measurementType: 'QUANTITY' as const },
-  { value: 'KG', label: 'KG — Kilograms', measurementType: 'WEIGHT' as const },
-  { value: 'G', label: 'G — Grams', measurementType: 'WEIGHT' as const },
-  { value: 'LTR', label: 'LTR — Litres', measurementType: 'VOLUME' as const },
-  { value: 'BTL', label: 'BTL — Bottles', measurementType: 'VOLUME' as const },
-  { value: 'DOZ', label: 'DOZ — Dozens', measurementType: 'QUANTITY' as const },
-  { value: 'SET', label: 'SET — Sets', measurementType: 'QUANTITY' as const },
+  { value: 'BOX', label: 'BOX (Box of items)', measurementType: 'QUANTITY' as const },
+  { value: 'PAC', label: 'PAC (Packs / Pouches)', measurementType: 'QUANTITY' as const },
+  { value: 'KG', label: 'KG (Kilograms)', measurementType: 'WEIGHT' as const },
+  { value: 'G', label: 'G (Grams)', measurementType: 'WEIGHT' as const },
+  { value: 'PCS', label: 'PCS (Pieces)', measurementType: 'QUANTITY' as const },
+  { value: 'LTR', label: 'LTR (Litres)', measurementType: 'VOLUME' as const },
+  { value: 'BTL', label: 'BTL (Bottles)', measurementType: 'VOLUME' as const },
+  { value: 'DOZ', label: 'DOZ (Dozens)', measurementType: 'QUANTITY' as const },
+  { value: 'SET', label: 'SET (Sets)', measurementType: 'QUANTITY' as const },
 ];
 
 export const GST_RATES = [0, 5, 12, 18, 28];
+
+export const GST_RATE_OPTIONS = [
+  { value: '0', rate: 0, label: '0% (Nil / Zero Rated)', subtitle: 'Without GST / Exempt goods' },
+  { value: '5', rate: 5, label: '5% (CGST 2.5% + SGST 2.5%)', subtitle: 'Essential goods & food' },
+  { value: '12', rate: 12, label: '12% Standard', subtitle: 'Standard GST slab' },
+  { value: '18', rate: 18, label: '18% Products & Services', subtitle: 'Most products & services' },
+  { value: '28', rate: 28, label: '28% Luxury', subtitle: 'Luxury / high-slab goods' },
+];
 
 export interface PickerOption {
   value: string;
@@ -49,6 +56,8 @@ interface SearchablePickerModalProps {
   onSelect: (opt: PickerOption) => void;
   onCreateNew?: () => void;
   createNewLabel?: string;
+  onManageInCatalog?: () => void;
+  manageInCatalogLabel?: string;
   onClose: () => void;
 }
 
@@ -62,6 +71,8 @@ export function SearchablePickerModal({
   onSelect,
   onCreateNew,
   createNewLabel = 'Create New',
+  onManageInCatalog,
+  manageInCatalogLabel = 'Open Catalog Page',
   onClose,
 }: SearchablePickerModalProps) {
   const { colors } = useAppTheme();
@@ -154,7 +165,9 @@ export function SearchablePickerModal({
           keyboardShouldPersistTaps="handled"
           ListEmptyComponent={
             <View style={{ alignItems: 'center', padding: 32, gap: 10 }}>
-              <Text style={{ fontSize: 13, color: colors.muted }}>{emptyText}</Text>
+              <Text style={{ fontSize: 13, color: colors.muted, textAlign: 'center' }}>
+                {emptyText}
+              </Text>
               {onCreateNew && (
                 <TouchableOpacity
                   onPress={onCreateNew}
@@ -171,6 +184,23 @@ export function SearchablePickerModal({
                   <Plus size={15} color={colors.primaryFg} />
                   <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primaryFg }}>
                     {createNewLabel}
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {onManageInCatalog && (
+                <TouchableOpacity
+                  onPress={onManageInCatalog}
+                  style={{
+                    paddingHorizontal: 14,
+                    paddingVertical: 9,
+                    borderRadius: 10,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.card,
+                  }}
+                >
+                  <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary }}>
+                    {manageInCatalogLabel}
                   </Text>
                 </TouchableOpacity>
               )}
@@ -331,14 +361,24 @@ export function CustomerFormModal({
       Alert.alert('Required', 'Customer name must be at least 2 characters.');
       return;
     }
+    const phoneDigits = phone.replace(/[^0-9]/g, '');
+    if (phoneDigits.length < 7 || /^0+$/.test(phoneDigits)) {
+      Alert.alert('Required', 'Please enter a valid customer phone number.');
+      return;
+    }
+    const trimmedGstin = gstin.trim().toUpperCase();
+    if (trimmedGstin && trimmedGstin.length !== 15) {
+      Alert.alert('Invalid GSTIN', 'GSTIN must be exactly 15 characters when provided.');
+      return;
+    }
     setSaving(true);
     try {
       const body = {
         displayName: displayName.trim(),
-        phone: phone.trim() || undefined,
+        phone: phone.trim(),
         email: email.trim() || undefined,
         customerType,
-        gstin: gstin.trim() || undefined,
+        gstin: trimmedGstin || undefined,
         billingPincode: pincode.trim() || undefined,
         billingCity: city.trim() || undefined,
         billingState: state.trim() || undefined,
@@ -407,7 +447,7 @@ export function CustomerFormModal({
               })}
             </View>
 
-            <Text style={[styles.label, { color: colors.text }]}>Phone Number</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Phone Number *</Text>
             <TextInput
               style={inputStyle}
               value={phone}
@@ -523,8 +563,10 @@ export function ProductFormModal({
   const [measurementType, setMeasurementType] = useState<'QUANTITY' | 'WEIGHT' | 'VOLUME'>('QUANTITY');
   const [unitOfMeasure, setUnitOfMeasure] = useState('BOX');
   const [unitPickerOpen, setUnitPickerOpen] = useState(false);
+  const [gstPickerOpen, setGstPickerOpen] = useState(false);
   const [price, setPrice] = useState('');
-  const [taxRate, setTaxRate] = useState<number>(0);
+  const [purchasePrice, setPurchasePrice] = useState('');
+  const [taxRate, setTaxRate] = useState<number>(5);
   const [isTaxInclusive, setIsTaxInclusive] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -548,6 +590,11 @@ export function ProductFormModal({
         editingProduct.unit_rate ??
         0;
       setPrice(String(rate));
+      setPurchasePrice(
+        editingProduct.purchase_price !== null && editingProduct.purchase_price !== undefined
+          ? String(editingProduct.purchase_price)
+          : ''
+      );
       setTaxRate(Number(editingProduct.tax_rate || 0));
       setIsTaxInclusive(Boolean(editingProduct.is_tax_inclusive));
     } else {
@@ -557,6 +604,7 @@ export function ProductFormModal({
       setMeasurementType('QUANTITY');
       setUnitOfMeasure('BOX');
       setPrice('');
+      setPurchasePrice('');
       setTaxRate(0);
       setIsTaxInclusive(false);
     }
@@ -567,7 +615,12 @@ export function ProductFormModal({
       Alert.alert('Required', 'Product name must be at least 2 characters.');
       return;
     }
-    const priceNum = Math.max(0, parseFloat(price) || 0);
+    const priceNum = parseFloat(price);
+    if (!Number.isFinite(priceNum) || priceNum <= 0) {
+      Alert.alert('Required', 'Selling price is required and must be greater than 0.');
+      return;
+    }
+    const purchaseNum = parseFloat(purchasePrice);
     setSaving(true);
     try {
       const body = {
@@ -576,10 +629,11 @@ export function ProductFormModal({
         hsnSac: hsnSac.trim() || undefined,
         measurementType,
         sellingPrice: priceNum,
+        purchasePrice: Number.isFinite(purchaseNum) && purchaseNum >= 0 ? purchaseNum : undefined,
         unitRate: priceNum,
         unitOfMeasure,
         taxRate,
-        isTaxInclusive,
+        isTaxInclusive: taxRate > 0 ? isTaxInclusive : false,
         pricingProfile: {
           sellingMode:
             measurementType === 'WEIGHT'
@@ -604,6 +658,22 @@ export function ProductFormModal({
   };
 
   const selectedUnitMeta = PRODUCT_UNITS.find((u) => u.value === unitOfMeasure);
+  const selectedGstMeta = GST_RATE_OPTIONS.find((g) => g.rate === taxRate);
+  const parsedPrice = parseFloat(price);
+  const hasValidPrice = Number.isFinite(parsedPrice) && parsedPrice > 0;
+  const previewBase =
+    hasValidPrice && taxRate > 0 && isTaxInclusive
+      ? parsedPrice / (1 + taxRate / 100)
+      : hasValidPrice
+      ? parsedPrice
+      : 0;
+  const previewTax =
+    hasValidPrice && taxRate > 0
+      ? isTaxInclusive
+        ? parsedPrice - previewBase
+        : parsedPrice * (taxRate / 100)
+      : 0;
+  const previewTotal = previewBase + previewTax;
   const inputStyle = [
     styles.input,
     { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text },
@@ -623,7 +693,7 @@ export function ProductFormModal({
           </View>
 
           <ScrollView style={{ flex: 1, padding: 16 }} contentContainerStyle={{ paddingBottom: 36 }} keyboardShouldPersistTaps="handled">
-            <Text style={[styles.label, { color: colors.text }]}>Product Name *</Text>
+            <Text style={[styles.label, { color: colors.text }]}>Product / Item Name *</Text>
             <TextInput
               style={inputStyle}
               value={name}
@@ -633,11 +703,187 @@ export function ProductFormModal({
             />
 
             <DropdownButton
-              label="Unit of Measure *"
+              label="Primary Unit (KG, BOX, PAC...) *"
               valueText={selectedUnitMeta?.label || unitOfMeasure}
-              placeholder="Select unit (BOX, PCS, KG...)"
+              placeholder="Select unit (BOX, PAC, KG, PCS...)"
               onPress={() => setUnitPickerOpen(true)}
             />
+
+            <Text style={[styles.label, { color: colors.text }]}>GST Applicability *</Text>
+            <View style={styles.chipRow}>
+              <TouchableOpacity
+                style={[
+                  styles.chip,
+                  {
+                    flex: 1,
+                    alignItems: 'center',
+                    backgroundColor: taxRate === 0 ? colors.primary : colors.card,
+                    borderColor: taxRate === 0 ? colors.primary : colors.border,
+                  },
+                ]}
+                onPress={() => {
+                  setTaxRate(0);
+                  setIsTaxInclusive(false);
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: taxRate === 0 ? colors.primaryFg : colors.text }}>
+                  Without GST (0%)
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.chip,
+                  {
+                    flex: 1,
+                    alignItems: 'center',
+                    backgroundColor: taxRate > 0 ? colors.primary : colors.card,
+                    borderColor: taxRate > 0 ? colors.primary : colors.border,
+                  },
+                ]}
+                onPress={() => {
+                  if (taxRate === 0) setTaxRate(5);
+                }}
+              >
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: taxRate > 0 ? colors.primaryFg : colors.text }}>
+                  With GST ({taxRate > 0 ? `${taxRate}%` : '5%–28%'})
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {taxRate > 0 && (
+              <>
+                <DropdownButton
+                  label="Tax % (GST) *"
+                  valueText={selectedGstMeta?.label || `${taxRate}% GST`}
+                  placeholder="Select GST slab (5%, 12%, 18%, 28%)"
+                  onPress={() => setGstPickerOpen(true)}
+                />
+
+                <Text style={[styles.label, { color: colors.text }]}>Price Includes GST?</Text>
+                <View style={styles.chipRow}>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: !isTaxInclusive ? colors.primarySoft : colors.card,
+                        borderColor: !isTaxInclusive ? colors.primary : colors.border,
+                      },
+                    ]}
+                    onPress={() => setIsTaxInclusive(false)}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: !isTaxInclusive ? colors.primary : colors.text,
+                      }}
+                    >
+                      Without Tax (Excl. GST)
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[
+                      styles.chip,
+                      {
+                        flex: 1,
+                        alignItems: 'center',
+                        backgroundColor: isTaxInclusive ? colors.primarySoft : colors.card,
+                        borderColor: isTaxInclusive ? colors.primary : colors.border,
+                      },
+                    ]}
+                    onPress={() => setIsTaxInclusive(true)}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 12,
+                        fontWeight: '700',
+                        color: isTaxInclusive ? colors.primary : colors.text,
+                      }}
+                    >
+                      With Tax (Incl. GST)
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Text style={[styles.label, { color: colors.text }]}>
+                    Selling Price ({currency}) *
+                  </Text>
+                  {taxRate > 0 && (
+                    <TouchableOpacity onPress={() => setIsTaxInclusive((v) => !v)}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary, marginTop: 12, marginBottom: 6 }}>
+                        {isTaxInclusive ? 'with Tax' : 'without Tax'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+                <TextInput
+                  style={inputStyle}
+                  value={price}
+                  onChangeText={setPrice}
+                  keyboardType="numeric"
+                  placeholder="165.00"
+                  placeholderTextColor={colors.muted}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: colors.text }]}>Purchase Price ({currency})</Text>
+                <TextInput
+                  style={inputStyle}
+                  value={purchasePrice}
+                  onChangeText={setPurchasePrice}
+                  keyboardType="numeric"
+                  placeholder="120.00"
+                  placeholderTextColor={colors.muted}
+                />
+              </View>
+            </View>
+
+            {hasValidPrice && taxRate > 0 && (
+              <View
+                style={{
+                  marginTop: 10,
+                  padding: 10,
+                  borderRadius: 10,
+                  backgroundColor: colors.primarySoft,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.primary }}>
+                  Base: {currency}{previewBase.toFixed(2)} + GST ({taxRate}%): {currency}{previewTax.toFixed(2)} = Total: {currency}{previewTotal.toFixed(2)} / {unitOfMeasure}
+                </Text>
+              </View>
+            )}
+
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: colors.text }]}>HSN / SAC Code</Text>
+                <TextInput
+                  style={inputStyle}
+                  value={hsnSac}
+                  onChangeText={setHsnSac}
+                  placeholder="e.g. 1905"
+                  placeholderTextColor={colors.muted}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.label, { color: colors.text }]}>Barcode / SKU</Text>
+                <TextInput
+                  style={inputStyle}
+                  value={sku}
+                  onChangeText={setSku}
+                  placeholder="e.g. RMC-250"
+                  placeholderTextColor={colors.muted}
+                />
+              </View>
+            </View>
 
             <Text style={[styles.label, { color: colors.text }]}>Measurement Type</Text>
             <View style={styles.chipRow}>
@@ -663,91 +909,6 @@ export function ProductFormModal({
               })}
             </View>
 
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: colors.text }]}>Selling Price ({currency})</Text>
-                <TextInput
-                  style={inputStyle}
-                  value={price}
-                  onChangeText={setPrice}
-                  keyboardType="numeric"
-                  placeholder="0.00"
-                  placeholderTextColor={colors.muted}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.label, { color: colors.text }]}>HSN / SAC</Text>
-                <TextInput
-                  style={inputStyle}
-                  value={hsnSac}
-                  onChangeText={setHsnSac}
-                  placeholder="1905"
-                  placeholderTextColor={colors.muted}
-                />
-              </View>
-            </View>
-
-            <Text style={[styles.label, { color: colors.text }]}>SKU Code (Optional)</Text>
-            <TextInput
-              style={inputStyle}
-              value={sku}
-              onChangeText={setSku}
-              placeholder="e.g. RMC-250"
-              placeholderTextColor={colors.muted}
-            />
-
-            <Text style={[styles.label, { color: colors.text }]}>GST Rate (%)</Text>
-            <View style={styles.chipRow}>
-              {GST_RATES.map((r) => {
-                const active = taxRate === r;
-                return (
-                  <TouchableOpacity
-                    key={r}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: active ? colors.primary : colors.card,
-                        borderColor: active ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setTaxRate(r)}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: active ? colors.primaryFg : colors.text }}>
-                      {r}%
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                marginTop: 14,
-                padding: 12,
-                borderRadius: 12,
-                backgroundColor: colors.card,
-                borderWidth: 1,
-                borderColor: colors.border,
-              }}
-            >
-              <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                  Tax Inclusive Price
-                </Text>
-                <Text style={{ fontSize: 11, color: colors.muted }}>
-                  Toggle on if selling price already includes GST
-                </Text>
-              </View>
-              <Switch
-                value={isTaxInclusive}
-                onValueChange={setIsTaxInclusive}
-                trackColor={{ false: colors.border, true: colors.primary }}
-              />
-            </View>
-
             <TouchableOpacity
               style={[styles.saveBtn, { backgroundColor: colors.primary }, saving && { opacity: 0.7 }]}
               onPress={handleSave}
@@ -757,7 +918,7 @@ export function ProductFormModal({
                 <ActivityIndicator color={colors.primaryFg} />
               ) : (
                 <Text style={{ color: colors.primaryFg, fontSize: 15, fontWeight: '700' }}>
-                  {editingProduct ? 'Save Changes' : 'Save Product'}
+                  {editingProduct ? 'Save Changes' : 'Save & Add Item'}
                 </Text>
               )}
             </TouchableOpacity>
@@ -765,8 +926,8 @@ export function ProductFormModal({
 
           <SearchablePickerModal
             visible={unitPickerOpen}
-            title="Select Unit of Measure"
-            searchPlaceholder="Search unit (BOX, KG, PCS...)"
+            title="Select Primary Unit"
+            searchPlaceholder="Search unit (BOX, PAC, KG, PCS, LTR...)"
             selectedValue={unitOfMeasure}
             options={PRODUCT_UNITS.map((u) => ({ value: u.value, label: u.label }))}
             onSelect={(opt) => {
@@ -775,6 +936,24 @@ export function ProductFormModal({
               if (meta) setMeasurementType(meta.measurementType);
             }}
             onClose={() => setUnitPickerOpen(false)}
+          />
+
+          <SearchablePickerModal
+            visible={gstPickerOpen}
+            title="Select GST Rate (%)"
+            searchPlaceholder="Search tax rate..."
+            selectedValue={String(taxRate)}
+            options={GST_RATE_OPTIONS.map((g) => ({
+              value: g.value,
+              label: g.label,
+              subtitle: g.subtitle,
+            }))}
+            onSelect={(opt) => {
+              const rate = Number(opt.value) || 0;
+              setTaxRate(rate);
+              if (rate === 0) setIsTaxInclusive(false);
+            }}
+            onClose={() => setGstPickerOpen(false)}
           />
         </KeyboardAvoidingView>
       </SafeAreaView>

@@ -46,6 +46,10 @@ export default function App() {
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
   const [openCreateInvoiceTrigger, setOpenCreateInvoiceTrigger] = useState(0);
   const [catalogInitialTab, setCatalogInitialTab] = useState<'customers' | 'products'>('customers');
+  const [catalogOpenAddReq, setCatalogOpenAddReq] = useState<{
+    tab: 'customers' | 'products';
+    seq: number;
+  }>({ tab: 'customers', seq: 0 });
 
   const colors = useMemo(
     () => buildThemeColors(themePreset, displayMode),
@@ -201,6 +205,14 @@ export default function App() {
 
   const bumpRefresh = () => setRefreshSignal((s) => s + 1);
 
+  const navigateToCatalog = (sub: 'customers' | 'products' = 'customers', openAdd = false) => {
+    setCatalogInitialTab(sub);
+    if (openAdd) {
+      setCatalogOpenAddReq((prev) => ({ tab: sub, seq: prev.seq + 1 }));
+    }
+    setTab('catalog');
+  };
+
   return (
     <ThemeContext.Provider value={themeContextValue}>
       <SafeAreaProvider>
@@ -245,10 +257,7 @@ export default function App() {
                 setTab('invoices');
               }}
               onGoPayments={() => setTab('payments')}
-              onGoCatalog={(sub) => {
-                if (sub) setCatalogInitialTab(sub);
-                setTab('catalog');
-              }}
+              onGoCatalog={(sub) => navigateToCatalog(sub || 'customers', false)}
             />
           )}
           {tab === 'invoices' && (
@@ -258,6 +267,7 @@ export default function App() {
               openCreateTrigger={openCreateInvoiceTrigger}
               refreshSignal={refreshSignal}
               onClearOpenInvoice={() => setOpenInvoiceId(null)}
+              onGoCatalog={navigateToCatalog}
               onDataChanged={bumpRefresh}
             />
           )}
@@ -265,6 +275,7 @@ export default function App() {
             <PaymentsScreen
               company={activeCompany}
               refreshSignal={refreshSignal}
+              onGoCatalog={navigateToCatalog}
               onDataChanged={bumpRefresh}
             />
           )}
@@ -272,6 +283,7 @@ export default function App() {
             <CatalogScreen
               company={activeCompany}
               initialTab={catalogInitialTab}
+              openAddRequest={catalogOpenAddReq}
               refreshSignal={refreshSignal}
               onDataChanged={bumpRefresh}
             />
@@ -307,7 +319,15 @@ export default function App() {
             { key: 'account' as TabKey, label: 'Account', Icon: UserCircle },
           ].map(({ key, label, Icon }) => {
             const active = tab === key;
-            return (
+            const navigateToCatalog = (sub: 'customers' | 'products' = 'customers', openAdd = false) => {
+    setCatalogInitialTab(sub);
+    if (openAdd) {
+      setCatalogOpenAddReq((prev) => ({ tab: sub, seq: prev.seq + 1 }));
+    }
+    setTab('catalog');
+  };
+
+  return (
               <TouchableOpacity
                 key={key}
                 style={styles.tabItem}
