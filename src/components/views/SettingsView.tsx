@@ -75,6 +75,7 @@ import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { EmailSettingsSection } from './settings/EmailSettingsSection';
+import { PlanBillingSection } from './settings/PlanBillingSection';
 import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
@@ -598,8 +599,12 @@ export function SettingsView({
   const [mobileView, setMobileView] = useState<'menu' | 'content'>(() => {
     if (typeof window !== 'undefined' && window.innerWidth < 1024) {
       const hash = window.location.hash.toLowerCase();
-      const isSubSection = hash.startsWith('#/settings/') && hash !== '#/settings' && hash !== '#/settings/';
-      return isSubSection ? 'content' : 'menu';
+      const isDeepSubSection =
+        hash.startsWith('#/settings/') &&
+        hash !== '#/settings' &&
+        hash !== '#/settings/' &&
+        hash !== '#/settings/profile';
+      return isDeepSubSection ? 'content' : 'menu';
     }
     return 'content';
   });
@@ -1683,6 +1688,12 @@ export function SettingsView({
       group: 'General Settings',
       items: [
         {
+          id: 'billing',
+          label: 'Plan & Billing',
+          icon: CreditCard,
+          keywords: 'plan billing subscription saas upgrade trial quota usage invoices',
+        },
+        {
           id: 'appearance',
           label: 'Appearance & Themes',
           icon: Palette,
@@ -2250,7 +2261,7 @@ export function SettingsView({
   return (
     <div className="flex-1 min-h-0 min-w-0 w-full flex flex-col overflow-hidden bg-background">
       {/* 1. TOP BAR: Back to Home + Breadcrumb OR Back to Settings */}
-      <header className="h-12 sm:h-13 px-4 sm:px-6 border-b border-border bg-card shrink-0 flex items-center justify-between gap-4 z-10">
+      <header className="min-h-12 sm:h-13 px-3 sm:px-6 py-2 border-b border-border bg-card shrink-0 flex items-center justify-between gap-3 z-10">
         <div className="flex items-center gap-3">
           {/* Mobile Back to Menu button when viewing content on small screens */}
           {mobileView === 'content' && !isFullScreenSection && (
@@ -2349,7 +2360,7 @@ export function SettingsView({
           <nav
             aria-label="Settings navigation"
             className={cn(
-              "w-full lg:w-56 xl:w-60 shrink-0 border-r border-border bg-card h-full flex flex-col overflow-hidden",
+              "w-full lg:w-56 xl:w-60 flex-1 lg:flex-none lg:shrink-0 lg:border-r border-border bg-card min-h-0 h-full flex flex-col overflow-hidden",
               mobileView === 'menu' ? "flex" : "hidden lg:flex"
             )}
           >
@@ -2573,14 +2584,14 @@ export function SettingsView({
             )}
           </div>
         ) : (
-          <div className={cn("flex-1 min-w-0 h-full flex flex-col bg-background overflow-hidden", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
+          <div className={cn("flex-1 min-w-0 min-h-0 h-full flex flex-col bg-background overflow-hidden", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {/* FIXED HEADER: Permanently pinned at top for all setting pages */}
             {renderFixedHeader()}
 
             {/* INDEPENDENT SCROLLABLE BODY */}
             <div
               ref={contentContainerRef}
-              className="flex-1 min-w-0 overflow-y-auto bg-background"
+              className="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden bg-background"
             >
               <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 pb-20 animate-in fade-in duration-200">
                 {/* TAB 1: COMPANY DETAILS */}
@@ -4577,6 +4588,14 @@ export function SettingsView({
                 {currentSection === 'email_smtp' && activeCompany && token && (
                   <EmailSettingsSection
                     activeCompany={activeCompany}
+                    token={token}
+                    showToast={showToast}
+                  />
+                )}
+
+                {/* TAB: SAAS PLAN & BILLING */}
+                {currentSection === 'billing' && token && (
+                  <PlanBillingSection
                     token={token}
                     showToast={showToast}
                   />

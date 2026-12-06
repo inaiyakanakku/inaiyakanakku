@@ -6,6 +6,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { validateGSTIN } from '../lib/gst.js';
 import { validateUpiId } from '../lib/upiHelper.js';
+import { checkPlanQuota } from '../services/subscriptionService.js';
 
 export function createCompaniesRouter(db, authenticate) {
   const router = express.Router();
@@ -764,6 +765,20 @@ export function createCompaniesRouter(db, authenticate) {
     }
 
     const emailNormalized = email.trim().toLowerCase();
+
+    const quota = await checkPlanQuota(db, req.params.companyId, req.user?.id || null, 'team_users');
+    if (!quota.allowed) {
+      return res.status(402).json({
+        error: {
+          code: quota.code,
+          message: quota.message,
+          upgradeRequired: true,
+          limit: quota.limit,
+          current: quota.current,
+          planId: quota.planId,
+        },
+      });
+    }
 
     try {
       await db.exec('BEGIN;');

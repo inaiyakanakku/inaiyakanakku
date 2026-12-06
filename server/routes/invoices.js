@@ -6,6 +6,7 @@ import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } f
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
 import { publishOutboxEvent } from '../services/outboxService.js';
+import { checkPlanQuota } from '../services/subscriptionService.js';
 import { recordAudit } from '../middleware/audit.js';
 
 export function createInvoicesRouter(db, authenticate) {
@@ -271,6 +272,20 @@ export function createInvoicesRouter(db, authenticate) {
           error: {
             code: 'SERVER_CALCULATION_MISMATCH',
             message: `Submitted grand total (₹${clientGrandTotal.toFixed(2)}) is lower than authoritative server calculation (₹${calcResult.grandTotal.toFixed(2)}).`,
+          },
+        });
+      }
+
+      const quota = await checkPlanQuota(db, companyId, req.user?.id || null, 'invoices');
+      if (!quota.allowed) {
+        return res.status(402).json({
+          error: {
+            code: quota.code,
+            message: quota.message,
+            upgradeRequired: true,
+            limit: quota.limit,
+            current: quota.current,
+            planId: quota.planId,
           },
         });
       }

@@ -2760,7 +2760,7 @@ export default function App() {
 
   // Render Authenticated Shell
   return (
-    <div data-app-shell="true" className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+    <div data-app-shell="true" className="flex h-[100dvh] w-full overflow-hidden bg-background text-foreground">
       {/* Mobile Drawer (Slides in on small screens < md) */}
       <SidebarDrawer
         open={mobileSidebarOpen}
