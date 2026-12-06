@@ -1,0 +1,31 @@
+{
+  "expo": {
+    "name": "Inaiya Kanakku",
+    "slug": "inaiya-kanakku",
+    "scheme": "inaiyakanakku",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.inaiyakanakku.app"
+    },
+    "android": {
+      "package": "com.inaiyakanakku.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#047857",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8b17151b-469c-4676-9cfa-8b097ed63b48"
+      }
+    }
+  }
+}

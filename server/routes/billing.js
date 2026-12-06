@@ -2,7 +2,7 @@ import express from 'express';
 import crypto from 'crypto';
 import { withTransaction } from '../db/connection.js';
 import { requirePermission } from '../middleware/auth.js';
-import { recordAudit } from '../utils/audit.js';
+import { recordAudit } from '../middleware/audit.js';
 import {
   listSaasPlans,
   getCompanySubscriptionAndUsage,

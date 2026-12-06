@@ -7605,3 +7605,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Settings → Plan & Billing UI ([`PlanBillingSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/PlanBillingSection.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx))**:
   - Added live usage meters, 14-day free trial activation, Monthly/Annual billing cycle toggle, plan comparison & upgrade cards, renewal cancellation, and subscription billing history.
 - **Mobile Settings Responsive Layout Fix**: Updated `data-app-shell` in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx) to `h-[100dvh] w-full` for mobile browser viewports, and updated [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx) so mobile (`< 1024px`) defaults to the Settings navigation menu (`#/settings/profile`), flex-fills the menu height cleanly, and constrains horizontal overflow (`overflow-x-hidden`).
+
+
+---
+
+## 111. Dedicated React Native / Expo Mobile App (`mobile/`)
+- Scaffolded an Expo SDK 58 TypeScript mobile application in [`mobile/`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/package.json) (`com.inaiyakanakku.app`) connecting to `EXPO_PUBLIC_API_URL` (default `https://www.inaiyakanakku.com/api/v1`) via [`client.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/api/client.ts) with `AsyncStorage` session persistence.
+- Implemented Emerald Ledger themed screens:
+  - [`AuthScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/AuthScreen.tsx): Sign In (blank default email/password, clipboard menu disabled on password) and Create Workspace registration.
+  - [`DashboardScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/DashboardScreen.tsx): Live `GET /dashboard/metrics` KPIs, pull-to-refresh, quick actions, and recent invoices.
+  - [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx): Searchable invoice list and Create Invoice modal (`POST /invoices` with SaaS quota handling).
+  - [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx): Segmented Customers & Products directory with quick add modals.
+  - [`AccountScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/AccountScreen.tsx): Workspace switcher, Plan & Usage summary (`GET /billing/subscription` + 14-day trial activation), Sign Out, and Delete Account confirmation (`GET /me/delete-preview` + `DELETE /me`).
