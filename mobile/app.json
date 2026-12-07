@@ -38,7 +38,18 @@
           "photosPermission": "Allow Inaiya Kanakku to choose your profile photo."
         }
       ],
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "useLegacyPackaging": true,
+            "buildArchs": ["arm64-v8a"]
+          }
+        }
+      ]
     ]
   }
 }

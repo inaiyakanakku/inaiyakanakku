@@ -44,7 +44,9 @@ Hosted via Vercel SPA routing ([vercel.json](file:///Users/sundarracer/Documents
 
 ## 4. App Versioning & Production `.aab` Build Commands
 
-Configured in [app.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json) (`package: "com.inaiyakanakku.app"`, `version: "1.0.0"`, `android.versionCode: 1`) and [eas.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/eas.json) (`production.autoIncrement: true`):
+Configured in [app.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json) (`package: "com.inaiyakanakku.app"`, `version: "1.0.0"`, `android.versionCode: 1`, plus `expo-build-properties` with R8 minification/resource shrinking, `useLegacyPackaging: true`, and `buildArchs: ["arm64-v8a"]` for compact ~15–20 MB APKs) and [eas.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/eas.json) (`production.autoIncrement: true`):
+
+> Note: If you want the Play Store `.aab` to also cover legacy 32-bit ARM devices, add `"armeabi-v7a"` to `android.buildArchs` in `mobile/app.json` (Play Store serves per-device splits from `.aab` so users still only download one architecture).
 
 1. **Build Play Store App Bundle (`.aab`)**:
    ```bash
