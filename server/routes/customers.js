@@ -40,7 +40,7 @@ export function createCustomersRouter(db, authenticate) {
 
     try {
       let query = `
-        SELECT id, customer_code, display_name, legal_name, phone, email,
+        SELECT id, public_id, org_record_id, customer_code, display_name, legal_name, phone, email,
                billing_address, shipping_address, customer_type, gstin, gst_registration_status, status,
                image_url,
                billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,

@@ -773,6 +773,7 @@ export function createCommunicationsRouter(db, authenticate) {
           sourceId: item.source_id,
           baseUrl,
           existingDispatchId: item.id,
+          providerIdPrefix: idPrefix || 'sim_msg',
         });
         updated = resDispatch.dispatch;
       } else {

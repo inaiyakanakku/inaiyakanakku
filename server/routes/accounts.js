@@ -135,7 +135,7 @@ export function createAccountsRouter(db, authenticate) {
         image_url,
       } = req.body;
 
-      const lookup = buildRecordLookup(accountId, 'accounts');
+      const lookup = buildRecordLookup(accountId, 'accounts', 9);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }

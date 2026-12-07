@@ -154,7 +154,8 @@ describe('Phase 6 — Template Builder, PDF Engine, File Snapshots and Digital S
 
     // Verify version 1 row in DB
     const verRes = await db.query(
-      `SELECT * FROM document_template_versions WHERE template_id = $1`,
+      `SELECT * FROM document_template_versions
+       WHERE template_id = (SELECT id FROM document_templates WHERE public_id = $1::uuid OR id = $1::uuid LIMIT 1);`,
       [newTemplateId]
     );
     expect(verRes.rows.length).toBe(1);
@@ -176,7 +177,9 @@ describe('Phase 6 — Template Builder, PDF Engine, File Snapshots and Digital S
 
     // Verify both versions exist in database
     const verRes = await db.query(
-      `SELECT version_number, change_summary FROM document_template_versions WHERE template_id = $1 ORDER BY version_number ASC`,
+      `SELECT version_number, change_summary FROM document_template_versions
+       WHERE template_id = (SELECT id FROM document_templates WHERE public_id = $1::uuid OR id = $1::uuid LIMIT 1)
+       ORDER BY version_number ASC`,
       [newTemplateId]
     );
     expect(verRes.rows.length).toBe(2);

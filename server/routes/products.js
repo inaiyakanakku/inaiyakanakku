@@ -83,7 +83,7 @@ export function createProductsRouter(db, authenticate) {
 
     try {
       let query = `
-        SELECT p.id, p.name, p.name AS product_name, p.description, p.sku, p.hsn_sac, p.hsn_sac AS hsn_code,
+        SELECT p.id, p.public_id, p.org_record_id, p.name, p.name AS product_name, p.description, p.sku, p.hsn_sac, p.hsn_sac AS hsn_code,
                p.measurement_type, p.sale_status, p.tax_rate, COALESCE(p.is_tax_inclusive, false) AS is_tax_inclusive,
                p.pricing_setup_status, p.pricing_version,
                p.image_url, p.barcode_image_url,
@@ -131,7 +131,7 @@ export function createProductsRouter(db, authenticate) {
         : 'ORDER BY p.name ASC';
 
       query += `
-        GROUP BY p.id, pc.name, ppp.selling_mode, ppp.per_kg_rate, ppp.unit_rate, ppp.unit_label, p.billing_frequency
+        GROUP BY p.id, p.public_id, p.org_record_id, pc.name, ppp.selling_mode, ppp.per_kg_rate, ppp.unit_rate, ppp.unit_label, p.billing_frequency
         ${orderClause}
         LIMIT $${paramIndex++} OFFSET $${paramIndex++};
       `;

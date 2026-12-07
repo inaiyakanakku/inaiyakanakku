@@ -200,7 +200,7 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
       ],
     });
 
-    const rowBgMatches = [...compiled.matchAll(/<tr style="background-color:\s*([^;"]+);?">/gi)].map((m) => m[1]);
+    const rowBgMatches = [...compiled.matchAll(/<tr\b(?![^>]*data-filler-row)[^>]*style="[^"]*background-color:\s*([^;"]+)[^"]*"[^>]*>/gi)].map((m) => m[1]);
     expect(rowBgMatches).toEqual(['#ffffff', '#f1f5f9', '#ffffff', '#f1f5f9']);
     expect(compiled).toContain('data-filler-row="true"');
     expect(compiled).toContain('print-color-adjust: exact');
@@ -223,8 +223,8 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
       ],
     });
 
-    expect(compiled).toContain('style="padding: 8px; background-color: #ffffff;"');
-    expect(compiled).toContain('style="padding: 8px; background-color: #eff6ff;"');
+    expect(compiled).toContain('style="padding: 8px; background-color: #ffffff;');
+    expect(compiled).toContain('style="padding: 8px; background-color: #eff6ff;');
   });
 
   it('buildLineItemsTableBorders respects custom color picker choices for header background and text', () => {
@@ -352,7 +352,7 @@ describe('Line Items Table Formatting Options & Alternating Row Colors', () => {
   it('resolveCssFontFamily provides reliable web font fallbacks for Garamond, Baskerville, and Segoe UI', () => {
     expect(resolveCssFontFamily('Garamond')).toContain('EB Garamond');
     expect(resolveCssFontFamily('Baskerville')).toContain('Libre Baskerville');
-    expect(resolveCssFontFamily('Segoe UI')).toContain('Plus Jakarta Sans');
+    expect(resolveCssFontFamily('Segoe UI')).toContain('Inter');
     expect(resolveCssFontFamily('Consolas')).toContain('Fira Code');
   });
 

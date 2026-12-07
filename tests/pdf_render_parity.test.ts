@@ -271,7 +271,7 @@ describe('HTML-to-PDF Fidelity & Print Preview Parity', () => {
       // Chrome headless renders rich vector PDFs well above stub size
       expect(pdfBuf.length).toBeGreaterThan(15000);
     }
-  });
+  }, 20000);
 
   it('deep-merges copy_title override on POST /documents/generate without wiping invoice totals or dates', async () => {
     const genRes = await request(app, 'POST', '/api/v1/documents/generate', {

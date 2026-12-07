@@ -8,6 +8,10 @@ const webhookBreakers = new Map();
 let workerTimer = null;
 let isPolling = false;
 let defaultsRegistered = false;
+let consecutivePollErrors = 0;
+let nextPollAllowedAt = 0;
+let lastLoggedPollErrorAt = 0;
+let lastLoggedPollErrorMsg = '';
 
 const outboxStats = {
   published: 0,
@@ -385,16 +389,34 @@ export async function processPendingOutboxEvents(db, options = {}) {
 export function startOutboxWorker(db, options = {}) {
   if (workerTimer) return;
   const intervalMs = Math.max(500, parseInt(options.intervalMs || process.env.OUTBOX_POLL_INTERVAL_MS || '2500', 10));
+  const maxBackoffMs = Math.max(intervalMs, parseInt(options.maxBackoffMs || process.env.OUTBOX_POLL_MAX_BACKOFF_MS || '60000', 10));
   initDefaultOutboxHandlers();
   outboxStats.workerRunning = true;
+  consecutivePollErrors = 0;
+  nextPollAllowedAt = 0;
 
   workerTimer = setInterval(async () => {
-    if (isPolling) return;
+    if (isPolling || Date.now() < nextPollAllowedAt) return;
     isPolling = true;
     try {
       await processPendingOutboxEvents(db, options);
+      if (consecutivePollErrors > 0) {
+        console.info(`[OutboxWorker] Recovered DB polling after ${consecutivePollErrors} consecutive error(s).`);
+        consecutivePollErrors = 0;
+        nextPollAllowedAt = 0;
+        lastLoggedPollErrorMsg = '';
+      }
     } catch (err) {
-      console.warn('[OutboxWorker] Poll error:', err?.message || err);
+      consecutivePollErrors += 1;
+      const errMsg = String(err?.message || err);
+      const backoffMs = Math.min(maxBackoffMs, intervalMs * Math.pow(2, Math.min(consecutivePollErrors, 6)));
+      nextPollAllowedAt = Date.now() + backoffMs;
+      const now = Date.now();
+      if (errMsg !== lastLoggedPollErrorMsg || now - lastLoggedPollErrorAt >= 60000) {
+        console.warn(`[OutboxWorker] Poll error (retry in ${Math.round(backoffMs / 1000)}s):`, errMsg);
+        lastLoggedPollErrorMsg = errMsg;
+        lastLoggedPollErrorAt = now;
+      }
     } finally {
       isPolling = false;
     }

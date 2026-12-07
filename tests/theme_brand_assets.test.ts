@@ -10,16 +10,19 @@ import {
 } from '../src/lib/brandTheme';
 
 describe('Per-Theme Brand Logos & Title Images', () => {
-  it('1. Maintains dedicated light and dark logo, icon, and favicon files on disk for all 7 themes', () => {
+  it('1. Maintains dedicated light and dark logo, icon, and favicon files on disk for all 10 theme presets', () => {
     const publicDir = path.resolve(process.cwd(), 'public');
     expect(Array.from(BRAND_THEME_PRESETS)).toEqual([
       'indigo',
       'emerald',
       'amber',
+      'terracotta',
+      'sandalwood',
       'cyan',
       'violet',
       'rose',
       'obsidian',
+      'graphite',
     ]);
 
     for (const preset of BRAND_THEME_PRESETS) {

@@ -324,7 +324,9 @@ describe('Phase 7 — Sales, Invoices, GST Engine, Quotations & Credit Notes', (
 
       // Verify audit event
       const auditRes = await db.query(
-        `SELECT * FROM audit_events WHERE target_id = $1 AND action = 'INVOICE_CANCELLED';`,
+        `SELECT * FROM audit_events
+         WHERE action = 'INVOICE_CANCELLED'
+           AND (target_id = $1 OR target_id = (SELECT id::text FROM invoices WHERE public_id = $1::uuid));`,
         [cancelTestInvoiceId]
       );
       expect(auditRes.rows.length).toBeGreaterThan(0);

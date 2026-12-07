@@ -21,7 +21,10 @@ export function createQuotationsRouter(db, authenticate) {
       const { status, search } = req.query;
 
       let query = `
-        SELECT q.*, inv.invoice_number as converted_invoice_number
+        SELECT q.*,
+               inv.invoice_number as converted_invoice_number,
+               inv.public_id as converted_invoice_public_id,
+               inv.org_record_id as converted_invoice_org_record_id
         FROM quotations q
         LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
         WHERE q.company_id = $1 AND q.deleted_at IS NULL
@@ -43,7 +46,11 @@ export function createQuotationsRouter(db, authenticate) {
       query += ` ORDER BY q.issue_date DESC, q.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: serializeRecord(result.rows) });
+      const formatted = result.rows.map(({ converted_invoice_public_id, ...row }) => ({
+        ...row,
+        converted_invoice_id: converted_invoice_public_id || row.converted_invoice_id,
+      }));
+      return res.status(200).json({ data: serializeRecord(formatted) });
     } catch (err) {
       console.error('[QuotationsRoute] Error listing quotations:', err);
       return res.status(500).json({ error: { code: 'QUOTATIONS_FETCH_ERROR', message: 'Failed to fetch quotations.' } });
@@ -62,7 +69,10 @@ export function createQuotationsRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `SELECT q.*, inv.invoice_number as converted_invoice_number
+        `SELECT q.*,
+                inv.invoice_number as converted_invoice_number,
+                inv.public_id as converted_invoice_public_id,
+                inv.org_record_id as converted_invoice_org_record_id
          FROM quotations q
          LEFT JOIN invoices inv ON q.converted_invoice_id = inv.id
          WHERE q.company_id = $1 AND ${lookup.clause} AND q.deleted_at IS NULL;`,
@@ -73,7 +83,13 @@ export function createQuotationsRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'QUOTATION_NOT_FOUND', message: 'Quotation not found.' } });
       }
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      const { converted_invoice_public_id, ...qRow } = result.rows[0];
+      return res.status(200).json({
+        data: serializeRecord({
+          ...qRow,
+          converted_invoice_id: converted_invoice_public_id || qRow.converted_invoice_id,
+        }),
+      });
     } catch (err) {
       console.error('[QuotationsRoute] Error fetching quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_FETCH_ERROR', message: 'Failed to fetch quotation.' } });
@@ -380,7 +396,12 @@ export function createQuotationsRouter(db, authenticate) {
 
       return res.status(200).json({
         data: {
-          quotation: serializeRecord(updatedQRes.rows[0]),
+          quotation: serializeRecord({
+            ...updatedQRes.rows[0],
+            converted_invoice_id: createdInvoice.public_id || createdInvoice.id,
+            converted_invoice_number: createdInvoice.invoice_number,
+            converted_invoice_org_record_id: createdInvoice.org_record_id || null,
+          }),
           invoice: serializeRecord(createdInvoice),
         },
       });

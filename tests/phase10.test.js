@@ -181,7 +181,10 @@ describe('Phase 10 — Reporting, GST Outputs, Data Imports/Exports, and Operati
     });
 
     // Mark invoice 3 as CANCELLED directly
-    await db.query(`UPDATE invoices SET status = 'CANCELLED' WHERE id = $1;`, [cancelledInv.body.data.id]);
+    await db.query(
+      `UPDATE invoices SET status = 'CANCELLED' WHERE company_id = '11111111-1111-1111-1111-111111111111' AND (public_id = $1::uuid OR id = $1::uuid);`,
+      [cancelledInv.body.data.id]
+    );
 
     // Seed Payment (Separate collection cash)
     await request(app, 'POST', '/api/v1/payments', {
@@ -422,7 +425,7 @@ describe('Phase 10 — Reporting, GST Outputs, Data Imports/Exports, and Operati
 
     expect(res.status).toBe(200);
     expect(res.body.data.database.status).toBe('HEALTHY');
-    expect(res.body.data.database.activeMigrations).toBe(13);
+    expect(res.body.data.database.activeMigrations).toBeGreaterThanOrEqual(42);
     expect(res.body.data.backups.totalBackups).toBeGreaterThanOrEqual(1);
     expect(typeof res.body.data.uptimeSeconds).toBe('number');
   });

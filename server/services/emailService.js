@@ -992,6 +992,7 @@ export async function dispatchTrackedEmail(
     forcedError = null,
     existingDispatchId = null,
     trackingToken: providedTrackingToken = null,
+    providerIdPrefix = 'sim_msg',
     allowSimulatedInTest = process.env.VITEST === 'true',
   }
 ) {
@@ -1021,6 +1022,15 @@ export async function dispatchTrackedEmail(
   } else if (queueOnly || forcedStatus === 'QUEUED') {
     status = 'QUEUED';
     eventType = 'QUEUED';
+  } else if (allowSimulatedInTest && !db?._emailTransport && !process.env.ALLOW_REAL_EMAIL_IN_TEST) {
+    // Preserve offline Vitest determinism when no mock _emailTransport is attached
+    status = forcedStatus || 'DELIVERED';
+    eventType = status === 'SENT' ? 'SENT' : 'DELIVERED';
+    provider = 'SIMULATED';
+    providerMessageId = `${providerIdPrefix}_${crypto.randomBytes(8).toString('hex')}`;
+    sentAt = new Date().toISOString();
+    if (status === 'DELIVERED') deliveredAt = sentAt;
+    errorDetails = null;
   } else {
     const result = await sendEmail(db, {
       companyId,
@@ -1044,14 +1054,13 @@ export async function dispatchTrackedEmail(
       providerMessageId = result.providerMessageId;
       sentAt = new Date().toISOString();
     } else if (result.notConfigured && allowSimulatedInTest && !db?._emailTransport) {
-      // Preserve offline Vitest test expectations when no mail transport is mocked
       status = forcedStatus || 'DELIVERED';
       eventType = status === 'SENT' ? 'SENT' : 'DELIVERED';
       provider = 'SIMULATED';
-      providerMessageId = `sim_msg_${crypto.randomBytes(8).toString('hex')}`;
+      providerMessageId = `${providerIdPrefix}_${crypto.randomBytes(8).toString('hex')}`;
       sentAt = new Date().toISOString();
       if (status === 'DELIVERED') deliveredAt = sentAt;
-      emailError = result.error;
+      errorDetails = null;
     } else {
       status = result.status || 'FAILED';
       eventType = status === 'SOFT_BOUNCED' || status === 'HARD_BOUNCED' ? status : 'FAILED';

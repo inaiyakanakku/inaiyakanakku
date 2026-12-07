@@ -141,8 +141,10 @@ describe('Preview Line-Items Spacing & Serverless/Client PDF Parity', () => {
       orientation: 'PORTRAIT',
     });
 
-    expect(out).toContain('justify-content: flex-start !important');
-    expect(out).not.toContain('justify-content: space-between !important');
+    const swipeSheetRuleMatch = out.match(/\.swipe-invoice-sheet\s*\{[^}]*\}/);
+    expect(swipeSheetRuleMatch).not.toBeNull();
+    expect(swipeSheetRuleMatch![0]).toContain('justify-content: flex-start !important');
+    expect(swipeSheetRuleMatch![0]).not.toContain('justify-content: space-between !important');
     expect(out).toContain('.swipe-invoice-sheet .footer-sign-row');
     expect(out).toContain('margin-top: auto !important');
     expect(out).toContain('p:not([style*="margin"])');

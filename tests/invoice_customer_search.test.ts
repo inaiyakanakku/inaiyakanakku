@@ -92,15 +92,16 @@ describe('Backend Customer & Invoice Search APIs (Name, Mobile, Company Name)', 
     const custRes = await db.query(
       `INSERT INTO customers (company_id, customer_code, display_name, legal_name, phone, email, customer_type, status)
        VALUES ($1, 'CUST-SRCH-1', 'Surya Stores', 'Deccan Organics Private Limited', '+91 9876543210', 'surya@deccan.test', 'CORPORATE', 'ACTIVE')
-       RETURNING id;`,
+       RETURNING id, COALESCE(public_id, id) AS api_id;`,
       [companyId]
     );
-    custId = custRes.rows[0].id;
+    const internalCustId = custRes.rows[0].id;
+    custId = custRes.rows[0].api_id;
 
     await db.query(
       `INSERT INTO invoices (company_id, customer_id, customer_name, invoice_number, issue_date, status, subtotal, tax_total, grand_total, amount_paid, balance_due)
        VALUES ($1, $2, 'Surya Stores', 'INV-SRCH-001', '2026-12-01', 'ISSUED', 1000, 50, 1050, 0, 1050);`,
-      [companyId, custId]
+      [companyId, internalCustId]
     );
   });
 
@@ -153,7 +154,7 @@ describe('Backend Customer & Invoice Search APIs (Name, Mobile, Company Name)', 
     const targetRes = await db.query(
       `INSERT INTO customers (company_id, customer_code, display_name, legal_name, phone, email, gstin, customer_type, status, created_at)
        VALUES ($1, 'CUST-OLD-60', 'Deepa Retail', 'Deepa Agro Mills LLP', '+91 9123456789', 'deepa@agromills.in', '33AAACD1234E1Z2', 'CORPORATE', 'INACTIVE', now() - interval '10 days')
-       RETURNING id;`,
+       RETURNING COALESCE(public_id, id) AS id;`,
       [companyId]
     );
     const oldCustId = targetRes.rows[0].id;

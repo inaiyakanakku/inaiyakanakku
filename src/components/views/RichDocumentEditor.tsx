@@ -2397,6 +2397,9 @@ export function resolveCssFontFamily(font: string): string {
   if (clean === 'Garamond') {
     return `'EB Garamond', Garamond, Georgia, serif`;
   }
+  if (clean === 'Baskerville') {
+    return `'Libre Baskerville', Baskerville, Georgia, serif`;
+  }
   if (clean === 'Cambria') {
     return `Cambria, 'Caladea', Georgia, serif`;
   }
@@ -2409,6 +2412,9 @@ export function resolveCssFontFamily(font: string): string {
 
   if (clean === 'Courier New') {
     return `'Courier New', 'Courier Prime', Courier, monospace`;
+  }
+  if (clean === 'Consolas') {
+    return `Consolas, 'Fira Code', ui-monospace, SFMono-Regular, Menlo, monospace`;
   }
   if (MONO_FONT_SET.has(clean)) {
     return `${quoted}, ui-monospace, SFMono-Regular, Menlo, monospace`;

@@ -976,6 +976,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     return {
       rowBg: rowBgMatch ? rowBgMatch[1] : 'transparent',
       altBg: altBgMatch ? altBgMatch[1] : '#f1f5f9',
+      hasExplicitRowBg: Boolean(rowBgMatch && rowBgMatch[1] && rowBgMatch[1] !== 'transparent'),
     };
   }
 
@@ -990,7 +991,7 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
         if (zebraCfg) {
           const isAlt = idx % 2 === 1;
           const rowBg = isAlt ? zebraCfg.altBg : zebraCfg.rowBg;
-          const isCustom = isAlt || (rowBg && rowBg !== 'transparent' && rowBg !== '#ffffff');
+          const isCustom = isAlt || zebraCfg.hasExplicitRowBg || (rowBg && rowBg !== 'transparent' && rowBg !== '#ffffff');
 
           rowHtml = rowHtml.replace(/<(tr|div)\b([^>]*)>/i, (_, tagName, attrs) => {
             let updatedAttrs = attrs;
@@ -2928,6 +2929,8 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
       }
       .items-grid-table {
         width: 100% !important;
+        border: 1px solid #000000 !important;
+        border-collapse: collapse !important;
       }
       [data-block="totals"] > div:only-child,
       [data-block="totals"] > .right-pane:last-child {
@@ -2938,9 +2941,6 @@ export function prepareHtmlForPdf(renderedHtml, options = {}) {
         display: flex !important;
         justify-content: space-between !important;
         align-items: center !important;
-      }
-        border: 1px solid #000000 !important;
-        border-collapse: collapse !important;
       }
       .items-grid-table th {
         border-bottom: 1.5px solid #000000 !important;

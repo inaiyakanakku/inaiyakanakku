@@ -111,9 +111,10 @@ export function createSalesPersonsRouter(db, authenticate) {
 
       // If marked as default, clear other defaults
       if (isDefault) {
+        const clearLookup = buildRecordLookup(req.params.id, '', 2);
         await db.query(
-          `UPDATE sales_persons SET is_default = false WHERE company_id = $1 AND NOT (${lookup.clause})`,
-          [companyId, lookup.param]
+          `UPDATE sales_persons SET is_default = false WHERE company_id = $1 AND NOT (${clearLookup.clause})`,
+          [companyId, clearLookup.param]
         );
       }
 

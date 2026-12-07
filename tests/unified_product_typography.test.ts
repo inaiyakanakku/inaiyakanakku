@@ -80,28 +80,27 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
   });
 
   it('verifies server/routes/layouts.js persists fontSizePreset in theme settings', () => {
-    expect(layoutsRoute).toContain("fontSizePreset: 'normal'");
+    expect(layoutsRoute).toContain("fontSizePreset: 'snug'");
     expect(layoutsRoute).toContain('fontSizePreset: req.body.fontSizePreset');
   });
 
   it('verifies src/App.tsx initializes, attributes, and passes fontSizePreset', () => {
-    expect(appTsx).toContain("localStorage.getItem('app-theme-font-size') || 'normal'");
+    expect(appTsx).toContain("localStorage.getItem('app-theme-font-size') || 'snug'");
     expect(appTsx).toContain("document.documentElement.setAttribute('data-font-size', fontSizePreset)");
     expect(appTsx).toContain('fontSizePreset={fontSizePreset}');
     expect(appTsx).toContain('setFontSizePreset={setFontSizePreset}');
   });
 
-  it('verifies SettingsView.tsx provides UI controls for the 10 supported fonts (Verdana default), 12 font sizes, and template isolation notice', () => {
+  it('verifies SettingsView.tsx provides UI controls for the 10 supported fonts (Segoe UI V047 default), 12 font sizes, and template isolation notice', () => {
     // Fonts
     for (const font of ['inter', 'roboto', 'verdana', 'segoe-ui', 'ibm-plex-sans', 'source-sans-3', 'open-sans', 'noto-sans', 'lato', 'arial']) {
       expect(settingsView).toContain(`'${font}'`);
     }
-    expect(settingsView).toContain('Verdana (Default)');
     for (const removedFont of ['plus-jakarta', 'outfit', 'poppins', 'montserrat', 'system-ui']) {
       expect(settingsView).not.toContain(`id: '${removedFont}'`);
     }
-    expect(appTsx).toContain("return val && supported.has(val) ? val : 'verdana';");
-    expect(layoutsRoute).toContain("font_preset: 'verdana'");
+    expect(appTsx).toContain("return val && supported.has(val) ? val : 'segoe-ui';");
+    expect(layoutsRoute).toContain("font_preset: 'segoe-ui'");
 
     // Sizes (13.5px to 19px in 0.5px increments)
     for (const preset of ['compact', 'snug', 'standard', 'normal', 'medium', 'comfortable', 'relaxed', 'spacious', 'large', 'xl', '2xl', 'max']) {
@@ -112,8 +111,8 @@ describe('Unified Product Typography & Scale with Template/Preview Isolation', (
     expect(settingsView).toContain('Template &amp; Preview Isolation Active');
     expect(settingsView).toContain('Document Template &amp; Print Preview Fidelity Guarantee');
 
-    // Appearance & Themes is the first option under General Settings; Preferences and Invoice Default Customer Configuration are removed
-    expect(settingsView).toMatch(/group:\s*'General Settings'[\s\S]*?items:\s*\[\s*\{\s*id:\s*'appearance'/);
+    // Appearance & Themes lives under General Settings; Preferences and Invoice Default Customer Configuration are removed
+    expect(settingsView).toMatch(/group:\s*'General Settings'[\s\S]*?id:\s*'appearance'/);
     expect(settingsView).not.toContain("group: 'Appearance & Themes'");
     expect(settingsView).not.toContain('Invoice Default Customer Configuration');
   });

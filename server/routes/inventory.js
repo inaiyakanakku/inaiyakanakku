@@ -1,5 +1,6 @@
 import express from 'express';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import { buildRecordLookup } from '../services/idAllocator.js';
 
 export function createInventoryRouter(db, authenticate) {
   const router = express.Router();
@@ -12,7 +13,7 @@ export function createInventoryRouter(db, authenticate) {
 
       const result = await db.query(`
         SELECT 
-          p.id AS product_id,
+          COALESCE(p.public_id, p.id) AS product_id,
           p.name AS product_name,
           p.sku,
           COALESCE(pp.unit_rate, pp.per_kg_rate, 0.00) AS unit_price,
@@ -31,7 +32,7 @@ export function createInventoryRouter(db, authenticate) {
         LEFT JOIN product_pricing_profiles pp ON p.id = pp.product_id
         LEFT JOIN stock_movements sm ON p.id = sm.product_id AND sm.company_id = p.company_id AND sm.deleted_at IS NULL
         WHERE p.company_id = $1 AND p.deleted_at IS NULL AND p.sale_status != 'ARCHIVED'
-        GROUP BY p.id, p.name, p.sku, pp.unit_rate, pp.per_kg_rate, pp.unit_label, p.measurement_type, p.created_at
+        GROUP BY p.id, p.public_id, p.name, p.sku, pp.unit_rate, pp.per_kg_rate, pp.unit_label, p.measurement_type, p.created_at
         ORDER BY p.name ASC;
       `, [companyId]);
 
@@ -81,7 +82,10 @@ export function createInventoryRouter(db, authenticate) {
       const { productId, movementType, search, limit = 50, offset = 0 } = req.query;
 
       let query = `
-        SELECT sm.*, p.sku, p.measurement_type AS unit_of_measure
+        SELECT sm.*,
+               COALESCE(p.public_id, sm.product_id) AS product_id,
+               p.sku,
+               p.measurement_type AS unit_of_measure
         FROM stock_movements sm
         LEFT JOIN products p ON sm.product_id = p.id
         WHERE sm.company_id = $1 AND sm.deleted_at IS NULL
@@ -90,8 +94,13 @@ export function createInventoryRouter(db, authenticate) {
       let pIdx = 2;
 
       if (productId && productId !== 'ALL') {
-        query += ` AND sm.product_id = $${pIdx++}`;
-        params.push(productId);
+        const prodLookup = buildRecordLookup(String(productId), 'p', pIdx);
+        if (!prodLookup.isValid) {
+          return res.status(prodLookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: prodLookup.error } });
+        }
+        query += ` AND ${prodLookup.clause}`;
+        params.push(prodLookup.param);
+        pIdx++;
       }
 
       if (movementType && movementType !== 'ALL') {
@@ -141,8 +150,15 @@ export function createInventoryRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_QUANTITY', message: 'A non-zero quantity is required.' } });
       }
 
-      // Verify product belongs to company
-      const prodRes = await db.query(`SELECT id, name FROM products WHERE id = $1 AND company_id = $2;`, [productId, companyId]);
+      // Verify product belongs to company across UUID PK, public_id UUIDv7, or org_record_id
+      const prodLookup = buildRecordLookup(String(productId), '', 2);
+      if (!prodLookup.isValid) {
+        return res.status(prodLookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: prodLookup.error } });
+      }
+      const prodRes = await db.query(
+        `SELECT id, public_id, name FROM products WHERE company_id = $1 AND ${prodLookup.clause};`,
+        [companyId, prodLookup.param]
+      );
       if (prodRes.rows.length === 0) {
         return res.status(404).json({ error: { code: 'PRODUCT_NOT_FOUND', message: 'Product not found.' } });
       }
@@ -196,7 +212,12 @@ export function createInventoryRouter(db, authenticate) {
         ]
       );
 
-      return res.status(201).json({ data: createdMovement });
+      return res.status(201).json({
+        data: {
+          ...createdMovement,
+          product_id: prod.public_id || createdMovement.product_id,
+        },
+      });
     } catch (err) {
       console.error('[InventoryRoute] Error recording movement:', err);
       return res.status(500).json({ error: { code: 'STOCK_MOVEMENT_ERROR', message: err.message || 'Failed to record stock movement.' } });

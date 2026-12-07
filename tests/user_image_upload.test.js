@@ -95,6 +95,12 @@ describe('User Image Upload and Profile Management', () => {
   });
 
   it('3. Invites new team member with profile image', async () => {
+    // Ensure workspace is on Growth plan so team member quota accommodates the invite
+    await request(app, 'POST', '/api/v1/billing/upgrade', {
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: { planId: 'growth', billingCycle: 'MONTHLY', idempotencyKey: 'user-img-growth-upgrade' },
+    });
+
     const memberPhoto = 'data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==';
 
     const res = await request(app, 'POST', `/api/v1/companies/${companyId}/users`, {

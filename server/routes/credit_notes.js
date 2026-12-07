@@ -20,8 +20,11 @@ export function createCreditNotesRouter(db, authenticate) {
       const { noteType, invoiceId, search } = req.query;
 
       let query = `
-        SELECT cn.*
+        SELECT cn.*,
+               COALESCE(inv.public_id, cn.invoice_id) AS public_invoice_id,
+               inv.org_record_id AS invoice_org_record_id
         FROM credit_notes cn
+        LEFT JOIN invoices inv ON cn.invoice_id = inv.id
         WHERE cn.company_id = $1 AND cn.deleted_at IS NULL
       `;
       const params = [companyId];
@@ -33,8 +36,13 @@ export function createCreditNotesRouter(db, authenticate) {
       }
 
       if (invoiceId) {
-        query += ` AND cn.invoice_id = $${pIdx++}`;
-        params.push(invoiceId);
+        const invLookup = buildRecordLookup(String(invoiceId), 'inv', pIdx);
+        if (!invLookup.isValid) {
+          return res.status(invLookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: invLookup.error } });
+        }
+        query += ` AND ${invLookup.clause}`;
+        params.push(invLookup.param);
+        pIdx++;
       }
 
       if (search && search.trim()) {
@@ -46,7 +54,11 @@ export function createCreditNotesRouter(db, authenticate) {
       query += ` ORDER BY cn.issue_date DESC, cn.created_at DESC;`;
 
       const result = await db.query(query, params);
-      return res.status(200).json({ data: serializeRecord(result.rows) });
+      const formatted = result.rows.map(({ public_invoice_id, ...row }) => ({
+        ...row,
+        invoice_id: public_invoice_id || row.invoice_id,
+      }));
+      return res.status(200).json({ data: serializeRecord(formatted) });
     } catch (err) {
       console.error('[CreditNotesRoute] Error listing notes:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTES_FETCH_ERROR', message: 'Failed to fetch credit notes.' } });
@@ -65,7 +77,12 @@ export function createCreditNotesRouter(db, authenticate) {
       }
 
       const result = await db.query(
-        `SELECT * FROM credit_notes cn WHERE cn.company_id = $1 AND ${lookup.clause} AND cn.deleted_at IS NULL;`,
+        `SELECT cn.*,
+                COALESCE(inv.public_id, cn.invoice_id) AS public_invoice_id,
+                inv.org_record_id AS invoice_org_record_id
+         FROM credit_notes cn
+         LEFT JOIN invoices inv ON cn.invoice_id = inv.id
+         WHERE cn.company_id = $1 AND ${lookup.clause} AND cn.deleted_at IS NULL;`,
         [companyId, lookup.param]
       );
 
@@ -73,7 +90,13 @@ export function createCreditNotesRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'CREDIT_NOTE_NOT_FOUND', message: 'Credit note not found.' } });
       }
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      const { public_invoice_id, ...noteRow } = result.rows[0];
+      return res.status(200).json({
+        data: serializeRecord({
+          ...noteRow,
+          invoice_id: public_invoice_id || noteRow.invoice_id,
+        }),
+      });
     } catch (err) {
       console.error('[CreditNotesRoute] Error fetching note:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTE_FETCH_ERROR', message: 'Failed to fetch credit note.' } });
@@ -216,7 +239,13 @@ export function createCreditNotesRouter(db, authenticate) {
         return noteRow;
       });
 
-      return res.status(201).json({ data: serializeRecord(createdNote) });
+      return res.status(201).json({
+        data: serializeRecord({
+          ...createdNote,
+          invoice_id: invoice.public_id || invoice.id,
+          invoice_org_record_id: invoice.org_record_id || null,
+        }),
+      });
     } catch (err) {
       console.error('[CreditNotesRoute] Error creating credit note:', err);
       return res.status(500).json({ error: { code: 'CREDIT_NOTE_CREATE_ERROR', message: 'Failed to create credit note.' } });

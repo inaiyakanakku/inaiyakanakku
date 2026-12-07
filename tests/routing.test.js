@@ -116,13 +116,12 @@ describe('Routing, Browser History & Permalinks', () => {
       expect(parseRouteFromLocation()).toEqual({ tab: 'module-builder', subTab: 'profile' });
     });
 
-    it('falls back to localStorage when reload occurs without URL hash', () => {
+    it('defaults bare root URL to Dashboard overview when reload occurs without URL hash', () => {
       globalThis.window.location.hash = '';
       globalThis.localStorage.setItem('billing_active_tab', 'payments');
-      expect(parseRouteFromLocation()).toEqual({ tab: 'payments', subTab: 'profile' });
+      expect(parseRouteFromLocation()).toEqual({ tab: 'overview', subTab: 'profile' });
 
-      globalThis.localStorage.setItem('billing_active_tab', 'settings');
-      globalThis.localStorage.setItem('billing_settings_subtab', 'appearance');
+      globalThis.window.location.hash = '#/settings/appearance';
       expect(parseRouteFromLocation()).toEqual({ tab: 'settings', subTab: 'appearance' });
     });
 

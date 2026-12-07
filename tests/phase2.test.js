@@ -133,6 +133,12 @@ describe('Phase 2 — Company Settings, Users, Roles & Dashboard v1', () => {
   });
 
   it('5. Users Management: Invites new user with role', async () => {
+    // Ensure workspace is on Growth plan so team member quota accommodates the invite
+    await request(app, 'POST', '/api/v1/billing/upgrade', {
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: { planId: 'growth', billingCycle: 'MONTHLY', idempotencyKey: 'phase2-growth-upgrade' }
+    });
+
     const inviteRes = await request(app, 'POST', `/api/v1/companies/${companyId}/users`, {
       headers: { authorization: `Bearer ${ownerToken}` },
       body: {
