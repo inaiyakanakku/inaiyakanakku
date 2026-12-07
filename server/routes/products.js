@@ -3,6 +3,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 
 export function createProductsRouter(db, authenticate) {
   const router = express.Router();
@@ -186,6 +187,14 @@ export function createProductsRouter(db, authenticate) {
 
   // 6. POST /api/v1/products (Create Product + Pricing Profile + Options)
   const handleCreateProduct = async (req, res) => {
+    const idempotencyKey = extractIdempotencyKey(req);
+    if (idempotencyKey && req.company?.id) {
+      const cached = await lookupIdempotentResponse(db, req.company.id, idempotencyKey, '/api/v1/products');
+      if (cached) {
+        return res.status(cached.status).json(cached.body);
+      }
+    }
+
     const rawBody = req.body || {};
     const {
       description,
@@ -324,7 +333,11 @@ export function createProductsRouter(db, authenticate) {
         barcodeImageUrl: product.barcode_image_url,
       };
 
-      return res.status(201).json({ data: responseData });
+      const responsePayload = { data: responseData };
+      if (idempotencyKey) {
+        await saveIdempotentResponse(db, companyId, idempotencyKey, '/api/v1/products', 201, responsePayload);
+      }
+      return res.status(201).json(responsePayload);
     } catch (err) {
       await db.exec('ROLLBACK;');
       console.error('[ProductsRoute] Create error:', err);

@@ -4,6 +4,7 @@ import { recordAudit } from '../middleware/audit.js';
 import { lookupPincode } from '../services/pincodeService.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 
 export function createCustomersRouter(db, authenticate) {
   const router = express.Router();
@@ -142,6 +143,14 @@ export function createCustomersRouter(db, authenticate) {
 
   // POST /api/v1/customers
   const handleCreateCustomer = async (req, res) => {
+    const idempotencyKey = extractIdempotencyKey(req);
+    if (idempotencyKey && req.company?.id) {
+      const cached = await lookupIdempotentResponse(db, req.company.id, idempotencyKey, '/api/v1/customers');
+      if (cached) {
+        return res.status(cached.status).json(cached.body);
+      }
+    }
+
     const {
       displayName,
       legalName,
@@ -273,7 +282,11 @@ export function createCustomersRouter(db, authenticate) {
         ipAddress: req.ip,
       });
 
-      return res.status(201).json({ data: customer });
+      const responsePayload = { data: customer };
+      if (idempotencyKey) {
+        await saveIdempotentResponse(db, companyId, idempotencyKey, '/api/v1/customers', 201, responsePayload);
+      }
+      return res.status(201).json(responsePayload);
     } catch (err) {
       console.error('[CustomersRoute] Create error:', err);
       if (err.message && err.message.includes('unique')) {

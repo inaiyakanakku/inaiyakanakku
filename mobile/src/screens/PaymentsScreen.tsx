@@ -14,7 +14,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { CreditCard, Plus, Search, Trash2, UserPlus, X } from 'lucide-react-native';
-import { apiRequest, extractArray, MobileCompany } from '../api/client';
+import { apiRequest, MobileCompany } from '../api/client';
+import {
+  cachedFetchList,
+  cachedFetchObject,
+  generateOfflineTempId,
+  isTempOfflineId,
+  mutateWithOfflineQueue,
+  readCachedResource,
+  writeCachedResource,
+} from '../offline/syncEngine';
 import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 import {
   CustomerFormModal,
@@ -80,12 +89,14 @@ export function PaymentsScreen({
   const loadPayments = useCallback(async () => {
     setListError(null);
     try {
-      const [listData, recData] = await Promise.all([
-        apiRequest('/payments'),
-        apiRequest('/payments/reconciliation').catch(() => null),
+      const [listRes, recRes] = await Promise.all([
+        cachedFetchList(company.id, 'payments', '/payments', 'payment'),
+        cachedFetchObject(company.id, 'payments_rec', '/payments/reconciliation').catch(
+          () => ({ data: null })
+        ),
       ]);
-      setPayments(extractArray(listData));
-      setSummary(recData);
+      setPayments(listRes.items);
+      setSummary(recRes.data);
     } catch (err: any) {
       setListError(err?.message || 'Unable to load payments.');
       setPayments([]);
@@ -93,7 +104,7 @@ export function PaymentsScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [company.id]);
 
   useEffect(() => {
     setLoading(true);
@@ -102,13 +113,27 @@ export function PaymentsScreen({
 
   const openPaymentDetail = async (id: string) => {
     setDetailLoading(true);
-    setDetailPayment({ id });
+    const listMatch = payments.find((p) => String(p.id) === String(id)) || null;
+    const cachedDetail = await readCachedResource<any>(company.id, `payment_detail_${id}`);
+    const fallback = cachedDetail || listMatch;
+    setDetailPayment(fallback || { id });
+
+    if (isTempOfflineId(id)) {
+      setDetailLoading(false);
+      return;
+    }
+
     try {
       const full = await apiRequest(`/payments/${id}`);
       setDetailPayment(full);
+      void writeCachedResource(company.id, `payment_detail_${id}`, full);
     } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load payment details.');
-      setDetailPayment(null);
+      if (fallback) {
+        setDetailPayment(fallback);
+      } else {
+        Alert.alert('Error', err?.message || 'Failed to load payment details.');
+        setDetailPayment(null);
+      }
     } finally {
       setDetailLoading(false);
     }
@@ -125,12 +150,16 @@ export function PaymentsScreen({
     setSelectedCustomerId('');
     setCustomCustomerName('');
     try {
-      const [cData, iData] = await Promise.all([
-        apiRequest('/customers?limit=100').catch(() => []),
-        apiRequest('/invoices?limit=100').catch(() => []),
+      const [cRes, iRes] = await Promise.all([
+        cachedFetchList(company.id, 'customers', '/customers?limit=200', 'customer').catch(() => ({
+          items: [] as any[],
+        })),
+        cachedFetchList(company.id, 'invoices', '/invoices?limit=100', 'invoice').catch(() => ({
+          items: [] as any[],
+        })),
       ]);
-      const cList = extractArray(cData);
-      const iList = extractArray(iData).filter((inv: any) => Number(inv.balance_due || 0) > 0);
+      const cList = cRes.items;
+      const iList = iRes.items.filter((inv: any) => Number(inv.balance_due || 0) > 0);
       setCustomers(cList);
       setOpenInvoices(iList);
       if (cList[0]) {
@@ -166,12 +195,20 @@ export function PaymentsScreen({
     }
 
     const pickedInv = openInvoices.find((i) => i.id === selectedInvoiceId);
+    const allocAmt = pickedInv ? Math.min(amtNum, Number(pickedInv.balance_due || amtNum)) : 0;
+    const tempId = generateOfflineTempId('payment');
+    const provisionalPayNumber = `OFFLINE-PAY-${tempId.slice(-4).toUpperCase()}`;
 
     setSaving(true);
     try {
-      await apiRequest('/payments', {
+      const res = await mutateWithOfflineQueue({
+        companyId: company.id,
+        entity: 'payment',
+        op: 'CREATE',
+        label: `Payment ₹${amtNum} · ${customerName}`,
+        path: '/payments',
         method: 'POST',
-        body: JSON.stringify({
+        body: {
           customerId: pickedCust?.id || undefined,
           customerName,
           amount: amtNum,
@@ -184,17 +221,38 @@ export function PaymentsScreen({
                   {
                     invoiceId: pickedInv.id,
                     invoiceNumber: pickedInv.invoice_number,
-                    amount: Math.min(amtNum, Number(pickedInv.balance_due || amtNum)),
+                    amount: allocAmt,
                   },
                 ],
               }
             : {}),
-        }),
+        },
+        tempId,
+        optimisticRecord: {
+          id: tempId,
+          payment_number: provisionalPayNumber,
+          customer_id: pickedCust?.id || undefined,
+          customer_name: customerName,
+          payment_date: new Date().toISOString().slice(0, 10),
+          payment_method: paymentMethod,
+          reference_number: referenceNumber.trim() || null,
+          notes: notes.trim() || null,
+          amount: amtNum,
+          unallocated_amount: pickedInv ? Math.max(0, amtNum - allocAmt) : amtNum,
+          invoice_number: pickedInv?.invoice_number || null,
+          status: 'COMPLETED',
+        },
+        cacheKeyToUpdate: 'payments',
       });
       setRecordOpen(false);
       await loadPayments();
       onDataChanged?.();
-      Alert.alert('Recorded', 'Payment recorded successfully.');
+      Alert.alert(
+        res.queued ? 'Saved Offline' : 'Recorded',
+        res.queued
+          ? `Payment ${provisionalPayNumber} saved locally and will sync automatically when online.`
+          : 'Payment recorded successfully.'
+      );
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to record payment.');
     } finally {
@@ -210,10 +268,25 @@ export function PaymentsScreen({
         style: 'destructive',
         onPress: async () => {
           try {
-            await apiRequest(`/payments/${id}`, { method: 'DELETE' });
+            const res = await mutateWithOfflineQueue({
+              companyId: company.id,
+              entity: 'payment',
+              op: 'DELETE',
+              label: `Delete payment · ${detailPayment?.payment_number || id}`,
+              path: `/payments/${id}`,
+              method: 'DELETE',
+              tempId: String(id),
+              cacheKeyToUpdate: 'payments',
+            });
             setDetailPayment(null);
             await loadPayments();
             onDataChanged?.();
+            if (res.queued) {
+              Alert.alert(
+                'Queued Offline',
+                'Deletion saved locally and will sync when online.'
+              );
+            }
           } catch (err: any) {
             Alert.alert('Error', err?.message || 'Failed to delete payment.');
           }
@@ -350,9 +423,25 @@ export function PaymentsScreen({
               onPress={() => openPaymentDetail(item.id)}
             >
               <View style={styles.cardLeft}>
-                <Text style={[styles.payNum, { color: colors.primary }]}>
-                  {item.payment_number}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={[styles.payNum, { color: colors.primary }]}>
+                    {item.payment_number}
+                  </Text>
+                  {item.__offlinePending && (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 5,
+                        backgroundColor: colors.warningSoft,
+                      }}
+                    >
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: colors.warning }}>
+                        PENDING SYNC
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={[styles.custName, { color: colors.text }]}>{item.customer_name}</Text>
                 <Text style={[styles.dateText, { color: colors.muted }]}>
                   {formatShortDate(item.payment_date)} · {item.payment_method}
@@ -680,6 +769,7 @@ export function PaymentsScreen({
 
       <CustomerFormModal
         visible={subModal === 'customerForm'}
+        companyId={company.id}
         onClose={() => setSubModal(null)}
         onSaved={(savedCustomer) => {
           setCustomers((prev) => [

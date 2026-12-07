@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { apiRequest, API_BASE_URL, MobileCompany, MobileUser } from '../api/client';
+import { cachedFetchObject } from '../offline/syncEngine';
 import { THEME_PRESETS, useAppTheme } from '../theme';
 
 interface AccountScreenProps {
@@ -77,7 +78,11 @@ export function AccountScreen({
   const loadBilling = async () => {
     setLoadingBilling(true);
     try {
-      const data = await apiRequest('/billing/subscription');
+      const { data } = await cachedFetchObject(
+        company.id,
+        'billing_sub',
+        '/billing/subscription'
+      );
       setBilling(data);
     } catch {
       setBilling(null);

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -6,11 +6,21 @@ import { StatusBar } from 'expo-status-bar';
 import { CreditCard, FileText, LayoutDashboard, Users, UserCircle } from 'lucide-react-native';
 import {
   apiRequest,
+  getCachedSessionSnapshot,
   getStoredToken,
+  isOfflineNetworkError,
   MobileCompany,
   MobileUser,
+  setCachedSessionSnapshot,
   setStoredSession,
 } from './src/api/client';
+import {
+  OfflineSyncSnapshot,
+  setActiveSyncCompany,
+  startOfflineSyncMonitor,
+  subscribeOfflineSync,
+} from './src/offline/syncEngine';
+import { OfflineBanner } from './src/offline/OfflineBanner';
 import {
   buildThemeColors,
   DisplayMode,
@@ -43,6 +53,16 @@ export default function App() {
   const [displayMode, setDisplayModeState] = useState<DisplayMode>('light');
 
   const [refreshSignal, setRefreshSignal] = useState(0);
+  const [syncSnapshot, setSyncSnapshot] = useState<OfflineSyncSnapshot>({
+    isOnline: true,
+    isSyncing: false,
+    pendingCount: 0,
+    errorCount: 0,
+    queue: [],
+    lastSyncedAt: null,
+  });
+  const activeCompanyIdRef = useRef<string | null>(null);
+  activeCompanyIdRef.current = activeCompany?.id || null;
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null);
   const [openCreateInvoiceTrigger, setOpenCreateInvoiceTrigger] = useState(0);
   const [catalogInitialTab, setCatalogInitialTab] = useState<'customers' | 'products'>('customers');
@@ -93,31 +113,76 @@ export default function App() {
         }
 
         if (stored) {
-          const [me, myCompanies] = await Promise.all([
-            apiRequest<{
-              user: MobileUser;
-              activeCompany: MobileCompany;
-            }>('/me', { token: stored }),
-            apiRequest<MobileCompany[]>('/me/companies', { token: stored }).catch(() => []),
-          ]);
-          const companiesList = Array.isArray(myCompanies) ? myCompanies : [];
-          const resolvedCompany = me.activeCompany || companiesList[0] || null;
-          setToken(stored);
-          setUser(me.user);
-          setActiveCompany(resolvedCompany);
-          setCompanies(companiesList.length > 0 ? companiesList : resolvedCompany ? [resolvedCompany] : []);
-          if (resolvedCompany?.id) {
-            await setStoredSession(stored, resolvedCompany.id);
+          try {
+            const [me, myCompanies] = await Promise.all([
+              apiRequest<{
+                user: MobileUser;
+                activeCompany: MobileCompany;
+              }>('/me', { token: stored }),
+              apiRequest<MobileCompany[]>('/me/companies', { token: stored }).catch(() => []),
+            ]);
+            const companiesList = Array.isArray(myCompanies) ? myCompanies : [];
+            const resolvedCompany = me.activeCompany || companiesList[0] || null;
+            const normalizedCompanies =
+              companiesList.length > 0 ? companiesList : resolvedCompany ? [resolvedCompany] : [];
+            setToken(stored);
+            setUser(me.user);
+            setActiveCompany(resolvedCompany);
+            setCompanies(normalizedCompanies);
+            if (resolvedCompany?.id) {
+              await setStoredSession(stored, resolvedCompany.id);
+              await setActiveSyncCompany(resolvedCompany.id);
+            }
+            if (me.user && resolvedCompany) {
+              await setCachedSessionSnapshot({
+                user: me.user,
+                activeCompany: resolvedCompany,
+                companies: normalizedCompanies,
+                updatedAt: new Date().toISOString(),
+              });
+            }
+            await syncThemeFromServer(stored, resolvedCompany?.id);
+          } catch (err) {
+            if (isOfflineNetworkError(err)) {
+              const snapshot = await getCachedSessionSnapshot();
+              if (snapshot?.user && snapshot?.activeCompany) {
+                setToken(stored);
+                setUser(snapshot.user);
+                setActiveCompany(snapshot.activeCompany);
+                setCompanies(
+                  snapshot.companies?.length > 0 ? snapshot.companies : [snapshot.activeCompany]
+                );
+                await setActiveSyncCompany(snapshot.activeCompany.id);
+              }
+            } else {
+              await setStoredSession(null, null);
+              await setCachedSessionSnapshot(null);
+            }
           }
-          await syncThemeFromServer(stored, resolvedCompany?.id);
         }
       } catch {
-        await setStoredSession(null, null);
+        // ignore unexpected boot storage failure
       } finally {
         setBooting(false);
       }
     })();
   }, []);
+
+  useEffect(() => {
+    const unsub = subscribeOfflineSync(setSyncSnapshot);
+    const stopMonitor = startOfflineSyncMonitor(
+      () => activeCompanyIdRef.current,
+      () => setRefreshSignal((s) => s + 1)
+    );
+    return () => {
+      unsub();
+      stopMonitor();
+    };
+  }, []);
+
+  useEffect(() => {
+    void setActiveSyncCompany(activeCompany?.id || null);
+  }, [activeCompany?.id]);
 
   const persistServerTheme = (preset: ThemePresetId, mode: DisplayMode) => {
     if (!token || !activeCompany) return;
@@ -148,6 +213,8 @@ export default function App() {
       // ignore
     }
     await setStoredSession(null, null);
+    await setCachedSessionSnapshot(null);
+    await setActiveSyncCompany(null);
     setToken(null);
     setUser(null);
     setActiveCompany(null);
@@ -188,12 +255,27 @@ export default function App() {
           <SafeAreaView style={[styles.flex, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
             <AuthScreen
               onAuthenticated={(payload) => {
+                const nextCompanies =
+                  payload.companies && payload.companies.length > 0
+                    ? payload.companies
+                    : payload.activeCompany
+                    ? [payload.activeCompany]
+                    : [];
                 setToken(payload.token);
                 setUser(payload.user);
                 setActiveCompany(payload.activeCompany);
-                setCompanies(payload.companies || []);
+                setCompanies(nextCompanies);
                 setTab('dashboard');
                 setRefreshSignal((s) => s + 1);
+                void setCachedSessionSnapshot({
+                  user: payload.user,
+                  activeCompany: payload.activeCompany,
+                  companies: nextCompanies,
+                  updatedAt: new Date().toISOString(),
+                });
+                if (payload.activeCompany?.id) {
+                  void setActiveSyncCompany(payload.activeCompany.id);
+                }
                 syncThemeFromServer(payload.token, payload.activeCompany?.id);
               }}
             />
@@ -241,6 +323,12 @@ export default function App() {
               </Text>
             </TouchableOpacity>
           </View>
+
+        <OfflineBanner
+          companyId={activeCompany.id}
+          snapshot={syncSnapshot}
+          onSyncedSuccess={bumpRefresh}
+        />
 
         <View style={[styles.flex, { backgroundColor: colors.bg }]}>
           {tab === 'dashboard' && (
@@ -297,6 +385,13 @@ export default function App() {
               onSwitchCompany={async (c) => {
                 setActiveCompany(c);
                 await setStoredSession(token, c.id);
+                await setActiveSyncCompany(c.id);
+                await setCachedSessionSnapshot({
+                  user,
+                  activeCompany: c,
+                  companies,
+                  updatedAt: new Date().toISOString(),
+                });
                 syncThemeFromServer(token, c.id);
                 bumpRefresh();
               }}

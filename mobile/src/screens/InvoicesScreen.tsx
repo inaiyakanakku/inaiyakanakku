@@ -32,6 +32,14 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { WebView } from 'react-native-webview';
 import { API_BASE_URL, apiRequest, extractArray, MobileCompany } from '../api/client';
+import {
+  cachedFetchList,
+  generateOfflineTempId,
+  isTempOfflineId,
+  mutateWithOfflineQueue,
+  readCachedResource,
+  writeCachedResource,
+} from '../offline/syncEngine';
 import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 import {
   CustomerFormModal,
@@ -198,8 +206,13 @@ export function InvoicesScreen({
   const loadInvoices = useCallback(async () => {
     setListError(null);
     try {
-      const data = await apiRequest('/invoices?limit=100');
-      setInvoices(extractArray(data));
+      const { items } = await cachedFetchList(
+        company.id,
+        'invoices',
+        '/invoices?limit=100',
+        'invoice'
+      );
+      setInvoices(items);
     } catch (err: any) {
       setListError(err?.message || 'Unable to load invoices.');
       setInvoices([]);
@@ -207,42 +220,68 @@ export function InvoicesScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [company.id]);
 
   useEffect(() => {
     setLoading(true);
     loadInvoices();
   }, [company.id, refreshSignal, loadInvoices]);
 
-  const openInvoiceDetail = useCallback(async (id: string) => {
-    setDetailLoading(true);
-    setDetailInvoice({ id });
-    setPreviewHtml(null);
-    setPreviewOpen(false);
-    setTemplatePickerOpen(false);
-    try {
-      const [full, tmpls] = await Promise.all([
-        apiRequest(`/invoices/${id}`),
-        apiRequest('/templates?module=INVOICES').catch(() => []),
-      ]);
-      setDetailInvoice(full);
-      const tList = extractArray(tmpls);
-      setTemplates(tList);
-      if (tList.length > 0) {
-        const def = tList.find((t: any) => t.is_default) || tList[0];
-        setSelectedTemplateId((prev) =>
-          tList.some((t: any) => String(t.id) === String(prev)) ? prev : String(def.id)
-        );
-      } else {
-        setSelectedTemplateId('default');
+  const openInvoiceDetail = useCallback(
+    async (id: string) => {
+      setDetailLoading(true);
+      setDetailInvoice({ id });
+      setPreviewHtml(null);
+      setPreviewOpen(false);
+      setTemplatePickerOpen(false);
+
+      const listMatch = invoices.find((inv) => String(inv.id) === String(id)) || null;
+      const cachedDetail = await readCachedResource<any>(company.id, `invoice_detail_${id}`);
+      const fallback = cachedDetail || listMatch;
+
+      if (isTempOfflineId(id)) {
+        if (fallback) {
+          setDetailInvoice(fallback);
+        } else {
+          Alert.alert('Offline Invoice', 'Saved locally and queued for sync.');
+          setDetailInvoice(null);
+        }
+        setDetailLoading(false);
+        return;
       }
-    } catch (err: any) {
-      Alert.alert('Error', err?.message || 'Failed to load invoice details.');
-      setDetailInvoice(null);
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+
+      try {
+        const [full, tmplRes] = await Promise.all([
+          apiRequest(`/invoices/${id}`),
+          cachedFetchList(company.id, 'templates_invoices', '/templates?module=INVOICES').catch(
+            () => ({ items: [] as any[] })
+          ),
+        ]);
+        setDetailInvoice(full);
+        void writeCachedResource(company.id, `invoice_detail_${id}`, full);
+        const tList = tmplRes.items;
+        setTemplates(tList);
+        if (tList.length > 0) {
+          const def = tList.find((t: any) => t.is_default) || tList[0];
+          setSelectedTemplateId((prev) =>
+            tList.some((t: any) => String(t.id) === String(prev)) ? prev : String(def.id)
+          );
+        } else {
+          setSelectedTemplateId('default');
+        }
+      } catch (err: any) {
+        if (fallback) {
+          setDetailInvoice(fallback);
+        } else {
+          Alert.alert('Error', err?.message || 'Failed to load invoice details.');
+          setDetailInvoice(null);
+        }
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [company.id, invoices]
+  );
 
   const prepareTemplateHtml = useCallback(
     (rawHtml: string) => {
@@ -446,12 +485,12 @@ export function InvoicesScreen({
     setNotesInput('');
 
     try {
-      const [cData, pData] = await Promise.all([
-        apiRequest('/customers?limit=100'),
-        apiRequest('/products?limit=100'),
+      const [cRes, pRes] = await Promise.all([
+        cachedFetchList(company.id, 'customers', '/customers?limit=200', 'customer'),
+        cachedFetchList(company.id, 'products', '/products?limit=200', 'product'),
       ]);
-      const cList = extractArray(cData);
-      const pList = extractArray(pData);
+      const cList = cRes.items;
+      const pList = pRes.items;
       setCustomers(cList);
       setProducts(pList);
       if (cList[0]) {
@@ -465,7 +504,7 @@ export function InvoicesScreen({
     } finally {
       setCatalogLoading(false);
     }
-  }, []);
+  }, [company.id]);
 
   useEffect(() => {
     if (openCreateTrigger > 0) {
@@ -599,30 +638,85 @@ export function InvoicesScreen({
 
     setSaving(true);
     try {
-      const created = await apiRequest('/invoices', {
+      const paidAmt = Math.max(0, parseFloat(amountPaidInput) || 0);
+      const payloadBody = {
+        customerId: custObj?.id || null,
+        customerName: finalCustomerName,
+        extraDiscount: extraDiscountAmount,
+        amountPaid: paidAmt,
+        paymentMode: paymentModeInput,
+        notes: notesInput.trim(),
+        items: draftItemsPreview.map((it) => ({
+          productId: it.productId || null,
+          productName: it.productName,
+          unit: it.unit || 'PCS',
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          taxRate: it.taxRate,
+          isTaxInclusive: Boolean(it.isTaxInclusive),
+        })),
+      };
+      const tempId = generateOfflineTempId('invoice');
+      const provisionalNumber = `OFFLINE-${tempId.slice(-5).toUpperCase()}`;
+      const provisionalStatus =
+        paidAmt >= grandTotalPreview
+          ? 'PAID'
+          : paidAmt > 0
+          ? 'PARTIALLY_PAID'
+          : 'ISSUED';
+      const optimisticInvoice = {
+        id: tempId,
+        invoice_number: provisionalNumber,
+        customer_id: custObj?.id || null,
+        customer_name: finalCustomerName,
+        issue_date: new Date().toISOString().slice(0, 10),
+        due_date: new Date().toISOString().slice(0, 10),
+        subtotal: Math.round(subtotalPreview * 100) / 100,
+        tax_total: Math.round(taxPreview * 100) / 100,
+        discount_amount: unappliedDiscount,
+        grand_total: grandTotalPreview,
+        amount_paid: paidAmt,
+        balance_due: Math.max(0, grandTotalPreview - paidAmt),
+        status: provisionalStatus,
+        notes: notesInput.trim() || null,
+        items: draftItemsPreview.map((it, idx) => ({
+          id: `${tempId}_item_${idx}`,
+          product_id: it.productId || null,
+          description: it.productName,
+          product_name: it.productName,
+          unit: it.unit || 'PCS',
+          quantity: it.quantity,
+          unit_price: it.unitPrice,
+          tax_rate: it.taxRate,
+          is_tax_inclusive: Boolean(it.isTaxInclusive),
+          line_total: Math.round(it.quantity * it.unitPrice * 100) / 100,
+        })),
+      };
+
+      const res = await mutateWithOfflineQueue<any>({
+        companyId: company.id,
+        entity: 'invoice',
+        op: 'CREATE',
+        label: `Create invoice · ${finalCustomerName}`,
+        path: '/invoices',
         method: 'POST',
-        body: JSON.stringify({
-          customerId: custObj?.id || null,
-          customerName: finalCustomerName,
-          extraDiscount: extraDiscountAmount,
-          amountPaid: Math.max(0, parseFloat(amountPaidInput) || 0),
-          paymentMode: paymentModeInput,
-          notes: notesInput.trim(),
-          items: draftItemsPreview.map((it) => ({
-            productId: it.productId || null,
-            productName: it.productName,
-            unit: it.unit || 'PCS',
-            quantity: it.quantity,
-            unitPrice: it.unitPrice,
-            taxRate: it.taxRate,
-            isTaxInclusive: Boolean(it.isTaxInclusive),
-          })),
-        }),
+        body: payloadBody,
+        tempId,
+        optimisticRecord: optimisticInvoice,
+        cacheKeyToUpdate: 'invoices',
       });
+
       setCreateOpen(false);
       await loadInvoices();
       onDataChanged?.();
-      Alert.alert('Invoice Issued', `Invoice ${created?.invoice_number || ''} created.`);
+      if (res.queued) {
+        Alert.alert(
+          'Saved Offline',
+          `Provisional invoice ${provisionalNumber} saved locally and will sync automatically with an official bill number when online.`
+        );
+      } else {
+        Alert.alert('Invoice Issued', `Invoice ${res.data?.invoice_number || ''} created.`);
+      }
     } catch (err: any) {
       Alert.alert(
         err?.upgradeRequired ? 'Plan Limit Reached' : 'Error',
@@ -642,9 +736,30 @@ export function InvoicesScreen({
     }
     setPayBusy(true);
     try {
-      await apiRequest('/payments', {
+      const allocAmt = Math.min(amt, Number(detailInvoice.balance_due || amt));
+      const paymentTempId = generateOfflineTempId('payment');
+      const provisionalPayNumber = `OFFLINE-PAY-${paymentTempId.slice(-4).toUpperCase()}`;
+      const optimisticPayment = {
+        id: paymentTempId,
+        payment_number: provisionalPayNumber,
+        customer_id: detailInvoice.customer_id || undefined,
+        customer_name: detailInvoice.customer_name || 'Customer',
+        payment_date: new Date().toISOString().slice(0, 10),
+        payment_method: payMethod,
+        amount: amt,
+        unallocated_amount: Math.max(0, amt - allocAmt),
+        invoice_number: detailInvoice.invoice_number,
+        status: 'COMPLETED',
+      };
+
+      const res = await mutateWithOfflineQueue({
+        companyId: company.id,
+        entity: 'payment',
+        op: 'CREATE',
+        label: `Record payment ₹${amt} · ${detailInvoice.invoice_number}`,
+        path: '/payments',
         method: 'POST',
-        body: JSON.stringify({
+        body: {
           customerId: detailInvoice.customer_id || undefined,
           customerName: detailInvoice.customer_name || 'Customer',
           amount: amt,
@@ -653,17 +768,40 @@ export function InvoicesScreen({
             {
               invoiceId: detailInvoice.id,
               invoiceNumber: detailInvoice.invoice_number,
-              amount: Math.min(amt, Number(detailInvoice.balance_due || amt)),
+              amount: allocAmt,
             },
           ],
-        }),
+        },
+        tempId: paymentTempId,
+        optimisticRecord: optimisticPayment,
+        cacheKeyToUpdate: 'payments',
       });
+
       setPayModalOpen(false);
       setPayAmount('');
-      await openInvoiceDetail(detailInvoice.id);
+      if (res.syncedNow) {
+        await openInvoiceDetail(detailInvoice.id);
+      } else {
+        const nextPaid = Number(detailInvoice.amount_paid || 0) + allocAmt;
+        const nextDue = Math.max(0, Number(detailInvoice.balance_due || 0) - allocAmt);
+        const updatedLocal = {
+          ...detailInvoice,
+          amount_paid: nextPaid,
+          balance_due: nextDue,
+          status: nextDue <= 0 ? 'PAID' : 'PARTIALLY_PAID',
+          __offlinePending: true,
+        };
+        setDetailInvoice(updatedLocal);
+        await writeCachedResource(company.id, `invoice_detail_${detailInvoice.id}`, updatedLocal);
+      }
       await loadInvoices();
       onDataChanged?.();
-      Alert.alert('Payment Recorded', 'Invoice balance updated.');
+      Alert.alert(
+        res.queued ? 'Saved Offline' : 'Payment Recorded',
+        res.queued
+          ? 'Payment queued locally and will sync when online.'
+          : 'Invoice balance updated.'
+      );
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to record payment.');
     } finally {
@@ -680,11 +818,35 @@ export function InvoicesScreen({
         style: 'destructive',
         onPress: async () => {
           try {
-            await apiRequest(`/invoices/${detailInvoice.id}/cancel`, {
+            const res = await mutateWithOfflineQueue({
+              companyId: company.id,
+              entity: 'invoice',
+              op: 'CANCEL',
+              label: `Cancel invoice · ${detailInvoice.invoice_number || detailInvoice.id}`,
+              path: `/invoices/${detailInvoice.id}/cancel`,
               method: 'POST',
-              body: JSON.stringify({ reason: 'Cancelled via Inaiya Kanakku mobile app' }),
+              body: { reason: 'Cancelled via Inaiya Kanakku mobile app' },
+              tempId: String(detailInvoice.id),
             });
-            await openInvoiceDetail(detailInvoice.id);
+            if (res.syncedNow) {
+              await openInvoiceDetail(detailInvoice.id);
+            } else {
+              const updatedLocal = {
+                ...detailInvoice,
+                status: 'CANCELLED',
+                __offlinePending: true,
+              };
+              setDetailInvoice(updatedLocal);
+              await writeCachedResource(
+                company.id,
+                `invoice_detail_${detailInvoice.id}`,
+                updatedLocal
+              );
+              Alert.alert(
+                'Queued Offline',
+                'Invoice cancellation saved locally and will sync when online.'
+              );
+            }
             await loadInvoices();
             onDataChanged?.();
           } catch (err: any) {
@@ -704,10 +866,25 @@ export function InvoicesScreen({
         style: 'destructive',
         onPress: async () => {
           try {
-            await apiRequest(`/invoices/${detailInvoice.id}`, { method: 'DELETE' });
+            const res = await mutateWithOfflineQueue({
+              companyId: company.id,
+              entity: 'invoice',
+              op: 'DELETE',
+              label: `Delete invoice · ${detailInvoice.invoice_number || detailInvoice.id}`,
+              path: `/invoices/${detailInvoice.id}`,
+              method: 'DELETE',
+              tempId: String(detailInvoice.id),
+              cacheKeyToUpdate: 'invoices',
+            });
             setDetailInvoice(null);
             await loadInvoices();
             onDataChanged?.();
+            if (res.queued) {
+              Alert.alert(
+                'Queued Offline',
+                'Deletion saved locally and will sync when online.'
+              );
+            }
           } catch (err: any) {
             Alert.alert('Error', err?.message || 'Unable to delete invoice.');
           }
@@ -887,9 +1064,25 @@ export function InvoicesScreen({
                 onPress={() => openInvoiceDetail(item.id)}
               >
                 <View style={styles.cardLeft}>
-                  <Text style={[styles.invNum, { color: colors.primary }]}>
-                    {item.invoice_number}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={[styles.invNum, { color: colors.primary }]}>
+                      {item.invoice_number}
+                    </Text>
+                    {item.__offlinePending && (
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 2,
+                          borderRadius: 5,
+                          backgroundColor: colors.warningSoft,
+                        }}
+                      >
+                        <Text style={{ fontSize: 9, fontWeight: '800', color: colors.warning }}>
+                          PENDING SYNC
+                        </Text>
+                      </View>
+                    )}
+                  </View>
                   <Text style={[styles.custName, { color: colors.text }]}>
                     {item.customer_name}
                   </Text>
@@ -1800,6 +1993,7 @@ export function InvoicesScreen({
 
       <CustomerFormModal
         visible={subModal === 'customerForm'}
+        companyId={company.id}
         onClose={() => setSubModal(null)}
         onSaved={(savedCustomer) => {
           setCustomers((prev) => [
@@ -1813,6 +2007,7 @@ export function InvoicesScreen({
 
       <ProductFormModal
         visible={subModal === 'productForm'}
+        companyId={company.id}
         currency={currency}
         onClose={() => setSubModal(null)}
         onSaved={(savedProduct) => {

@@ -15,7 +15,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Check, ChevronDown, Plus, Search, X } from 'lucide-react-native';
-import { apiRequest } from '../api/client';
+import { apiRequest, getStoredCompanyId } from '../api/client';
+import { generateOfflineTempId, mutateWithOfflineQueue } from '../offline/syncEngine';
 import { useAppTheme } from '../theme';
 
 export const PRODUCT_UNITS = [
@@ -294,6 +295,7 @@ export function DropdownButton({ label, valueText, placeholder, onPress }: Dropd
 
 interface CustomerFormModalProps {
   visible: boolean;
+  companyId?: string;
   editingCustomer?: any | null;
   onClose: () => void;
   onSaved: (customer: any) => void;
@@ -301,6 +303,7 @@ interface CustomerFormModalProps {
 
 export function CustomerFormModal({
   visible,
+  companyId,
   editingCustomer,
   onClose,
   onSaved,
@@ -384,10 +387,41 @@ export function CustomerFormModal({
         billingState: state.trim() || undefined,
         billingAddress: address.trim() || undefined,
       };
-      const saved = editingCustomer?.id
-        ? await apiRequest(`/customers/${editingCustomer.id}`, { method: 'PATCH', body: JSON.stringify(body) })
-        : await apiRequest('/customers', { method: 'POST', body: JSON.stringify(body) });
-      onSaved(saved);
+      const cid = companyId || (await getStoredCompanyId()) || '';
+      const isEdit = Boolean(editingCustomer?.id);
+      const tempId = isEdit ? String(editingCustomer.id) : generateOfflineTempId('customer');
+      const optimisticRecord = {
+        id: tempId,
+        display_name: body.displayName,
+        legal_name: body.displayName,
+        phone: body.phone,
+        email: body.email || null,
+        customer_type: body.customerType,
+        gstin: body.gstin || null,
+        billing_pincode: body.billingPincode || null,
+        billing_city: body.billingCity || null,
+        billing_state: body.billingState || null,
+        billing_address: body.billingAddress || null,
+      };
+      const res = await mutateWithOfflineQueue({
+        companyId: cid,
+        entity: 'customer',
+        op: isEdit ? 'UPDATE' : 'CREATE',
+        label: `${isEdit ? 'Update' : 'Create'} customer · ${body.displayName}`,
+        path: isEdit ? `/customers/${editingCustomer.id}` : '/customers',
+        method: isEdit ? 'PATCH' : 'POST',
+        body,
+        tempId,
+        optimisticRecord,
+        cacheKeyToUpdate: 'customers',
+      });
+      if (res.queued) {
+        Alert.alert(
+          'Saved Offline',
+          'Customer saved locally on this device and will sync automatically when online.'
+        );
+      }
+      onSaved(res.data);
       onClose();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to save customer.');
@@ -543,6 +577,7 @@ export function CustomerFormModal({
 
 interface ProductFormModalProps {
   visible: boolean;
+  companyId?: string;
   currency?: string;
   editingProduct?: any | null;
   onClose: () => void;
@@ -551,6 +586,7 @@ interface ProductFormModalProps {
 
 export function ProductFormModal({
   visible,
+  companyId,
   currency = '₹',
   editingProduct,
   onClose,
@@ -645,10 +681,47 @@ export function ProductFormModal({
           unitLabel: unitOfMeasure,
         },
       };
-      const saved = editingProduct?.id
-        ? await apiRequest(`/products/${editingProduct.id}`, { method: 'PATCH', body: JSON.stringify(body) })
-        : await apiRequest('/products', { method: 'POST', body: JSON.stringify(body) });
-      onSaved(saved);
+      const cid = companyId || (await getStoredCompanyId()) || '';
+      const isEdit = Boolean(editingProduct?.id);
+      const tempId = isEdit ? String(editingProduct.id) : generateOfflineTempId('product');
+      const optimisticRecord = {
+        id: tempId,
+        name: body.name,
+        product_name: body.name,
+        sku: body.sku || null,
+        hsn_sac: body.hsnSac || null,
+        measurement_type: body.measurementType,
+        selling_price: body.sellingPrice,
+        purchase_price: body.purchasePrice ?? null,
+        unit_rate: body.unitRate,
+        unit_of_measure: body.unitOfMeasure,
+        tax_rate: body.taxRate,
+        is_tax_inclusive: body.isTaxInclusive,
+        pricingProfile: {
+          selling_mode: body.pricingProfile.sellingMode,
+          unit_rate: body.unitRate,
+          unit_label: body.unitOfMeasure,
+        },
+      };
+      const res = await mutateWithOfflineQueue({
+        companyId: cid,
+        entity: 'product',
+        op: isEdit ? 'UPDATE' : 'CREATE',
+        label: `${isEdit ? 'Update' : 'Create'} product · ${body.name}`,
+        path: isEdit ? `/products/${editingProduct.id}` : '/products',
+        method: isEdit ? 'PATCH' : 'POST',
+        body,
+        tempId,
+        optimisticRecord,
+        cacheKeyToUpdate: 'products',
+      });
+      if (res.queued) {
+        Alert.alert(
+          'Saved Offline',
+          'Product saved locally on this device and will sync automatically when online.'
+        );
+      }
+      onSaved(res.data);
       onClose();
     } catch (err: any) {
       Alert.alert('Error', err?.message || 'Failed to save product.');

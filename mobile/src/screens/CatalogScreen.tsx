@@ -14,7 +14,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Edit2, Package, Plus, Search, Trash2, Users, X } from 'lucide-react-native';
-import { apiRequest, extractArray, MobileCompany } from '../api/client';
+import { apiRequest, MobileCompany } from '../api/client';
+import {
+  cachedFetchList,
+  isTempOfflineId,
+  mutateWithOfflineQueue,
+} from '../offline/syncEngine';
 import { formatMoney, useAppTheme } from '../theme';
 import { CustomerFormModal, ProductFormModal } from '../components/QuickForms';
 
@@ -74,10 +79,14 @@ export function CatalogScreen({
   const loadList = useCallback(async () => {
     setListError(null);
     try {
-      const data = await apiRequest(
-        tab === 'customers' ? '/customers?limit=200' : '/products?limit=200'
+      const entity = tab === 'customers' ? 'customer' : 'product';
+      const { items: nextItems } = await cachedFetchList(
+        company.id,
+        tab,
+        tab === 'customers' ? '/customers?limit=200' : '/products?limit=200',
+        entity
       );
-      setItems(extractArray(data));
+      setItems(nextItems);
     } catch (err: any) {
       setListError(err?.message || `Unable to load ${tab}.`);
       setItems([]);
@@ -85,7 +94,7 @@ export function CatalogScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, [tab]);
+  }, [company.id, tab]);
 
   useEffect(() => {
     setLoading(true);
@@ -94,6 +103,10 @@ export function CatalogScreen({
 
   const openDetailModal = async (item: any) => {
     setDetailItem(item);
+    if (isTempOfflineId(item?.id)) {
+      setDetailLoading(false);
+      return;
+    }
     setDetailLoading(true);
     try {
       const endpoint = tab === 'customers' ? `/customers/${item.id}` : `/products/${item.id}`;
@@ -136,11 +149,25 @@ export function CatalogScreen({
         style: 'destructive',
         onPress: async () => {
           try {
-            await apiRequest(
-              tab === 'customers' ? `/customers/${item.id}` : `/products/${item.id}`,
-              { method: 'DELETE' }
-            );
+            const labelName =
+              item.display_name || item.legal_name || item.name || item.product_name || item.id;
+            const res = await mutateWithOfflineQueue({
+              companyId: company.id,
+              entity: tab === 'customers' ? 'customer' : 'product',
+              op: 'DELETE',
+              label: `Delete ${tab === 'customers' ? 'customer' : 'product'} · ${labelName}`,
+              path: tab === 'customers' ? `/customers/${item.id}` : `/products/${item.id}`,
+              method: 'DELETE',
+              tempId: String(item.id),
+              cacheKeyToUpdate: tab,
+            });
             setDetailItem(null);
+            if (res.queued) {
+              Alert.alert(
+                'Queued Offline',
+                'Deletion saved locally and will sync when you are back online.'
+              );
+            }
             await loadList();
             onDataChanged?.();
           } catch (err: any) {
@@ -291,9 +318,25 @@ export function CatalogScreen({
               onPress={() => openDetailModal(item)}
             >
               <View style={styles.cardLeft}>
-                <Text style={[styles.itemTitle, { color: colors.text }]}>
-                  {item.display_name || item.legal_name || item.name || item.product_name}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <Text style={[styles.itemTitle, { color: colors.text }]}>
+                    {item.display_name || item.legal_name || item.name || item.product_name}
+                  </Text>
+                  {item.__offlinePending && (
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 2,
+                        borderRadius: 5,
+                        backgroundColor: colors.warningSoft,
+                      }}
+                    >
+                      <Text style={{ fontSize: 9, fontWeight: '800', color: colors.warning }}>
+                        PENDING SYNC
+                      </Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={[styles.itemSub, { color: colors.muted }]}>
                   {tab === 'customers'
                     ? [item.phone, item.billing_city, item.customer_type].filter(Boolean).join(' · ') ||
@@ -445,6 +488,7 @@ export function CatalogScreen({
 
       <CustomerFormModal
         visible={customerFormOpen}
+        companyId={company.id}
         editingCustomer={editingRecord}
         onClose={() => {
           setCustomerFormOpen(false);
@@ -458,6 +502,7 @@ export function CatalogScreen({
 
       <ProductFormModal
         visible={productFormOpen}
+        companyId={company.id}
         currency={currency}
         editingProduct={editingRecord}
         onClose={() => {

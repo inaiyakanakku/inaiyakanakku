@@ -176,7 +176,7 @@ export function createCorsMiddleware() {
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
     res.setHeader(
       'Access-Control-Allow-Headers',
-      'Content-Type, Authorization, X-Company-Id, X-Request-Id, X-Gateway-Signature'
+      'Content-Type, Authorization, X-Company-Id, X-Request-Id, X-Gateway-Signature, Idempotency-Key'
     );
     res.setHeader('Access-Control-Max-Age', '600');
 

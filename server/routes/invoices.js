@@ -8,6 +8,7 @@ import { allocateDocumentNumber } from '../services/documentSequence.js';
 import { publishOutboxEvent } from '../services/outboxService.js';
 import { checkPlanQuota } from '../services/subscriptionService.js';
 import { recordAudit } from '../middleware/audit.js';
+import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -202,6 +203,13 @@ export function createInvoicesRouter(db, authenticate) {
   const handleCreateInvoice = async (req, res) => {
     try {
       const companyId = req.company.id;
+      const idempotencyKey = extractIdempotencyKey(req);
+      if (idempotencyKey) {
+        const cached = await lookupIdempotentResponse(db, companyId, idempotencyKey, '/api/v1/invoices');
+        if (cached) {
+          return res.status(cached.status).json(cached.body);
+        }
+      }
       let {
         customerName,
         customerId,
@@ -550,7 +558,11 @@ export function createInvoicesRouter(db, authenticate) {
         }
       }
 
-      return res.status(201).json({ data: serializeRecord(createdInvoice) });
+      const responsePayload = { data: serializeRecord(createdInvoice) };
+      if (idempotencyKey) {
+        await saveIdempotentResponse(db, companyId, idempotencyKey, '/api/v1/invoices', 201, responsePayload);
+      }
+      return res.status(201).json(responsePayload);
     } catch (err) {
       if (err?.status === 409) {
         return res.status(409).json({ error: { code: err.code || 'DUPLICATE_INVOICE_NUMBER', message: err.message } });

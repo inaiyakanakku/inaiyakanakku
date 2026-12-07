@@ -20,7 +20,13 @@ import {
   Plus,
   Users,
 } from 'lucide-react-native';
-import { apiRequest, extractArray, MobileCompany, MobileUser } from '../api/client';
+import { MobileCompany, MobileUser } from '../api/client';
+import {
+  cachedFetchList,
+  cachedFetchObject,
+  overlayQueuedList,
+  readCompanyQueue,
+} from '../offline/syncEngine';
 import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 
 interface DashboardScreenProps {
@@ -62,15 +68,38 @@ export function DashboardScreen({
   const loadOverview = useCallback(async () => {
     setError(null);
     try {
-      const [metricsData, custData, prodData] = await Promise.all([
-        apiRequest('/dashboard/metrics'),
-        apiRequest('/customers?limit=200').catch(() => []),
-        apiRequest('/products?limit=200').catch(() => []),
+      const [metricsRes, custRes, prodRes, queue] = await Promise.all([
+        cachedFetchObject<any>(company.id, 'dashboard_metrics', '/dashboard/metrics'),
+        cachedFetchList(company.id, 'customers', '/customers?limit=200', 'customer').catch(() => ({
+          items: [] as any[],
+        })),
+        cachedFetchList(company.id, 'products', '/products?limit=200', 'product').catch(() => ({
+          items: [] as any[],
+        })),
+        readCompanyQueue(company.id).catch(() => []),
       ]);
-      setMetrics(metricsData);
+      const baseMetrics = metricsRes.data || {};
+      const overlaidRecent = Array.isArray(baseMetrics.recentInvoices)
+        ? overlayQueuedList('invoice', baseMetrics.recentInvoices, queue).slice(0, 8)
+        : baseMetrics.recentInvoices;
+      const pendingInvoiceCreates = queue.filter(
+        (q) => q.entity === 'invoice' && q.op === 'CREATE'
+      ).length;
+      const nextMetrics = {
+        ...baseMetrics,
+        recentInvoices: overlaidRecent,
+        invoices: baseMetrics.invoices
+          ? {
+              ...baseMetrics.invoices,
+              totalCount:
+                Number(baseMetrics.invoices.totalCount || 0) + pendingInvoiceCreates,
+            }
+          : baseMetrics.invoices,
+      };
+      setMetrics(nextMetrics);
       setCounts({
-        customers: extractArray(custData).length,
-        products: extractArray(prodData).length,
+        customers: custRes.items.length,
+        products: prodRes.items.length,
       });
     } catch (err: any) {
       setError(err?.message || 'Unable to load dashboard overview.');
@@ -78,7 +107,7 @@ export function DashboardScreen({
       setLoading(false);
       setRefreshing(false);
     }
-  }, []);
+  }, [company.id]);
 
   useEffect(() => {
     setLoading(true);
