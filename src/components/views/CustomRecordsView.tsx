@@ -41,6 +41,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 export interface CustomRecord {
   id: string;
@@ -1330,26 +1331,51 @@ export function CustomRecordsView({
                 </p>
               </div>
 
-              <div className="py-4 space-y-3 max-h-[60vh] overflow-y-auto">
-                {commentsLoading ? (
-                  <p className="text-xs text-muted-foreground">Loading comments...</p>
-                ) : comments.length === 0 ? (
-                  <p className="text-xs text-muted-foreground italic text-center py-6">
-                    No timeline notes on this record yet. Post an update below.
-                  </p>
-                ) : (
-                  comments.map((c) => (
-                    <div key={c.id} className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-1 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-foreground">{c.author_name || 'Staff Member'}</span>
-                        <span className="text-[10px] text-muted-foreground">
-                          {new Date(c.created_at).toLocaleDateString()}
-                        </span>
-                      </div>
-                      <p className="text-foreground/90 leading-relaxed">{c.comment_text}</p>
+              <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                    Timeline Notes
+                  </div>
+                  {commentsLoading ? (
+                    <p className="text-xs text-muted-foreground">Loading comments...</p>
+                  ) : comments.length === 0 ? (
+                    <p className="text-xs text-muted-foreground italic text-center py-4">
+                      No timeline notes on this record yet. Post an update below.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {comments.map((c) => (
+                        <div key={c.id} className="p-3 rounded-xl bg-muted/40 border border-border/50 space-y-1 text-xs">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-foreground">{c.author_name || 'Staff Member'}</span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {new Date(c.created_at).toLocaleDateString()}
+                            </span>
+                          </div>
+                          <p className="text-foreground/90 leading-relaxed">{c.comment_text}</p>
+                        </div>
+                      ))}
                     </div>
-                  ))
-                )}
+                  )}
+                </div>
+
+                <RecordEmailsPanel
+                  token={token}
+                  companyId={companyId}
+                  sourceType="CUSTOM_RECORD"
+                  sourceId={drawerRecord.id}
+                  recordLabel={drawerRecord.record_number || drawerRecord.id}
+                  defaultRecipientEmail={
+                    String(
+                      drawerRecord.data?.email ||
+                        drawerRecord.data?.customer_email ||
+                        drawerRecord.data?.contact_email ||
+                        ''
+                    )
+                  }
+                  defaultSubject={`Regarding ${activeModule?.label_singular || 'Record'} ${drawerRecord.record_number || ''}`.trim()}
+                  compact
+                />
               </div>
             </div>
 

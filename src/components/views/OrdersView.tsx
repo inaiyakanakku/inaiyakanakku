@@ -43,6 +43,7 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 interface Order {
   id: string;
@@ -767,6 +768,19 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               </div>
             </div>
           </div>
+
+          <RecordEmailsPanel
+            token={token}
+            companyId={companyId}
+            sourceType="ORDER"
+            sourceId={selectedOrder.id}
+            recordLabel={selectedOrder.order_number}
+            customerId={(selectedOrder as any).customer_id}
+            defaultRecipientEmail={(selectedOrder as any).customer_email || ''}
+            defaultRecipientName={selectedOrder.customer_name || ''}
+            defaultSubject={`Sales Order ${selectedOrder.order_number} (${selectedOrder.status})`}
+            defaultBody={`Dear ${selectedOrder.customer_name},\n\nHere is an update on your order ${selectedOrder.order_number} totalling ₹${Number(selectedOrder.total_amount).toFixed(2)}.\n\nThank you!`}
+          />
         </div>
       </div>
     );

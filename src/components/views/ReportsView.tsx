@@ -15,6 +15,7 @@ import {
   XCircle,
   Settings,
   Sparkles,
+  Mail,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +32,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
+import { EmailReportsSection } from '@/components/common/EmailReportsSection';
 
 interface ReportsViewProps {
   token: string;
@@ -697,6 +699,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <TabsTrigger value="operations" className="gap-1.5 text-xs font-semibold shrink-0">
               <Database className="h-3.5 w-3.5" />
               <span>Operations &amp; Backups</span>
+            </TabsTrigger>
+            <TabsTrigger value="emails" className="gap-1.5 text-xs font-semibold shrink-0">
+              <Mail className="h-3.5 w-3.5" />
+              <span>Email Reports</span>
             </TabsTrigger>
           </TabsList>
         </div>
@@ -1882,6 +1888,13 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
               </table>
             </div>
           </div>
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 6: EMAIL DELIVERY & ENGAGEMENT REPORTS */}
+        {/* ==================================================== */}
+        <TabsContent value="emails" className="space-y-6 pt-4">
+          <EmailReportsSection token={token} companyId={_companyId} />
         </TabsContent>
       </Tabs>
     </div>

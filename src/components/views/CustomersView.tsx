@@ -48,6 +48,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 export interface Customer {
   id: string;
@@ -987,6 +988,19 @@ if (drawerCustomer && !isCreating) {
             </div>
           </div>
         </div>
+
+        {/* Related List View: Sent & Received Emails */}
+        <RecordEmailsPanel
+          token={token}
+          companyId={companyId}
+          sourceType="CUSTOMER"
+          sourceId={drawerCustomer.id}
+          recordLabel={drawerCustomer.display_name}
+          customerId={drawerCustomer.id}
+          defaultRecipientEmail={drawerCustomer.email || ''}
+          defaultRecipientName={drawerCustomer.display_name || ''}
+          defaultSubject={`Regarding your account — ${drawerCustomer.display_name}`}
+        />
       </div>
     </div>
   );

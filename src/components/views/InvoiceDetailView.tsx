@@ -44,6 +44,7 @@ import {
   getSavedDateFormat,
 } from '@/lib/filenameFormula';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 export interface InvoiceDetail {
   id: string;
@@ -126,7 +127,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   onCancelInvoice,
 }) => {
   const [invoice, setInvoice] = useState<InvoiceDetail>(initialInvoice);
-  const [activeTab, setActiveTab] = useState<'details' | 'preview' | 'payments' | 'timeline'>('details');
+  const [activeTab, setActiveTab] = useState<'details' | 'preview' | 'payments' | 'emails' | 'timeline'>('details');
+  const [emailsRefreshSignal, setEmailsRefreshSignal] = useState<number>(0);
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [loadingTemplates, setLoadingTemplates] = useState<boolean>(false);
@@ -753,12 +755,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
+          'X-Company-Id': companyId,
         },
         body: JSON.stringify({
           channel: 'EMAIL',
           recipient: emailRecipient,
+          recipientName: invoice.customer_name || '',
           subject: emailSubject,
           bodyText: emailMessage,
+          sourceType: 'INVOICE',
+          sourceId: invoice.id,
+          customerId: invoice.customer_id || undefined,
           variables: {
             customer_name: invoice.customer_name,
             invoice_number: invoice.invoice_number,
@@ -781,6 +788,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
       const msg = `Invoice email sent successfully to ${emailRecipient}! Dispatch Ref: ${json.data?.dispatch_number || 'OK'}`;
       setEmailSuccess(msg);
       notifySuccess(msg);
+      setEmailsRefreshSignal((n) => n + 1);
       setTimeout(() => {
         setEmailModalOpen(false);
         setEmailSuccess(null);
@@ -1098,6 +1106,10 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           <TabsTrigger value="payments" className="gap-1.5 text-xs">
             <CreditCard className="h-3.5 w-3.5" />
             <span>Payments &amp; Collections</span>
+          </TabsTrigger>
+          <TabsTrigger value="emails" className="gap-1.5 text-xs">
+            <Mail className="h-3.5 w-3.5" />
+            <span>Emails</span>
           </TabsTrigger>
           <TabsTrigger value="timeline" className="gap-1.5 text-xs">
             <Clock className="h-3.5 w-3.5" />
@@ -1959,6 +1971,25 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </div>
             )}
           </div>
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 3B: RELATED EMAILS (SENT & RECEIVED) */}
+        {/* ==================================================== */}
+        <TabsContent value="emails" className="space-y-4 pt-4">
+          <RecordEmailsPanel
+            token={token}
+            companyId={companyId}
+            sourceType="INVOICE"
+            sourceId={invoice.id}
+            recordLabel={invoice.invoice_number}
+            customerId={invoice.customer_id}
+            defaultRecipientEmail={invoice.customer_email || ''}
+            defaultRecipientName={invoice.customer_name || ''}
+            defaultSubject={`Tax Invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'Inaiya Kanakku'}`}
+            defaultBody={`Dear ${invoice.customer_name},\n\nPlease find tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`}
+            refreshSignal={emailsRefreshSignal}
+          />
         </TabsContent>
 
         {/* ==================================================== */}

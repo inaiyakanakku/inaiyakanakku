@@ -13,6 +13,8 @@ import {
   normalizeEmailWebhookPayload,
   recordTrackingEvent,
   dispatchTrackedEmail,
+  recordInboundEmail,
+  resolveRecordCustomerId,
 } from '../services/emailService.js';
 
 const ALL_DISPATCH_STATUSES = [
@@ -22,6 +24,7 @@ const ALL_DISPATCH_STATUSES = [
   'OPENED',
   'CLICKED',
   'READ',
+  'RECEIVED',
   'SOFT_BOUNCED',
   'HARD_BOUNCED',
   'BOUNCED',
@@ -224,6 +227,14 @@ export function createCommunicationsRouter(db, authenticate) {
 
       for (const item of items) {
         const normalized = normalizeEmailWebhookPayload(item);
+        if (!normalized) continue;
+
+        if (normalized.direction === 'INBOUND') {
+          const inboundRow = await recordInboundEmail(db, normalized);
+          if (inboundRow) updatedCount += 1;
+          continue;
+        }
+
         const updated = await applyWebhookEvent(
           db,
           normalized,
@@ -304,7 +315,7 @@ export function createCommunicationsRouter(db, authenticate) {
   router.get('/history', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { channel, status, search, limit = 50, offset = 0 } = req.query;
+      const { channel, status, direction, sourceType, sourceId, search, limit = 50, offset = 0 } = req.query;
 
       let query = `SELECT * FROM message_dispatches WHERE company_id = $1`;
       const params = [companyId];
@@ -313,6 +324,21 @@ export function createCommunicationsRouter(db, authenticate) {
       if (channel && channel !== 'ALL') {
         query += ` AND channel = $${pIdx++}`;
         params.push(channel);
+      }
+
+      if (direction && direction !== 'ALL') {
+        query += ` AND direction = $${pIdx++}`;
+        params.push(String(direction).toUpperCase());
+      }
+
+      if (sourceType && sourceType !== 'ALL') {
+        query += ` AND UPPER(COALESCE(source_type, '')) = $${pIdx++}`;
+        params.push(String(sourceType).toUpperCase());
+      }
+
+      if (sourceId) {
+        query += ` AND source_id = $${pIdx++}`;
+        params.push(String(sourceId));
       }
 
       if (status && status !== 'ALL') {
@@ -331,13 +357,13 @@ export function createCommunicationsRouter(db, authenticate) {
       }
 
       if (search && search.trim()) {
-        query += ` AND (dispatch_number ILIKE $${pIdx} OR recipient ILIKE $${pIdx} OR recipient_name ILIKE $${pIdx} OR subject ILIKE $${pIdx})`;
+        query += ` AND (dispatch_number ILIKE $${pIdx} OR recipient ILIKE $${pIdx} OR recipient_name ILIKE $${pIdx} OR COALESCE(sender_email, '') ILIKE $${pIdx} OR COALESCE(sender_name, '') ILIKE $${pIdx} OR COALESCE(subject, '') ILIKE $${pIdx})`;
         params.push(`%${search.trim()}%`);
         pIdx++;
       }
 
       query += ` ORDER BY created_at DESC LIMIT $${pIdx++} OFFSET $${pIdx++};`;
-      params.push(parseInt(limit), parseInt(offset));
+      params.push(parseInt(limit) || 50, parseInt(offset) || 0);
 
       const result = await db.query(query, params);
       return res.status(200).json({ data: result.rows });
@@ -355,6 +381,8 @@ export function createCommunicationsRouter(db, authenticate) {
         `SELECT
           COUNT(*)::int AS total_dispatches,
           COUNT(*) FILTER (WHERE channel = 'EMAIL')::int AS email_total,
+          COUNT(*) FILTER (WHERE channel = 'EMAIL' AND COALESCE(direction, 'OUTBOUND') = 'OUTBOUND')::int AS email_outbound,
+          COUNT(*) FILTER (WHERE channel = 'EMAIL' AND (direction = 'INBOUND' OR status = 'RECEIVED'))::int AS received_count,
           COUNT(*) FILTER (WHERE channel = 'WHATSAPP')::int AS whatsapp_total,
           COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
           COUNT(*) FILTER (WHERE status = 'SENT')::int AS sent_count,
@@ -372,7 +400,8 @@ export function createCommunicationsRouter(db, authenticate) {
         [companyId]
       );
       const row = resStats.rows[0] || {};
-      const emailBase = Math.max(0, (row.email_total || 0) - (row.queued_count || 0));
+      const outboundEmailTotal = row.email_outbound || 0;
+      const emailBase = Math.max(0, outboundEmailTotal - (row.queued_count || 0));
       const deliveredOrEngaged = (row.delivered_count || 0) + (row.sent_count || 0);
       const bouncedTotal = (row.soft_bounced_count || 0) + (row.hard_bounced_count || 0);
 
@@ -380,6 +409,8 @@ export function createCommunicationsRouter(db, authenticate) {
         data: {
           totalDispatches: row.total_dispatches || 0,
           emailTotal: row.email_total || 0,
+          emailOutbound: outboundEmailTotal,
+          received: row.received_count || 0,
           whatsappTotal: row.whatsapp_total || 0,
           queued: row.queued_count || 0,
           sent: row.sent_count || 0,
@@ -394,14 +425,431 @@ export function createCommunicationsRouter(db, authenticate) {
           failed: row.failed_count || 0,
           notDelivered: row.not_delivered_count || 0,
           deliveryRate: emailBase > 0 ? Math.round((deliveredOrEngaged / emailBase) * 100) : 100,
-          openRate: (row.email_total || 0) > 0 ? Math.round(((row.unique_opens || 0) / row.email_total) * 100) : 0,
-          clickRate: (row.email_total || 0) > 0 ? Math.round(((row.unique_clicks || 0) / row.email_total) * 100) : 0,
-          bounceRate: (row.email_total || 0) > 0 ? Math.round((bouncedTotal / row.email_total) * 100) : 0,
+          openRate: outboundEmailTotal > 0 ? Math.round(((row.unique_opens || 0) / outboundEmailTotal) * 100) : 0,
+          clickRate: outboundEmailTotal > 0 ? Math.round(((row.unique_clicks || 0) / outboundEmailTotal) * 100) : 0,
+          bounceRate: outboundEmailTotal > 0 ? Math.round((bouncedTotal / outboundEmailTotal) * 100) : 0,
         },
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Stats error:', err);
       return res.status(500).json({ error: { code: 'STATS_ERROR', message: 'Failed to compute communication stats.' } });
+    }
+  });
+
+  // 3a-2. GET /api/v1/communications/reports - Email status, engagement & module delivery analytics report
+  router.get('/reports', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const {
+        startDate,
+        endDate,
+        sourceType,
+        status,
+        direction,
+        search,
+        limit = 100,
+        offset = 0,
+      } = req.query;
+
+      const conditions = [`company_id = $1`, `channel = 'EMAIL'`];
+      const params = [companyId];
+      let pIdx = 2;
+
+      if (startDate && String(startDate).trim()) {
+        conditions.push(`created_at >= $${pIdx++}::timestamptz`);
+        params.push(`${String(startDate).trim()}T00:00:00.000Z`);
+      }
+      if (endDate && String(endDate).trim()) {
+        conditions.push(`created_at <= $${pIdx++}::timestamptz`);
+        params.push(`${String(endDate).trim()}T23:59:59.999Z`);
+      }
+      if (sourceType && sourceType !== 'ALL') {
+        conditions.push(`UPPER(COALESCE(source_type, 'GENERAL')) = $${pIdx++}`);
+        params.push(String(sourceType).toUpperCase());
+      }
+      if (direction && direction !== 'ALL') {
+        conditions.push(`COALESCE(direction, 'OUTBOUND') = $${pIdx++}`);
+        params.push(String(direction).toUpperCase());
+      }
+      if (status && status !== 'ALL') {
+        if (status === 'BOUNCED') {
+          conditions.push(`status IN ('BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED')`);
+        } else if (status === 'NOT_DELIVERED') {
+          conditions.push(`status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED')`);
+        } else if (status === 'OPENED') {
+          conditions.push(`(status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)`);
+        } else if (status === 'CLICKED') {
+          conditions.push(`(status = 'CLICKED' OR COALESCE(click_count, 0) > 0)`);
+        } else {
+          conditions.push(`status = $${pIdx++}`);
+          params.push(String(status).toUpperCase());
+        }
+      }
+      if (search && String(search).trim()) {
+        conditions.push(
+          `(dispatch_number ILIKE $${pIdx} OR recipient ILIKE $${pIdx} OR COALESCE(recipient_name, '') ILIKE $${pIdx} OR COALESCE(sender_email, '') ILIKE $${pIdx} OR COALESCE(subject, '') ILIKE $${pIdx})`
+        );
+        params.push(`%${String(search).trim()}%`);
+        pIdx++;
+      }
+
+      const whereSql = conditions.join(' AND ');
+
+      const summaryRes = await db.query(
+        `SELECT
+          COUNT(*)::int AS total_emails,
+          COUNT(*) FILTER (WHERE COALESCE(direction, 'OUTBOUND') = 'OUTBOUND')::int AS outbound_sent,
+          COUNT(*) FILTER (WHERE direction = 'INBOUND' OR status = 'RECEIVED')::int AS inbound_received,
+          COUNT(*) FILTER (WHERE status = 'QUEUED')::int AS queued_count,
+          COUNT(*) FILTER (WHERE status = 'SENT')::int AS sent_count,
+          COUNT(*) FILTER (WHERE status IN ('DELIVERED', 'OPENED', 'CLICKED', 'READ'))::int AS delivered_count,
+          COUNT(*) FILTER (WHERE status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)::int AS unique_opens,
+          COALESCE(SUM(COALESCE(open_count, 0)), 0)::int AS total_opens,
+          COUNT(*) FILTER (WHERE status = 'CLICKED' OR COALESCE(click_count, 0) > 0)::int AS unique_clicks,
+          COALESCE(SUM(COALESCE(click_count, 0)), 0)::int AS total_clicks,
+          COUNT(*) FILTER (WHERE status = 'SOFT_BOUNCED' OR bounce_type = 'SOFT')::int AS soft_bounced_count,
+          COUNT(*) FILTER (WHERE status = 'HARD_BOUNCED' OR bounce_type = 'HARD')::int AS hard_bounced_count,
+          COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failed_count,
+          COUNT(*) FILTER (WHERE status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED'))::int AS not_delivered_count
+        FROM message_dispatches
+        WHERE ${whereSql};`,
+        params
+      );
+
+      const statusRes = await db.query(
+        `SELECT status, COUNT(*)::int AS count
+         FROM message_dispatches
+         WHERE ${whereSql}
+         GROUP BY status
+         ORDER BY count DESC;`,
+        params
+      );
+
+      const moduleRes = await db.query(
+        `SELECT
+          UPPER(COALESCE(source_type, 'GENERAL')) AS source_type,
+          COUNT(*)::int AS count,
+          COUNT(*) FILTER (WHERE COALESCE(direction, 'OUTBOUND') = 'OUTBOUND')::int AS sent_count,
+          COUNT(*) FILTER (WHERE direction = 'INBOUND' OR status = 'RECEIVED')::int AS received_count,
+          COUNT(*) FILTER (WHERE status IN ('DELIVERED', 'OPENED', 'CLICKED', 'READ'))::int AS delivered_count,
+          COUNT(*) FILTER (WHERE status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)::int AS opened_count,
+          COUNT(*) FILTER (WHERE status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED'))::int AS failed_count
+         FROM message_dispatches
+         WHERE ${whereSql}
+         GROUP BY UPPER(COALESCE(source_type, 'GENERAL'))
+         ORDER BY count DESC;`,
+        params
+      );
+
+      const dailyRes = await db.query(
+        `SELECT
+          TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day,
+          COUNT(*) FILTER (WHERE COALESCE(direction, 'OUTBOUND') = 'OUTBOUND')::int AS sent,
+          COUNT(*) FILTER (WHERE status IN ('DELIVERED', 'OPENED', 'CLICKED', 'READ'))::int AS delivered,
+          COUNT(*) FILTER (WHERE status IN ('OPENED', 'CLICKED') OR COALESCE(open_count, 0) > 0)::int AS opened,
+          COUNT(*) FILTER (WHERE status = 'CLICKED' OR COALESCE(click_count, 0) > 0)::int AS clicked,
+          COUNT(*) FILTER (WHERE direction = 'INBOUND' OR status = 'RECEIVED')::int AS received,
+          COUNT(*) FILTER (WHERE status IN ('FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED'))::int AS bounced_or_failed
+         FROM message_dispatches
+         WHERE ${whereSql}
+         GROUP BY TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD')
+         ORDER BY day ASC
+         LIMIT 60;`,
+        params
+      );
+
+      const rowsParams = [...params, parseInt(limit) || 100, parseInt(offset) || 0];
+      const rowsRes = await db.query(
+        `SELECT id, dispatch_number, direction, recipient, recipient_name, sender_email, sender_name,
+                from_email, cc_emails, bcc_emails, subject, body_text, template_key,
+                source_type, source_id, customer_id, status, provider, provider_message_id,
+                open_count, click_count, bounce_type, bounce_reason, error_details,
+                sent_at, delivered_at, first_opened_at, last_opened_at, first_clicked_at,
+                bounced_at, received_at, created_at
+         FROM message_dispatches
+         WHERE ${whereSql}
+         ORDER BY created_at DESC
+         LIMIT $${pIdx++} OFFSET $${pIdx++};`,
+        rowsParams
+      );
+
+      const s = summaryRes.rows[0] || {};
+      const outbound = s.outbound_sent || 0;
+      const emailBase = Math.max(0, outbound - (s.queued_count || 0));
+      const deliveredOrSent = (s.delivered_count || 0) + (s.sent_count || 0);
+      const bouncedTotal = (s.soft_bounced_count || 0) + (s.hard_bounced_count || 0);
+
+      return res.status(200).json({
+        data: {
+          summary: {
+            totalEmails: s.total_emails || 0,
+            outboundSent: outbound,
+            inboundReceived: s.inbound_received || 0,
+            queued: s.queued_count || 0,
+            sent: s.sent_count || 0,
+            delivered: s.delivered_count || 0,
+            uniqueOpens: s.unique_opens || 0,
+            totalOpens: s.total_opens || 0,
+            uniqueClicks: s.unique_clicks || 0,
+            totalClicks: s.total_clicks || 0,
+            softBounced: s.soft_bounced_count || 0,
+            hardBounced: s.hard_bounced_count || 0,
+            failed: s.failed_count || 0,
+            notDelivered: s.not_delivered_count || 0,
+            deliveryRate: emailBase > 0 ? Math.round((deliveredOrSent / emailBase) * 100) : 100,
+            openRate: outbound > 0 ? Math.round(((s.unique_opens || 0) / outbound) * 100) : 0,
+            clickRate: outbound > 0 ? Math.round(((s.unique_clicks || 0) / outbound) * 100) : 0,
+            bounceRate: outbound > 0 ? Math.round((bouncedTotal / outbound) * 100) : 0,
+          },
+          statusBreakdown: statusRes.rows,
+          moduleBreakdown: moduleRes.rows,
+          dailySeries: dailyRes.rows,
+          dispatches: rowsRes.rows,
+        },
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Reports error:', err);
+      return res.status(500).json({ error: { code: 'REPORTS_ERROR', message: 'Failed to generate email reports.' } });
+    }
+  });
+
+  // 3a-3. GET /api/v1/communications/records/:sourceType/:sourceId/emails - Related sent & received emails for a record
+  router.get('/records/:sourceType/:sourceId/emails', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const sourceTypeNorm = String(req.params.sourceType || '').trim().toUpperCase();
+      const rawSourceId = String(req.params.sourceId || '').trim();
+      const { direction = 'ALL', customerId: qCustomerId, email: qEmail, limit = 100 } = req.query;
+
+      if (!sourceTypeNorm || !rawSourceId) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'sourceType and sourceId are required.' } });
+      }
+
+      const candidateSourceIds = new Set([rawSourceId]);
+      let linkedCustomerUuid = null;
+      if (qCustomerId) {
+        const qCust = await db.query(
+          `SELECT id FROM customers WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2) LIMIT 1;`,
+          [companyId, String(qCustomerId).trim()]
+        );
+        if (qCust.rows[0]?.id) linkedCustomerUuid = qCust.rows[0].id;
+      }
+      let matchEmail = qEmail ? String(qEmail).trim().toLowerCase() : '';
+
+      if (sourceTypeNorm === 'CUSTOMER') {
+        const custRes = await db.query(
+          `SELECT id, public_id, org_record_id, email
+           FROM customers
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (custRes.rows[0]) {
+          const c = custRes.rows[0];
+          linkedCustomerUuid = c.id;
+          if (c.id) candidateSourceIds.add(String(c.id));
+          if (c.public_id) candidateSourceIds.add(String(c.public_id));
+          if (c.org_record_id) candidateSourceIds.add(String(c.org_record_id));
+          if (!matchEmail && c.email) matchEmail = String(c.email).trim().toLowerCase();
+        }
+      } else if (sourceTypeNorm === 'INVOICE') {
+        const r = await db.query(
+          `SELECT id, public_id, org_record_id, invoice_number
+           FROM invoices
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR invoice_number = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          candidateSourceIds.add(String(row.id));
+          if (row.public_id) candidateSourceIds.add(String(row.public_id));
+          if (row.org_record_id) candidateSourceIds.add(String(row.org_record_id));
+          if (row.invoice_number) candidateSourceIds.add(String(row.invoice_number));
+        }
+      } else if (sourceTypeNorm === 'QUOTATION') {
+        const r = await db.query(
+          `SELECT id, public_id, org_record_id, quotation_number
+           FROM quotations
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR quotation_number = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          candidateSourceIds.add(String(row.id));
+          if (row.public_id) candidateSourceIds.add(String(row.public_id));
+          if (row.org_record_id) candidateSourceIds.add(String(row.org_record_id));
+          if (row.quotation_number) candidateSourceIds.add(String(row.quotation_number));
+        }
+      } else if (sourceTypeNorm === 'ORDER') {
+        const r = await db.query(
+          `SELECT id, public_id, org_record_id, order_number
+           FROM orders
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR order_number = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          candidateSourceIds.add(String(row.id));
+          if (row.public_id) candidateSourceIds.add(String(row.public_id));
+          if (row.org_record_id) candidateSourceIds.add(String(row.org_record_id));
+          if (row.order_number) candidateSourceIds.add(String(row.order_number));
+        }
+      } else if (sourceTypeNorm === 'PAYMENT') {
+        const r = await db.query(
+          `SELECT id, public_id, org_record_id, payment_number
+           FROM payments
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR payment_number = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          candidateSourceIds.add(String(row.id));
+          if (row.public_id) candidateSourceIds.add(String(row.public_id));
+          if (row.org_record_id) candidateSourceIds.add(String(row.org_record_id));
+          if (row.payment_number) candidateSourceIds.add(String(row.payment_number));
+        }
+      } else if (sourceTypeNorm === 'VENDOR') {
+        const r = await db.query(
+          `SELECT id, public_id, org_record_id, email
+           FROM vendors
+           WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2)
+           LIMIT 1;`,
+          [companyId, rawSourceId]
+        );
+        if (r.rows[0]) {
+          const row = r.rows[0];
+          candidateSourceIds.add(String(row.id));
+          if (row.public_id) candidateSourceIds.add(String(row.public_id));
+          if (row.org_record_id) candidateSourceIds.add(String(row.org_record_id));
+          if (!matchEmail && row.email) matchEmail = String(row.email).trim().toLowerCase();
+        }
+      }
+
+      const params = [companyId];
+      let pIdx = 2;
+      const matchClauses = [];
+
+      const idList = Array.from(candidateSourceIds);
+      const sourceTypeParamIdx = pIdx++;
+      params.push(sourceTypeNorm);
+      const idListParamIdx = pIdx++;
+      params.push(idList);
+      matchClauses.push(`(UPPER(COALESCE(source_type, '')) = $${sourceTypeParamIdx} AND source_id = ANY($${idListParamIdx}::text[]))`);
+
+      if (sourceTypeNorm === 'CUSTOMER') {
+        if (linkedCustomerUuid) {
+          matchClauses.push(`customer_id = $${pIdx++}::uuid`);
+          params.push(linkedCustomerUuid);
+        }
+        if (matchEmail) {
+          const emailIdx = pIdx++;
+          params.push(matchEmail);
+          matchClauses.push(`LOWER(recipient) = $${emailIdx} OR LOWER(COALESCE(sender_email, '')) = $${emailIdx}`);
+        }
+      } else if (sourceTypeNorm === 'VENDOR' && matchEmail) {
+        const emailIdx = pIdx++;
+        params.push(matchEmail);
+        matchClauses.push(`LOWER(recipient) = $${emailIdx} OR LOWER(COALESCE(sender_email, '')) = $${emailIdx}`);
+      }
+
+      let dirFilter = '';
+      if (direction && String(direction).toUpperCase() !== 'ALL') {
+        dirFilter = ` AND COALESCE(direction, 'OUTBOUND') = $${pIdx++}`;
+        params.push(String(direction).toUpperCase());
+      }
+
+      const limitIdx = pIdx++;
+      params.push(parseInt(String(limit), 10) || 100);
+
+      const rowsRes = await db.query(
+        `SELECT *
+         FROM message_dispatches
+         WHERE company_id = $1
+           AND channel = 'EMAIL'
+           AND (${matchClauses.join(' OR ')})
+           ${dirFilter}
+         ORDER BY COALESCE(received_at, sent_at, created_at) DESC, created_at DESC
+         LIMIT $${limitIdx};`,
+        params
+      );
+
+      const rows = rowsRes.rows;
+      const summary = {
+        total: rows.length,
+        sent: rows.filter((r) => (r.direction || 'OUTBOUND') === 'OUTBOUND').length,
+        received: rows.filter((r) => r.direction === 'INBOUND' || r.status === 'RECEIVED').length,
+        delivered: rows.filter((r) => ['DELIVERED', 'OPENED', 'CLICKED', 'READ'].includes(r.status)).length,
+        opened: rows.filter((r) => ['OPENED', 'CLICKED'].includes(r.status) || Number(r.open_count || 0) > 0).length,
+        clicked: rows.filter((r) => r.status === 'CLICKED' || Number(r.click_count || 0) > 0).length,
+        failedOrBounced: rows.filter((r) => ['FAILED', 'BOUNCED', 'SOFT_BOUNCED', 'HARD_BOUNCED'].includes(r.status)).length,
+      };
+
+      return res.status(200).json({ data: rows, summary });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Record emails fetch error:', err);
+      return res.status(500).json({ error: { code: 'RECORD_EMAILS_ERROR', message: 'Failed to load record email history.' } });
+    }
+  });
+
+  // 3a-4. POST /api/v1/communications/inbound - Log received customer/vendor email reply against a record
+  router.post('/inbound', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const {
+        fromEmail,
+        senderName = '',
+        recipientEmail = '',
+        subject = '(No Subject)',
+        bodyText = '',
+        bodyHtml = '',
+        sourceType = null,
+        sourceId = null,
+        customerId = null,
+        inReplyTo = null,
+        receivedAt = null,
+      } = req.body || {};
+
+      if (!fromEmail || !String(fromEmail).includes('@')) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Valid sender email address (fromEmail) is required.' } });
+      }
+      if (!String(bodyText || bodyHtml).trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Email body content is required.' } });
+      }
+
+      const resolvedCustomerId = await resolveRecordCustomerId(db, {
+        companyId,
+        sourceType,
+        sourceId,
+        customerId,
+        email: fromEmail,
+      });
+
+      const recorded = await recordInboundEmail(db, {
+        companyId,
+        senderEmail: fromEmail,
+        senderName,
+        recipientEmail,
+        subject,
+        bodyText,
+        bodyHtml,
+        sourceType,
+        sourceId,
+        customerId: resolvedCustomerId,
+        provider: 'MANUAL_LOG',
+        inReplyTo,
+        receivedAt,
+        rawPayload: { loggedByUserId: userId },
+      });
+
+      return res.status(201).json({ data: recorded });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Inbound email log error:', err);
+      return res.status(500).json({ error: { code: 'INBOUND_LOG_ERROR', message: 'Failed to log received email.' } });
     }
   });
 
@@ -617,14 +1065,23 @@ export function createCommunicationsRouter(db, authenticate) {
         channel = 'EMAIL',
         recipient,
         recipientName = '',
+        cc = [],
+        bcc = [],
+        inReplyTo = null,
         subject = '',
         bodyText = req.body.bodyText || req.body.body || req.body.message || '',
+        bodyHtml = '',
         templateKey = null,
         variables = {},
-        sourceType = null,
-        sourceId = null,
+        sourceType: rawSourceType = null,
+        sourceId: rawSourceId = null,
+        customerId: rawCustomerId = null,
         idempotencyKey = null,
       } = req.body;
+
+      const sourceType = rawSourceType || (req.body?.metadata?.invoiceId ? 'INVOICE' : null);
+      const sourceId = rawSourceId || req.body?.metadata?.invoiceId || null;
+      const customerId = rawCustomerId || req.body?.metadata?.customerId || null;
 
       if (!recipient || (!bodyText && !templateKey)) {
         return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Recipient and message content/template are required.' } });
@@ -687,11 +1144,16 @@ export function createCommunicationsRouter(db, authenticate) {
           dispatchNumber,
           recipient,
           recipientName,
+          cc,
+          bcc,
+          inReplyTo,
           subject: finalSubject,
           bodyText: finalBody,
+          bodyHtml,
           templateKey,
           sourceType,
           sourceId,
+          customerId,
           idempotencyKey,
           baseUrl,
           queueOnly: Boolean(req.body.queue || req.body.status === 'QUEUED'),

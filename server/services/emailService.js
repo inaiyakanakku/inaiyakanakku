@@ -442,6 +442,79 @@ export function sanitizeEmailConfigForClient(cfg) {
   };
 }
 
+function parseEmailList(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) {
+    return raw.map((s) => String(s || '').trim()).filter(Boolean);
+  }
+  return String(raw)
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Resolves company/customer correlation cleanly from record identifiers or email addresses.
+ */
+export async function resolveRecordCustomerId(db, { companyId, sourceType, sourceId, customerId, email }) {
+  if (!db || !companyId) return null;
+  if (customerId) {
+    const r = await db.query(
+      `SELECT id FROM customers WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2) LIMIT 1;`,
+      [companyId, String(customerId).trim()]
+    );
+    if (r.rows[0]?.id) return r.rows[0].id;
+  }
+
+  const normalizedType = String(sourceType || '').toUpperCase();
+  const sid = sourceId ? String(sourceId).trim() : '';
+
+  if (sid) {
+    if (normalizedType === 'CUSTOMER') {
+      const r = await db.query(
+        `SELECT id FROM customers WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2) LIMIT 1;`,
+        [companyId, sid]
+      );
+      if (r.rows[0]?.id) return r.rows[0].id;
+    } else if (normalizedType === 'INVOICE') {
+      const r = await db.query(
+        `SELECT customer_id FROM invoices WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR invoice_number = $2) LIMIT 1;`,
+        [companyId, sid]
+      );
+      if (r.rows[0]?.customer_id) return r.rows[0].customer_id;
+    } else if (normalizedType === 'QUOTATION') {
+      const r = await db.query(
+        `SELECT customer_id FROM quotations WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR quotation_number = $2) LIMIT 1;`,
+        [companyId, sid]
+      );
+      if (r.rows[0]?.customer_id) return r.rows[0].customer_id;
+    } else if (normalizedType === 'ORDER') {
+      const r = await db.query(
+        `SELECT customer_id FROM orders WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR order_number = $2) LIMIT 1;`,
+        [companyId, sid]
+      );
+      if (r.rows[0]?.customer_id) return r.rows[0].customer_id;
+    } else if (normalizedType === 'PAYMENT') {
+      const r = await db.query(
+        `SELECT customer_id FROM payments WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2 OR org_record_id::text = $2 OR payment_number = $2) LIMIT 1;`,
+        [companyId, sid]
+      );
+      if (r.rows[0]?.customer_id) return r.rows[0].customer_id;
+    }
+  }
+
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (cleanEmail) {
+    const r = await db.query(
+      `SELECT id FROM customers WHERE company_id = $1 AND LOWER(email) = $2 LIMIT 1;`,
+      [companyId, cleanEmail]
+    );
+    if (r.rows[0]?.id) return r.rows[0].id;
+  }
+
+  return null;
+}
+
 /**
  * Sends a single email via configured transport (SMTP via nodemailer, Brevo API, or Resend API).
  */
@@ -451,6 +524,9 @@ export async function sendEmail(
     companyId,
     to,
     toName = '',
+    cc = [],
+    bcc = [],
+    inReplyTo = null,
     subject = '',
     text = '',
     html = '',
@@ -459,6 +535,8 @@ export async function sendEmail(
     attachments = [],
   }
 ) {
+  const ccList = parseEmailList(cc);
+  const bccList = parseEmailList(bcc);
   const cfg = await resolveEmailConfig(db, companyId);
   const rawHtml = html || textToEmailHtml(text, subject);
   const trackedHtml = instrumentHtmlForTracking({
@@ -475,6 +553,9 @@ export async function sendEmail(
       const info = await db._emailTransport.sendMail({
         from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
         to: toName ? `"${toName}" <${to}>` : to,
+        ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
+        ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
+        ...(inReplyTo ? { inReplyTo } : {}),
         replyTo: cfg.replyTo,
         subject,
         text,
@@ -552,12 +633,17 @@ export async function sendEmail(
           body: JSON.stringify({
             sender: { name: cfg.fromName, email: cfg.fromEmail },
             to: [{ email: to, ...(toName ? { name: toName } : {}) }],
+            ...(ccList.length > 0 ? { cc: ccList.map((email) => ({ email })) } : {}),
+            ...(bccList.length > 0 ? { bcc: bccList.map((email) => ({ email })) } : {}),
             replyTo: { email: cfg.replyTo, name: cfg.fromName },
             subject: subject || '(No Subject)',
             htmlContent: trackedHtml,
             textContent: text || undefined,
             tags: trackingToken ? [trackingToken] : undefined,
-            headers: trackingToken ? { 'X-Mailin-custom': trackingToken } : undefined,
+            headers: {
+              ...(trackingToken ? { 'X-Mailin-custom': trackingToken } : {}),
+              ...(inReplyTo ? { 'In-Reply-To': inReplyTo } : {}),
+            },
           }),
         },
         10000
@@ -628,10 +714,13 @@ export async function sendEmail(
           body: JSON.stringify({
             from: `${cfg.fromName} <${cfg.fromEmail}>`,
             to: [toName ? `${toName} <${to}>` : to],
+            ...(ccList.length > 0 ? { cc: ccList } : {}),
+            ...(bccList.length > 0 ? { bcc: bccList } : {}),
             reply_to: cfg.replyTo,
             subject: subject || '(No Subject)',
             html: trackedHtml,
             text: text || undefined,
+            headers: inReplyTo ? { 'In-Reply-To': inReplyTo } : undefined,
             tags: trackingToken ? [{ name: 'tracking_token', value: trackingToken }] : undefined,
           }),
         },
@@ -713,6 +802,9 @@ export async function sendEmail(
           transporter.sendMail({
             from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
             to: toName ? `"${toName}" <${to}>` : to,
+            ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
+            ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
+            ...(inReplyTo ? { inReplyTo } : {}),
             replyTo: cfg.replyTo,
             subject: subject || '(No Subject)',
             text,
@@ -803,16 +895,50 @@ export async function verifyEmailConnection(db, companyId) {
   };
 }
 
+function extractEmailAddress(raw) {
+  const s = String(raw || '').trim();
+  const match = s.match(/<([^>]+)>/);
+  return (match ? match[1] : s).trim().toLowerCase();
+}
+
+function extractDisplayName(raw) {
+  const s = String(raw || '').trim();
+  const match = s.match(/^"?([^"<]+)"?\s*<[^>]+>$/);
+  return match ? match[1].trim() : '';
+}
+
 /**
  * Normalizes inbound webhook events from Brevo, Resend, or generic callbacks.
  */
 export function normalizeEmailWebhookPayload(item) {
   if (!item || typeof item !== 'object') return null;
 
-  // Resend webhook format: { type: 'email.bounced', data: { email_id, ... } }
+  // Resend webhook format: { type: 'email.bounced' | 'email.received', data: { email_id, ... } }
   if (typeof item.type === 'string' && item.type.startsWith('email.') && item.data) {
     const typeLower = item.type.toLowerCase();
     const d = item.data;
+
+    if (typeLower === 'email.received') {
+      const fromRaw = d.from || '';
+      const toList = Array.isArray(d.to) ? d.to : d.to ? [d.to] : [];
+      return {
+        direction: 'INBOUND',
+        provider: 'RESEND',
+        providerMessageId: d.email_id || d.message_id || null,
+        senderEmail: extractEmailAddress(fromRaw),
+        senderName: extractDisplayName(fromRaw),
+        recipientEmail: extractEmailAddress(toList[0] || ''),
+        subject: d.subject || '(No Subject)',
+        bodyText: d.text || d.body_text || '',
+        bodyHtml: d.html || d.body_html || '',
+        inReplyTo: d.in_reply_to || d.headers?.['in-reply-to'] || null,
+        receivedAt: d.created_at || new Date().toISOString(),
+        status: 'RECEIVED',
+        eventType: 'RECEIVED',
+        rawPayload: item,
+      };
+    }
+
     const tagToken = Array.isArray(d.tags)
       ? d.tags.find((t) => t?.name === 'tracking_token')?.value
       : d.tags?.tracking_token;
@@ -851,6 +977,7 @@ export function normalizeEmailWebhookPayload(item) {
     }
 
     return {
+      direction: 'OUTBOUND',
       providerMessageId: d.email_id || null,
       trackingToken: tagToken || null,
       status,
@@ -858,6 +985,35 @@ export function normalizeEmailWebhookPayload(item) {
       bounceType,
       reason,
       targetUrl,
+      rawPayload: item,
+    };
+  }
+
+  // Generic inbound email format (if forwarded from external webhook/worker)
+  if (
+    String(item.direction || '').toUpperCase() === 'INBOUND' ||
+    String(item.event || item.status || '').toUpperCase() === 'RECEIVED'
+  ) {
+    const fromRaw = item.fromEmail || item.from || item.sender || '';
+    const toRaw = item.toEmail || item.to || item.recipient || '';
+    return {
+      direction: 'INBOUND',
+      provider: item.provider || 'WEBHOOK',
+      providerMessageId: item.messageId || item.providerMessageId || null,
+      senderEmail: extractEmailAddress(fromRaw),
+      senderName: item.senderName || extractDisplayName(fromRaw),
+      recipientEmail: extractEmailAddress(toRaw),
+      subject: item.subject || '(No Subject)',
+      bodyText: item.bodyText || item.text || item.body || '',
+      bodyHtml: item.bodyHtml || item.html || '',
+      inReplyTo: item.inReplyTo || null,
+      sourceType: item.sourceType || null,
+      sourceId: item.sourceId || null,
+      customerId: item.customerId || null,
+      companyId: item.companyId || null,
+      receivedAt: item.receivedAt || new Date().toISOString(),
+      status: 'RECEIVED',
+      eventType: 'RECEIVED',
       rawPayload: item,
     };
   }
@@ -978,12 +1134,16 @@ export async function dispatchTrackedEmail(
     dispatchNumber,
     recipient,
     recipientName = '',
+    cc = [],
+    bcc = [],
+    inReplyTo = null,
     subject = '',
     bodyText = '',
     bodyHtml = '',
     templateKey = null,
     sourceType = null,
     sourceId = null,
+    customerId = null,
     idempotencyKey = null,
     baseUrl = '',
     queueOnly = false,
@@ -998,6 +1158,15 @@ export async function dispatchTrackedEmail(
 ) {
   const trackingToken = providedTrackingToken || crypto.randomBytes(16).toString('hex');
   const emailClean = String(recipient || '').trim();
+  const ccStr = parseEmailList(cc).join(', ') || null;
+  const bccStr = parseEmailList(bcc).join(', ') || null;
+  const resolvedCustomerId = await resolveRecordCustomerId(db, {
+    companyId,
+    sourceType,
+    sourceId,
+    customerId,
+    email: emailClean,
+  });
 
   let status = 'QUEUED';
   let provider = null;
@@ -1036,6 +1205,9 @@ export async function dispatchTrackedEmail(
       companyId,
       to: emailClean,
       toName: recipientName,
+      cc,
+      bcc,
+      inReplyTo,
       subject,
       text: bodyText,
       html: bodyHtml,
@@ -1087,8 +1259,9 @@ export async function dispatchTrackedEmail(
            bounce_reason = $9,
            sent_at = COALESCE($10, sent_at),
            delivered_at = COALESCE($11, delivered_at),
-           bounced_at = COALESCE($12, bounced_at)
-       WHERE company_id = $13 AND id = $14
+           bounced_at = COALESCE($12, bounced_at),
+           customer_id = COALESCE($13, customer_id)
+       WHERE company_id = $14 AND id = $15
        RETURNING *;`,
       [
         status,
@@ -1103,6 +1276,7 @@ export async function dispatchTrackedEmail(
         sentAt,
         deliveredAt,
         bouncedAt,
+        resolvedCustomerId,
         companyId,
         existingDispatchId,
       ]
@@ -1111,29 +1285,37 @@ export async function dispatchTrackedEmail(
   } else {
     const insRes = await db.query(
       `INSERT INTO message_dispatches (
-        company_id, dispatch_number, channel, recipient, recipient_name,
-        subject, body_text, body_html, template_key, source_type, source_id,
+        company_id, dispatch_number, channel, direction, recipient, recipient_name,
+        sender_email, sender_name, subject, body_text, body_html, template_key,
+        source_type, source_id, customer_id, cc_emails, bcc_emails, in_reply_to,
         status, provider, from_email, provider_message_id, idempotency_key,
         tracking_token, error_details, bounce_type, bounce_reason,
         sent_at, delivered_at, bounced_at
       ) VALUES (
-        $1, $2, 'EMAIL', $3, $4,
+        $1, $2, 'EMAIL', 'OUTBOUND', $3, $4,
         $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15,
-        $16, $17, $18, $19,
-        $20, $21, $22
+        $11, $12, $13, $14, $15, $16,
+        $17, $18, $19, $20, $21,
+        $22, $23, $24, $25,
+        $26, $27, $28
       ) RETURNING *;`,
       [
         companyId,
         dispatchNumber,
         emailClean,
         String(recipientName || '').trim(),
+        fromEmail,
+        null,
         subject || null,
         bodyText,
         trackedHtml,
         templateKey || null,
-        sourceType || null,
-        sourceId || null,
+        sourceType ? String(sourceType).toUpperCase() : null,
+        sourceId ? String(sourceId) : null,
+        resolvedCustomerId,
+        ccStr,
+        bccStr,
+        inReplyTo || null,
         status,
         provider,
         fromEmail,
@@ -1159,7 +1341,7 @@ export async function dispatchTrackedEmail(
       provider,
       bounceType,
       reason: bounceReason || errorDetails,
-      rawPayload: { sourceType, sourceId, trackingToken },
+      rawPayload: { sourceType, sourceId, trackingToken, customerId: resolvedCustomerId },
     });
   }
 
@@ -1171,4 +1353,167 @@ export async function dispatchTrackedEmail(
     status,
     provider,
   };
+}
+
+/**
+ * Records an inbound/received email reply and correlates it to a company/record cleanly.
+ */
+export async function recordInboundEmail(
+  db,
+  {
+    companyId = null,
+    senderEmail,
+    senderName = '',
+    recipientEmail = '',
+    subject = '(No Subject)',
+    bodyText = '',
+    bodyHtml = '',
+    sourceType = null,
+    sourceId = null,
+    customerId = null,
+    provider = 'WEBHOOK',
+    providerMessageId = null,
+    inReplyTo = null,
+    receivedAt = null,
+    rawPayload = {},
+  }
+) {
+  const fromClean = String(senderEmail || '').trim().toLowerCase();
+  if (!fromClean) return null;
+
+  let resolvedCompanyId = companyId;
+  let resolvedSourceType = sourceType ? String(sourceType).toUpperCase() : null;
+  let resolvedSourceId = sourceId ? String(sourceId) : null;
+  let resolvedCustomerId = customerId || null;
+
+  if (!resolvedCompanyId || (!resolvedSourceId && !resolvedCustomerId)) {
+    const refMatch = String(inReplyTo || subject || '').match(/(MSG-\d{8}-\d{4})/i);
+    if (inReplyTo) {
+      const priorRes = await db.query(
+        `SELECT company_id, source_type, source_id, customer_id
+         FROM message_dispatches
+         WHERE provider_message_id = $1 OR tracking_token = $1 OR dispatch_number = $1
+         ORDER BY created_at DESC LIMIT 1;`,
+        [String(inReplyTo).trim()]
+      );
+      if (priorRes.rows[0]) {
+        const p = priorRes.rows[0];
+        resolvedCompanyId = resolvedCompanyId || p.company_id;
+        resolvedSourceType = resolvedSourceType || p.source_type;
+        resolvedSourceId = resolvedSourceId || p.source_id;
+        resolvedCustomerId = resolvedCustomerId || p.customer_id;
+      }
+    } else if (refMatch) {
+      const priorRes = await db.query(
+        `SELECT company_id, source_type, source_id, customer_id
+         FROM message_dispatches
+         WHERE dispatch_number = $1
+         ORDER BY created_at DESC LIMIT 1;`,
+        [refMatch[1].toUpperCase()]
+      );
+      if (priorRes.rows[0]) {
+        const p = priorRes.rows[0];
+        resolvedCompanyId = resolvedCompanyId || p.company_id;
+        resolvedSourceType = resolvedSourceType || p.source_type;
+        resolvedSourceId = resolvedSourceId || p.source_id;
+        resolvedCustomerId = resolvedCustomerId || p.customer_id;
+      }
+    }
+  }
+
+  if (!resolvedCompanyId) {
+    const recentOut = await db.query(
+      `SELECT company_id, source_type, source_id, customer_id
+       FROM message_dispatches
+       WHERE channel = 'EMAIL' AND direction = 'OUTBOUND' AND LOWER(recipient) = $1
+       ORDER BY created_at DESC LIMIT 1;`,
+      [fromClean]
+    );
+    if (recentOut.rows[0]) {
+      const p = recentOut.rows[0];
+      resolvedCompanyId = p.company_id;
+      resolvedSourceType = resolvedSourceType || p.source_type;
+      resolvedSourceId = resolvedSourceId || p.source_id;
+      resolvedCustomerId = resolvedCustomerId || p.customer_id;
+    }
+  }
+
+  if (!resolvedCompanyId) {
+    const custMatch = await db.query(
+      `SELECT company_id, id FROM customers WHERE LOWER(email) = $1 LIMIT 1;`,
+      [fromClean]
+    );
+    if (custMatch.rows[0]) {
+      resolvedCompanyId = custMatch.rows[0].company_id;
+      resolvedCustomerId = resolvedCustomerId || custMatch.rows[0].id;
+      resolvedSourceType = resolvedSourceType || 'CUSTOMER';
+      resolvedSourceId = resolvedSourceId || custMatch.rows[0].id;
+    }
+  }
+
+  if (!resolvedCompanyId) return null;
+
+  if (!resolvedCustomerId) {
+    resolvedCustomerId = await resolveRecordCustomerId(db, {
+      companyId: resolvedCompanyId,
+      sourceType: resolvedSourceType,
+      sourceId: resolvedSourceId,
+      email: fromClean,
+    });
+  }
+
+  const countRes = await db.query(
+    `SELECT COUNT(*) FROM message_dispatches WHERE company_id = $1;`,
+    [resolvedCompanyId]
+  );
+  const nextNum = parseInt(countRes.rows[0]?.count || '0', 10) + 1;
+  const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const dispatchNumber = `MSG-${todayStr}-${String(nextNum).padStart(4, '0')}`;
+  const effectiveReceivedAt = receivedAt || new Date().toISOString();
+
+  const insRes = await db.query(
+    `INSERT INTO message_dispatches (
+      company_id, dispatch_number, channel, direction, recipient, recipient_name,
+      sender_email, sender_name, subject, body_text, body_html,
+      source_type, source_id, customer_id, in_reply_to,
+      status, provider, from_email, provider_message_id, received_at
+    ) VALUES (
+      $1, $2, 'EMAIL', 'INBOUND', $3, $4,
+      $5, $6, $7, $8, $9,
+      $10, $11, $12, $13,
+      'RECEIVED', $14, $15, $16, $17
+    ) RETURNING *;`,
+    [
+      resolvedCompanyId,
+      dispatchNumber,
+      recipientEmail || 'inbox',
+      senderName || fromClean,
+      fromClean,
+      senderName || null,
+      subject || '(No Subject)',
+      bodyText || '(Empty email body)',
+      bodyHtml || textToEmailHtml(bodyText || '(Empty email body)', subject),
+      resolvedSourceType,
+      resolvedSourceId,
+      resolvedCustomerId,
+      inReplyTo || null,
+      provider,
+      fromClean,
+      providerMessageId || `inb_${crypto.randomBytes(8).toString('hex')}`,
+      effectiveReceivedAt,
+    ]
+  );
+
+  const row = insRes.rows[0];
+  if (row) {
+    await recordTrackingEvent(db, {
+      companyId: resolvedCompanyId,
+      dispatchId: row.id,
+      eventType: 'RECEIVED',
+      provider,
+      rawPayload: { ...rawPayload, senderEmail: fromClean, inReplyTo },
+    });
+  }
+
+  return row;
 }

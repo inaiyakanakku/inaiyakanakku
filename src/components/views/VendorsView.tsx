@@ -33,6 +33,7 @@ import { appConfirm } from '@/lib/appDialog';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 export interface Vendor {
   id: string;
@@ -606,6 +607,17 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
               </div>
             </div>
           </div>
+
+          <RecordEmailsPanel
+            token={token}
+            companyId={companyId}
+            sourceType="VENDOR"
+            sourceId={selectedVendor.id}
+            recordLabel={selectedVendor.display_name}
+            defaultRecipientEmail={selectedVendor.email || ''}
+            defaultRecipientName={selectedVendor.display_name || ''}
+            defaultSubject={`Purchase & Account Inquiry — ${selectedVendor.display_name}`}
+          />
         </div>
       </div>
     );

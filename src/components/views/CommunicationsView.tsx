@@ -37,6 +37,8 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { cn, exportToCSV } from '@/lib/utils';
+import { EmailReportsSection } from '@/components/common/EmailReportsSection';
+import { getEmailStatusBadgeClass } from '@/lib/emailStatus';
 
 type DispatchStatus =
   | 'QUEUED'
@@ -45,6 +47,7 @@ type DispatchStatus =
   | 'OPENED'
   | 'CLICKED'
   | 'READ'
+  | 'RECEIVED'
   | 'SOFT_BOUNCED'
   | 'HARD_BOUNCED'
   | 'BOUNCED'
@@ -119,26 +122,7 @@ interface CommunicationStats {
 }
 
 function getDispatchStatusBadgeClass(status: string) {
-  switch (status) {
-    case 'CLICKED':
-      return 'bg-violet-50 dark:bg-violet-950/50 text-violet-700 dark:text-violet-300 border-violet-200 dark:border-violet-900';
-    case 'OPENED':
-    case 'READ':
-      return 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-900';
-    case 'DELIVERED':
-      return 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-900';
-    case 'SENT':
-      return 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-900';
-    case 'QUEUED':
-      return 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900';
-    case 'SOFT_BOUNCED':
-      return 'bg-orange-50 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900';
-    case 'HARD_BOUNCED':
-    case 'BOUNCED':
-    case 'FAILED':
-    default:
-      return 'bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900';
-  }
+  return getEmailStatusBadgeClass(status);
 }
 
 function isFailedOrBouncedStatus(status: string) {
@@ -176,7 +160,7 @@ const DISPATCH_COLUMNS: ColumnDefinition[] = [
 ];
 
 export function CommunicationsView({ token, companyId, initialCreate = false, createTrigger }: CommunicationsViewProps) {
-  const [activeTab, setActiveTab] = useState<'dispatches' | 'templates'>('dispatches');
+  const [activeTab, setActiveTab] = useState<'dispatches' | 'templates' | 'reports'>('dispatches');
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [visibleColumns, setVisibleColumns] = useState<string[]>([
     'dispatch_number',
@@ -1492,6 +1476,18 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
         >
           Message Templates ({templates.length})
         </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('reports')}
+          className={cn(
+            "px-3.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer",
+            activeTab === 'reports'
+              ? "bg-primary text-primary-foreground shadow-2xs"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted"
+          )}
+        >
+          Email Reports &amp; Analytics
+        </button>
       </div>
 
       {/* DISPATCHES TAB */}
@@ -1535,6 +1531,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                 <option value="DELIVERED">Delivered</option>
                 <option value="OPENED">Opened ({uniqueOpensCount})</option>
                 <option value="CLICKED">Clicked ({uniqueClicksCount})</option>
+                <option value="RECEIVED">Received (Inbound)</option>
                 <option value="BOUNCED">Bounced ({softBounceCount + hardBounceCount})</option>
                 <option value="SOFT_BOUNCED">Soft Bounce ({softBounceCount})</option>
                 <option value="HARD_BOUNCED">Hard Bounce ({hardBounceCount})</option>
@@ -2073,6 +2070,11 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
             ))}
           </div>
         </div>
+      )}
+
+      {/* EMAIL REPORTS TAB */}
+      {activeTab === 'reports' && (
+        <EmailReportsSection token={token} companyId={companyId} />
       )}
 
       {/* DISPATCH DETAILS DRAWER / MODAL */}

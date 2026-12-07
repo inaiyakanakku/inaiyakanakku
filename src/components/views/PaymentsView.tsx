@@ -39,6 +39,7 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 interface PaymentAllocation {
   id: string;
@@ -836,6 +837,19 @@ export function PaymentsView({
               </div>
             </div>
           )}
+
+          <RecordEmailsPanel
+            token={token}
+            companyId={companyId}
+            sourceType="PAYMENT"
+            sourceId={selectedPayment.id}
+            recordLabel={selectedPayment.payment_number}
+            customerId={(selectedPayment as any).customer_id}
+            defaultRecipientEmail={(selectedPayment as any).customer_email || ''}
+            defaultRecipientName={selectedPayment.customer_name || ''}
+            defaultSubject={`Payment Receipt ${selectedPayment.payment_number}`}
+            defaultBody={`Dear ${selectedPayment.customer_name},\n\nWe confirm receipt of payment ${selectedPayment.payment_number} for ₹${parseFloat(selectedPayment.amount as any).toFixed(2)} via ${selectedPayment.payment_method}.\n\nThank you!`}
+          />
         </div>
       </div>
     );
