@@ -4982,7 +4982,7 @@ export function SettingsView({
                                   </div>
                                 </div>
 
-                                <div className="flex flex-col gap-2.5 lg:border-l lg:border-border/60 lg:pl-4">
+                                <div className="flex flex-col justify-center gap-2.5 lg:border-l lg:border-border/60 lg:pl-4">
                                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                                     <label className="text-xs font-semibold text-foreground">Custom Brand Color</label>
                                     <div className="flex items-center gap-2">
@@ -5031,41 +5031,6 @@ export function SettingsView({
                                         className="h-8 w-24 px-2 text-xs font-mono bg-background border border-border rounded-md text-foreground"
                                       />
                                     </div>
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[11px] text-muted-foreground mr-1">Quick pick:</span>
-                                    {[
-                                      { hex: '#059669', label: 'Emerald' },
-                                      { hex: '#0891b2', label: 'Cyan' },
-                                      { hex: '#2563eb', label: 'Royal Blue' },
-                                      { hex: '#4f46e5', label: 'Indigo' },
-                                      { hex: '#7c3aed', label: 'Violet' },
-                                      { hex: '#db2777', label: 'Pink' },
-                                      { hex: '#e11d48', label: 'Rose' },
-                                      { hex: '#d97706', label: 'Amber' },
-                                      { hex: '#ea580c', label: 'Orange' },
-                                      { hex: '#334155', label: 'Slate' },
-                                    ].map((swatch) => {
-                                      const active = draftCustomPrimary.toLowerCase() === swatch.hex;
-                                      return (
-                                        <button
-                                          key={swatch.hex}
-                                          type="button"
-                                          title={`${swatch.label} (${swatch.hex})`}
-                                          aria-label={`Select ${swatch.label} (${swatch.hex})`}
-                                          onClick={() => {
-                                            setDraftCustomPrimary(swatch.hex);
-                                            commitCustomPrimary(swatch.hex, true);
-                                          }}
-                                          className={`w-5 h-5 rounded-full border transition-transform cursor-pointer hover:scale-110 ${
-                                            active
-                                              ? 'ring-2 ring-offset-2 ring-foreground border-white scale-110'
-                                              : 'border-black/15 dark:border-white/20'
-                                          }`}
-                                          style={{ backgroundColor: swatch.hex }}
-                                        />
-                                      );
-                                    })}
                                   </div>
                                 </div>
                               </div>
