@@ -135,6 +135,10 @@ export const THEME_PRESETS = [
   { id: 'amber', name: 'Sunset Amber & Bronze', primaryHex: '#d97706', accentHex: '#fbbf24', badge: 'Warm' },
   { id: 'terracotta', name: 'Terracotta Silk', primaryHex: '#b84a27', accentHex: '#e87a54', badge: 'Cozy' },
   { id: 'sandalwood', name: 'Royal Sandalwood', primaryHex: '#8b5a2b', accentHex: '#e0a96d', badge: 'Rich' },
+  { id: 'sage', name: 'Sage Meadow', primaryHex: '#4d7c5b', accentHex: '#74b487', badge: 'Calm' },
+  { id: 'burgundy', name: 'Velvet Burgundy', primaryHex: '#88294b', accentHex: '#e27396', badge: 'Regal' },
+  { id: 'sapphire', name: 'Aegean Sapphire', primaryHex: '#1d5b9b', accentHex: '#60a5fa', badge: 'Classic' },
+  { id: 'plum', name: 'Spiced Plum', primaryHex: '#703a6b', accentHex: '#d68fd0', badge: 'Plush' },
   { id: 'cyan', name: 'Ocean Cyan & Teal', primaryHex: '#0891b2', accentHex: '#22d3ee', badge: 'Clean' },
   { id: 'violet', name: 'Royal Amethyst', primaryHex: '#7c3aed', accentHex: '#a78bfa', badge: 'Creative' },
   { id: 'rose', name: 'Rose Quartz & Crimson', primaryHex: '#e11d48', accentHex: '#fb7185', badge: 'Luxury' },
@@ -4935,7 +4939,7 @@ export function SettingsView({
                                     </button>
 
                                     {themePresetDropdownOpen && (
-                                      <div className="absolute right-0 top-full mt-1.5 z-50 w-64 bg-card border border-border rounded-xl shadow-lg p-1.5 space-y-1 animate-in fade-in duration-100">
+                                      <div className="absolute right-0 top-full mt-1.5 z-50 w-72 sm:w-[440px] max-h-80 overflow-y-auto bg-card border border-border rounded-xl shadow-lg p-1.5 grid grid-cols-1 sm:grid-cols-2 gap-1 animate-in fade-in duration-100">
                                         {THEME_PRESETS.map((preset) => {
                                           const isSelected = themePreset === preset.id;
                                           return (
@@ -4946,29 +4950,29 @@ export function SettingsView({
                                                 setThemePreset && setThemePreset(preset.id);
                                                 setThemePresetDropdownOpen(false);
                                               }}
-                                              className={`w-full flex items-center justify-between px-2.5 py-2 text-xs rounded-lg transition-colors text-left cursor-pointer ${isSelected
+                                              className={`w-full flex items-center justify-between px-2 py-1.5 text-xs rounded-lg transition-colors text-left cursor-pointer ${isSelected
                                                 ? 'bg-primary/10 text-primary font-semibold'
                                                 : 'hover:bg-muted text-foreground'
                                                 }`}
                                             >
-                                              <div className="flex items-center gap-2.5">
-                                                <div className="flex items-center -space-x-1">
+                                              <div className="flex items-center gap-2 min-w-0">
+                                                <div className="flex items-center -space-x-1 shrink-0">
                                                   <span
-                                                    className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                                    className="w-3 h-3 rounded-full border border-black/10 shrink-0"
                                                     style={{ backgroundColor: preset.primaryHex }}
                                                   />
                                                   <span
-                                                    className="w-3.5 h-3.5 rounded-full border border-black/10 shrink-0"
+                                                    className="w-3 h-3 rounded-full border border-black/10 shrink-0"
                                                     style={{ backgroundColor: preset.accentHex }}
                                                   />
                                                 </div>
-                                                <span>{preset.name}</span>
+                                                <span className="truncate">{preset.name}</span>
                                               </div>
-                                              <div className="flex items-center gap-1.5">
-                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground font-mono">
+                                              <div className="flex items-center gap-1 shrink-0 ml-1">
+                                                <span className="text-[9.5px] px-1 py-0.5 rounded bg-muted text-muted-foreground font-mono">
                                                   {preset.badge}
                                                 </span>
-                                                {isSelected && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                                                {isSelected && <Check className="h-3 w-3 text-primary shrink-0" />}
                                               </div>
                                             </button>
                                           );

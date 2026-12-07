@@ -3,11 +3,15 @@ import React, { createContext, useContext } from 'react';
 export type ThemePresetId =
   | 'emerald'
   | 'graphite'
+  | 'terracotta'
+  | 'sandalwood'
+  | 'sage'
+  | 'burgundy'
+  | 'sapphire'
+  | 'plum'
   | 'indigo'
   | 'cyan'
   | 'amber'
-  | 'terracotta'
-  | 'sandalwood'
   | 'violet'
   | 'rose'
   | 'obsidian';
@@ -27,6 +31,10 @@ export const THEME_PRESETS: ThemePresetMeta[] = [
   { id: 'graphite', name: 'Graphite Studio', badge: 'Editorial', lightPrimary: '#18181B', darkPrimary: '#F4F4F5' },
   { id: 'terracotta', name: 'Terracotta Silk', badge: 'Cozy', lightPrimary: '#B84A27', darkPrimary: '#E87A54' },
   { id: 'sandalwood', name: 'Royal Sandalwood', badge: 'Rich', lightPrimary: '#8B5A2B', darkPrimary: '#E0A96D' },
+  { id: 'sage', name: 'Sage Meadow', badge: 'Calm', lightPrimary: '#4D7C5B', darkPrimary: '#74B487' },
+  { id: 'burgundy', name: 'Velvet Burgundy', badge: 'Regal', lightPrimary: '#88294B', darkPrimary: '#E27396' },
+  { id: 'sapphire', name: 'Aegean Sapphire', badge: 'Classic', lightPrimary: '#1D5B9B', darkPrimary: '#60A5FA' },
+  { id: 'plum', name: 'Spiced Plum', badge: 'Plush', lightPrimary: '#703A6B', darkPrimary: '#D68FD0' },
   { id: 'indigo', name: 'Cyber Indigo', badge: 'Classic', lightPrimary: '#4F46E5', darkPrimary: '#818CF8' },
   { id: 'cyan', name: 'Ocean Cyan', badge: 'Fresh', lightPrimary: '#0891B2', darkPrimary: '#22D3EE' },
   { id: 'amber', name: 'Sunset Amber', badge: 'Warm', lightPrimary: '#D97706', darkPrimary: '#FBBF24' },
@@ -112,6 +120,58 @@ const LIGHT_ACCENTS: Record<ThemePresetId, LightAccentDef> = {
     muted: '#786858',
     chartSecondary: '#C89B62',
   },
+  sage: {
+    primary: '#4D7C5B',
+    fg: '#FFFFFF',
+    soft: '#E3EFE6',
+    bg: '#F4F7F4',
+    card: '#FCFDFC',
+    inputBg: '#FCFDFC',
+    border: '#D6E4DA',
+    divider: '#E6EFE8',
+    text: '#1B2A20',
+    muted: '#5D7264',
+    chartSecondary: '#84B894',
+  },
+  burgundy: {
+    primary: '#88294B',
+    fg: '#FFFFFF',
+    soft: '#F6E2E8',
+    bg: '#FAF4F6',
+    card: '#FFFDFD',
+    inputBg: '#FFFDFD',
+    border: '#EBD4DC',
+    divider: '#F3E4E9',
+    text: '#2B151D',
+    muted: '#7B5B66',
+    chartSecondary: '#C86D8E',
+  },
+  sapphire: {
+    primary: '#1D5B9B',
+    fg: '#FFFFFF',
+    soft: '#DFECFA',
+    bg: '#F4F7FB',
+    card: '#FCFDFF',
+    inputBg: '#FCFDFF',
+    border: '#D4E1F0',
+    divider: '#E5EEF8',
+    text: '#142336',
+    muted: '#596C84',
+    chartSecondary: '#60A5FA',
+  },
+  plum: {
+    primary: '#703A6B',
+    fg: '#FFFFFF',
+    soft: '#F2E5F1',
+    bg: '#FAF6FA',
+    card: '#FFFDFF',
+    inputBg: '#FFFDFF',
+    border: '#E8D9E7',
+    divider: '#F1E6F0',
+    text: '#281827',
+    muted: '#765D74',
+    chartSecondary: '#B97CB3',
+  },
   indigo: { primary: '#4F46E5', fg: '#FFFFFF', soft: '#E0E7FF', bg: '#F5F7FF', border: '#E0E7FF' },
   cyan: { primary: '#0891B2', fg: '#FFFFFF', soft: '#CFFAFE', bg: '#F4FAFC', border: '#D7ECF2' },
   amber: { primary: '#D97706', fg: '#FFFFFF', soft: '#FEF3C7', bg: '#FFFBF4', border: '#F2E4CE' },
@@ -146,6 +206,54 @@ const DARK_ACCENTS: Record<ThemePresetId, DarkAccentDef> = {
     text: '#F6F1EA',
     muted: '#B3A494',
     chartSecondary: '#B8834E',
+  },
+  sage: {
+    primary: '#74B487',
+    fg: '#0E2014',
+    soft: '#1F2E24',
+    bg: '#0E1410',
+    card: '#151E18',
+    inputBg: '#1C2720',
+    border: '#2A3D30',
+    text: '#EDF5EF',
+    muted: '#9AB2A1',
+    chartSecondary: '#5D9B70',
+  },
+  burgundy: {
+    primary: '#E27396',
+    fg: '#2B0C16',
+    soft: '#321D25',
+    bg: '#140D10',
+    card: '#1E1418',
+    inputBg: '#271A1F',
+    border: '#422731',
+    text: '#F8EEF1',
+    muted: '#BA9AA5',
+    chartSecondary: '#C85A7E',
+  },
+  sapphire: {
+    primary: '#60A5FA',
+    fg: '#0C1E36',
+    soft: '#1B293D',
+    bg: '#0D1219',
+    card: '#141B26',
+    inputBg: '#1B2433',
+    border: '#273852',
+    text: '#EFF5FC',
+    muted: '#99ADC7',
+    chartSecondary: '#3B82F6',
+  },
+  plum: {
+    primary: '#D68FD0',
+    fg: '#271225',
+    soft: '#301E2F',
+    bg: '#140F14',
+    card: '#1E161E',
+    inputBg: '#271D27',
+    border: '#3E2B3E',
+    text: '#F7EFF7',
+    muted: '#B69CB4',
+    chartSecondary: '#B872B2',
   },
   indigo: { primary: '#818CF8', fg: '#0F172A', soft: '#1E1B4B', bg: '#0F1117', card: '#161922', border: '#272B3B' },
   cyan: { primary: '#22D3EE', fg: '#082F49', soft: '#0E2D38', bg: '#0D1217', card: '#131A22', border: '#233140' },

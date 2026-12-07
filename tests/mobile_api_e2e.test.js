@@ -394,18 +394,18 @@ describe('Dedicated Mobile App End-to-End API Validation', () => {
     expect(getTheme.data.themePreset).toBe('indigo');
     expect(getTheme.data.displayMode).toBe('dark');
 
-    for (const warmPreset of ['terracotta', 'sandalwood']) {
+    for (const curatedPreset of ['terracotta', 'sandalwood', 'sage', 'burgundy', 'sapphire', 'plum']) {
       const saveWarm = await api('/layouts/theme', {
         method: 'POST',
         token,
         companyId,
-        body: { themePreset: warmPreset, displayMode: 'light' },
+        body: { themePreset: curatedPreset, displayMode: 'light' },
       });
       expect(saveWarm.status).toBe(200);
-      expect(saveWarm.data.themePreset).toBe(warmPreset);
+      expect(saveWarm.data.themePreset).toBe(curatedPreset);
       const fetchedWarm = await api('/layouts/theme', { token, companyId });
       expect(fetchedWarm.status).toBe(200);
-      expect(fetchedWarm.data.themePreset).toBe(warmPreset);
+      expect(fetchedWarm.data.themePreset).toBe(curatedPreset);
     }
   });
 

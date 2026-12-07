@@ -673,6 +673,230 @@
   --sidebar-active-text: #241709;
 }
 
+/* 11. Sage Meadow (Soft Botanical Cream & Calm Sage Green) */
+[data-theme="sage"] {
+  --background: #f4f7f4;
+  --foreground: #1b2a20;
+  --card: #fcfdfc;
+  --card-foreground: #1b2a20;
+  --popover: #fcfdfc;
+  --popover-foreground: #1b2a20;
+  --primary: #4d7c5b;
+  --primary-foreground: #ffffff;
+  --secondary: #e3efe6;
+  --secondary-foreground: #1b2a20;
+  --muted: #eaf1ec;
+  --muted-foreground: #5d7264;
+  --accent: #e3efe6;
+  --accent-foreground: #365a41;
+  --border: #d6e4da;
+  --edge: #d6e4da;
+  --control-edge: #c4d7ca;
+  --input: #d6e4da;
+  --ring: #4d7c5b;
+  --sidebar-bg: #f8fbf8;
+  --sidebar-border: #d6e4da;
+  --sidebar-hover: #e3efe6;
+  --sidebar-active-bg: #4d7c5b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="sage"],
+[data-theme="sage"].dark,
+.dark [data-theme="sage"] {
+  --background: #0e1410;
+  --foreground: #edf5ef;
+  --card: #151e18;
+  --card-foreground: #edf5ef;
+  --popover: #151e18;
+  --popover-foreground: #edf5ef;
+  --primary: #74b487;
+  --primary-foreground: #0e2014;
+  --secondary: #1f2e24;
+  --secondary-foreground: #edf5ef;
+  --muted: #1c2720;
+  --muted-foreground: #9ab2a1;
+  --accent: #1f2e24;
+  --accent-foreground: #a8d5b6;
+  --border: #2a3d30;
+  --edge: #2a3d30;
+  --control-edge: #395241;
+  --input: #2a3d30;
+  --ring: #74b487;
+  --sidebar-bg: #111913;
+  --sidebar-border: #2a3d30;
+  --sidebar-hover: #1d2b22;
+  --sidebar-active-bg: #74b487;
+  --sidebar-active-text: #0e2014;
+}
+
+/* 12. Velvet Burgundy (Regal Wine, Warm Pearl Blush & Deep Plum Dark) */
+[data-theme="burgundy"] {
+  --background: #faf4f6;
+  --foreground: #2b151d;
+  --card: #fffdfd;
+  --card-foreground: #2b151d;
+  --popover: #fffdfd;
+  --popover-foreground: #2b151d;
+  --primary: #88294b;
+  --primary-foreground: #ffffff;
+  --secondary: #f6e2e8;
+  --secondary-foreground: #2b151d;
+  --muted: #f3e8ec;
+  --muted-foreground: #7b5b66;
+  --accent: #f6e2e8;
+  --accent-foreground: #6b1d39;
+  --border: #ebd4dc;
+  --edge: #ebd4dc;
+  --control-edge: #dec0cb;
+  --input: #ebd4dc;
+  --ring: #88294b;
+  --sidebar-bg: #fcf8f9;
+  --sidebar-border: #ebd4dc;
+  --sidebar-hover: #f6e2e8;
+  --sidebar-active-bg: #88294b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="burgundy"],
+[data-theme="burgundy"].dark,
+.dark [data-theme="burgundy"] {
+  --background: #140d10;
+  --foreground: #f8eef1;
+  --card: #1e1418;
+  --card-foreground: #f8eef1;
+  --popover: #1e1418;
+  --popover-foreground: #f8eef1;
+  --primary: #e27396;
+  --primary-foreground: #2b0c16;
+  --secondary: #321d25;
+  --secondary-foreground: #f8eef1;
+  --muted: #271a1f;
+  --muted-foreground: #ba9aa5;
+  --accent: #321d25;
+  --accent-foreground: #f0a4bc;
+  --border: #422731;
+  --edge: #422731;
+  --control-edge: #573441;
+  --input: #422731;
+  --ring: #e27396;
+  --sidebar-bg: #181013;
+  --sidebar-border: #422731;
+  --sidebar-hover: #2c1920;
+  --sidebar-active-bg: #e27396;
+  --sidebar-active-text: #2b0c16;
+}
+
+/* 13. Aegean Sapphire (Heritage Coastal Blue & Deep Marine Dark) */
+[data-theme="sapphire"] {
+  --background: #f4f7fb;
+  --foreground: #142336;
+  --card: #fcfdff;
+  --card-foreground: #142336;
+  --popover: #fcfdff;
+  --popover-foreground: #142336;
+  --primary: #1d5b9b;
+  --primary-foreground: #ffffff;
+  --secondary: #dfecfa;
+  --secondary-foreground: #142336;
+  --muted: #e9eff7;
+  --muted-foreground: #596c84;
+  --accent: #dfecfa;
+  --accent-foreground: #164678;
+  --border: #d4e1f0;
+  --edge: #d4e1f0;
+  --control-edge: #c0d2e8;
+  --input: #d4e1f0;
+  --ring: #1d5b9b;
+  --sidebar-bg: #f8fbff;
+  --sidebar-border: #d4e1f0;
+  --sidebar-hover: #dfecfa;
+  --sidebar-active-bg: #1d5b9b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="sapphire"],
+[data-theme="sapphire"].dark,
+.dark [data-theme="sapphire"] {
+  --background: #0d1219;
+  --foreground: #eff5fc;
+  --card: #141b26;
+  --card-foreground: #eff5fc;
+  --popover: #141b26;
+  --popover-foreground: #eff5fc;
+  --primary: #60a5fa;
+  --primary-foreground: #0c1e36;
+  --secondary: #1b293d;
+  --secondary-foreground: #eff5fc;
+  --muted: #1b2433;
+  --muted-foreground: #99adc7;
+  --accent: #1b293d;
+  --accent-foreground: #93c5fd;
+  --border: #273852;
+  --edge: #273852;
+  --control-edge: #354c6e;
+  --input: #273852;
+  --ring: #60a5fa;
+  --sidebar-bg: #101620;
+  --sidebar-border: #273852;
+  --sidebar-hover: #192436;
+  --sidebar-active-bg: #60a5fa;
+  --sidebar-active-text: #0c1e36;
+}
+
+/* 14. Spiced Plum (Warm Aubergine, Silk Pearl & Twilight Plum Dark) */
+[data-theme="plum"] {
+  --background: #faf6fa;
+  --foreground: #281827;
+  --card: #fffdff;
+  --card-foreground: #281827;
+  --popover: #fffdff;
+  --popover-foreground: #281827;
+  --primary: #703a6b;
+  --primary-foreground: #ffffff;
+  --secondary: #f2e5f1;
+  --secondary-foreground: #281827;
+  --muted: #f1eaf0;
+  --muted-foreground: #765d74;
+  --accent: #f2e5f1;
+  --accent-foreground: #562b52;
+  --border: #e8d9e7;
+  --edge: #e8d9e7;
+  --control-edge: #dac4d9;
+  --input: #e8d9e7;
+  --ring: #703a6b;
+  --sidebar-bg: #fcf9fc;
+  --sidebar-border: #e8d9e7;
+  --sidebar-hover: #f2e5f1;
+  --sidebar-active-bg: #703a6b;
+  --sidebar-active-text: #ffffff;
+}
+.dark[data-theme="plum"],
+[data-theme="plum"].dark,
+.dark [data-theme="plum"] {
+  --background: #140f14;
+  --foreground: #f7eff7;
+  --card: #1e161e;
+  --card-foreground: #f7eff7;
+  --popover: #1e161e;
+  --popover-foreground: #f7eff7;
+  --primary: #d68fd0;
+  --primary-foreground: #271225;
+  --secondary: #301e2f;
+  --secondary-foreground: #f7eff7;
+  --muted: #271d27;
+  --muted-foreground: #b69cb4;
+  --accent: #301e2f;
+  --accent-foreground: #e7b5e3;
+  --border: #3e2b3e;
+  --edge: #3e2b3e;
+  --control-edge: #523952;
+  --input: #3e2b3e;
+  --ring: #d68fd0;
+  --sidebar-bg: #181218;
+  --sidebar-border: #3e2b3e;
+  --sidebar-hover: #2a1c29;
+  --sidebar-active-bg: #d68fd0;
+  --sidebar-active-text: #271225;
+}
+
 /* Typography Selection Tokens - apply to UI chrome, never override document canvas, templates, or previews */
 [data-font="inter"],
 [data-font="inter"] *:not(code, kbd, samp, pre, .font-mono, [data-mono], .lucide, [data-canvas-paper], [data-canvas-paper] *, [contenteditable], [contenteditable] *, [style*="font-family"], .invoice-template-render-container, .invoice-template-render-container *, .invoice-tab-preview-container, .invoice-tab-preview-container *, .invoice-template-body-wrap, .invoice-template-body-wrap *, .swipe-invoice-sheet, .swipe-invoice-sheet *, [data-template-preview], [data-template-preview] *, [data-document-preview], [data-document-preview] *, [data-pdf-content], [data-pdf-content] *) {

@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,12 +11,14 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as WebBrowser from 'expo-web-browser';
 import {
   Building2,
   Camera,
   Check,
+  ChevronDown,
   CreditCard,
   ExternalLink,
   LogOut,
@@ -65,6 +68,7 @@ export function AccountScreen({
   const [profileBusy, setProfileBusy] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameInput, setNameInput] = useState(user.displayName || '');
+  const [themeModalOpen, setThemeModalOpen] = useState(false);
 
   useEffect(() => {
     setNameInput(user.displayName || '');
@@ -328,104 +332,88 @@ export function AccountScreen({
         <Text style={[styles.server, { color: colors.muted }]}>API: {API_BASE_URL}</Text>
       </View>
 
-      {/* Appearance & Theme Card */}
-      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
-        <View style={styles.rowHeader}>
-          <Palette size={16} color={colors.primary} />
-          <Text style={[styles.cardTitle, { color: colors.text }]}>Appearance &amp; Theme</Text>
-        </View>
+      {/* Appearance & Theme Card (Compact) */}
+      {(() => {
+        const activePreset = THEME_PRESETS.find((p) => p.id === themePreset) || THEME_PRESETS[0];
+        return (
+          <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+            <View style={styles.themeHeaderRow}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Palette size={16} color={colors.primary} />
+                <Text style={[styles.cardTitle, { color: colors.text }]}>Appearance</Text>
+              </View>
 
-        <Text style={[styles.subLabel, { color: colors.muted }]}>Display Mode</Text>
-        <View style={styles.modeRow}>
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              {
-                backgroundColor: displayMode === 'light' ? colors.primarySoft : colors.inputBg,
-                borderColor: displayMode === 'light' ? colors.primary : colors.border,
-              },
-            ]}
-            onPress={() => setDisplayMode('light')}
-          >
-            <Sun
-              size={15}
-              color={displayMode === 'light' ? colors.primary : colors.muted}
-            />
-            <Text
-              style={[
-                styles.modeBtnText,
-                { color: displayMode === 'light' ? colors.primary : colors.text },
-              ]}
-            >
-              Light Mode
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              {
-                backgroundColor: displayMode === 'dark' ? colors.primarySoft : colors.inputBg,
-                borderColor: displayMode === 'dark' ? colors.primary : colors.border,
-              },
-            ]}
-            onPress={() => setDisplayMode('dark')}
-          >
-            <Moon
-              size={15}
-              color={displayMode === 'dark' ? colors.primary : colors.muted}
-            />
-            <Text
-              style={[
-                styles.modeBtnText,
-                { color: displayMode === 'dark' ? colors.primary : colors.text },
-              ]}
-            >
-              Dark Mode
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <Text style={[styles.subLabel, { color: colors.muted, marginTop: 12 }]}>
-          App Theme Preset
-        </Text>
-        <View style={styles.presetGrid}>
-          {THEME_PRESETS.map((preset) => {
-            const active = themePreset === preset.id;
-            const swatchColor = displayMode === 'dark' ? preset.darkPrimary : preset.lightPrimary;
-            return (
-              <TouchableOpacity
-                key={preset.id}
-                style={[
-                  styles.presetChip,
-                  {
-                    backgroundColor: active ? colors.primarySoft : colors.inputBg,
-                    borderColor: active ? colors.primary : colors.border,
-                  },
-                ]}
-                onPress={() => setThemePreset(preset.id)}
-              >
-                <View style={[styles.swatchDot, { backgroundColor: swatchColor }]} />
-                <View style={{ flex: 1 }}>
+              <View style={[styles.modePillGroup, { backgroundColor: colors.inputBg, borderColor: colors.border }]}>
+                <TouchableOpacity
+                  style={[
+                    styles.modePillBtn,
+                    displayMode === 'light' && { backgroundColor: colors.primarySoft },
+                  ]}
+                  onPress={() => setDisplayMode('light')}
+                >
+                  <Sun size={13} color={displayMode === 'light' ? colors.primary : colors.muted} />
                   <Text
                     style={[
-                      styles.presetName,
-                      { color: active ? colors.primary : colors.text },
+                      styles.modePillText,
+                      { color: displayMode === 'light' ? colors.primary : colors.muted },
                     ]}
-                    numberOfLines={1}
                   >
-                    {preset.name}
+                    Light
                   </Text>
-                  <Text style={[styles.presetBadge, { color: colors.muted }]}>
-                    {preset.badge}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[
+                    styles.modePillBtn,
+                    displayMode === 'dark' && { backgroundColor: colors.primarySoft },
+                  ]}
+                  onPress={() => setDisplayMode('dark')}
+                >
+                  <Moon size={13} color={displayMode === 'dark' ? colors.primary : colors.muted} />
+                  <Text
+                    style={[
+                      styles.modePillText,
+                      { color: displayMode === 'dark' ? colors.primary : colors.muted },
+                    ]}
+                  >
+                    Dark
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[
+                styles.themeDropdownBtn,
+                { backgroundColor: colors.inputBg, borderColor: colors.border },
+              ]}
+              onPress={() => setThemeModalOpen(true)}
+              activeOpacity={0.75}
+            >
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                <View style={styles.dualSwatchWrap}>
+                  <View style={[styles.swatchDot, { backgroundColor: activePreset.lightPrimary }]} />
+                  <View
+                    style={[
+                      styles.swatchDot,
+                      styles.swatchDotOverlap,
+                      { backgroundColor: activePreset.darkPrimary, borderColor: colors.card },
+                    ]}
+                  />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.presetName, { color: colors.text }]} numberOfLines={1}>
+                    {activePreset.name}
                   </Text>
                 </View>
-                {active && <Check size={14} color={colors.primary} />}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
+                <View style={[styles.badgeChip, { backgroundColor: colors.primarySoft }]}>
+                  <Text style={[styles.badgeChipText, { color: colors.primary }]}>{activePreset.badge}</Text>
+                </View>
+              </View>
+              <ChevronDown size={16} color={colors.muted} />
+            </TouchableOpacity>
+          </View>
+        );
+      })()}
 
       {/* Active Workspace */}
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -570,6 +558,76 @@ export function AccountScreen({
         <LogOut size={16} color={colors.text} />
         <Text style={[styles.logoutText, { color: colors.text }]}>Sign Out</Text>
       </TouchableOpacity>
+
+      <Modal visible={themeModalOpen} animationType="slide" onRequestClose={() => setThemeModalOpen(false)}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.bg }} edges={['top', 'bottom']}>
+          <View style={[styles.themeModalHeader, { backgroundColor: colors.card, borderBottomColor: colors.border }]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Palette size={18} color={colors.primary} />
+              <Text style={[styles.themeModalTitle, { color: colors.text }]}>
+                Choose Theme ({THEME_PRESETS.length})
+              </Text>
+            </View>
+            <TouchableOpacity onPress={() => setThemeModalOpen(false)}>
+              <X size={22} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView style={{ flex: 1, padding: 14 }} contentContainerStyle={{ paddingBottom: 28 }}>
+            <View style={styles.presetGrid}>
+              {THEME_PRESETS.map((preset) => {
+                const active = themePreset === preset.id;
+                const swatchColor = displayMode === 'dark' ? preset.darkPrimary : preset.lightPrimary;
+                return (
+                  <TouchableOpacity
+                    key={preset.id}
+                    style={[
+                      styles.presetChip,
+                      {
+                        backgroundColor: active ? colors.primarySoft : colors.card,
+                        borderColor: active ? colors.primary : colors.border,
+                      },
+                    ]}
+                    onPress={() => {
+                      setThemePreset(preset.id);
+                      setThemeModalOpen(false);
+                    }}
+                  >
+                    <View style={styles.dualSwatchWrap}>
+                      <View style={[styles.swatchDot, { backgroundColor: swatchColor }]} />
+                      <View
+                        style={[
+                          styles.swatchDot,
+                          styles.swatchDotOverlap,
+                          {
+                            backgroundColor: displayMode === 'dark' ? preset.lightPrimary : preset.darkPrimary,
+                            borderColor: active ? colors.primarySoft : colors.card,
+                          },
+                        ]}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text
+                        style={[
+                          styles.presetName,
+                          { color: active ? colors.primary : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {preset.name}
+                      </Text>
+                      <Text style={[styles.presetBadge, { color: colors.muted }]}>
+                        {preset.badge}
+                      </Text>
+                    </View>
+                    {active && <Check size={14} color={colors.primary} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </ScrollView>
   );
 }
@@ -640,19 +698,51 @@ const styles = StyleSheet.create({
   server: { fontSize: 11, marginTop: 12 },
   rowHeader: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 10 },
   cardTitle: { fontSize: 14, fontWeight: '700' },
-  subLabel: { fontSize: 12, fontWeight: '700', marginBottom: 6 },
-  modeRow: { flexDirection: 'row', gap: 10 },
-  modeBtn: {
-    flex: 1,
+  themeHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderWidth: 1.5,
-    borderRadius: 10,
-    paddingVertical: 10,
+    justifyContent: 'space-between',
+    marginBottom: 10,
   },
-  modeBtnText: { fontSize: 13, fontWeight: '700' },
+  modePillGroup: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 9,
+    padding: 2,
+    gap: 2,
+  },
+  modePillBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
+  },
+  modePillText: { fontSize: 11.5, fontWeight: '700' },
+  themeDropdownBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    gap: 8,
+  },
+  dualSwatchWrap: { flexDirection: 'row', alignItems: 'center' },
+  swatchDotOverlap: { marginLeft: -5, borderWidth: 1.5 },
+  badgeChip: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
+  badgeChipText: { fontSize: 10.5, fontWeight: '700' },
+  themeModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+  },
+  themeModalTitle: { fontSize: 17, fontWeight: '800' },
   presetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   presetChip: {
     width: '48.5%',
@@ -662,10 +752,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
-  swatchDot: { width: 16, height: 16, borderRadius: 8 },
-  presetName: { fontSize: 12, fontWeight: '700' },
+  swatchDot: { width: 15, height: 15, borderRadius: 8 },
+  presetName: { fontSize: 12.5, fontWeight: '700' },
   presetBadge: { fontSize: 10, marginTop: 1 },
   companyItem: {
     flexDirection: 'row',
