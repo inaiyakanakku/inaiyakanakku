@@ -5,6 +5,8 @@ import { requirePermission } from '../middleware/auth.js';
 import {
   TRACKING_PIXEL_GIF,
   isSafeHttpUrl,
+  parseSenderIdentity,
+  sanitizeDisplayName,
   resolveAppBaseUrl,
   resolveEmailConfig,
   getRawCompanyEmailSettings,
@@ -909,18 +911,29 @@ export function createCommunicationsRouter(db, authenticate) {
         mode === 'PLATFORM_DEFAULT'
           ? {
               mode: 'PLATFORM_DEFAULT',
-              replyTo: body.replyTo !== undefined ? String(body.replyTo).trim() : String(rawExisting.replyTo || '').trim(),
+              replyTo:
+                body.replyTo !== undefined
+                  ? parseSenderIdentity(body.replyTo).email || String(body.replyTo).trim()
+                  : String(rawExisting.replyTo || '').trim(),
               trackOpens: body.trackOpens !== undefined ? Boolean(body.trackOpens) : rawExisting.trackOpens !== false,
               trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : rawExisting.trackClicks !== false,
             }
           : (() => {
               const provider = String(body.provider || rawExisting.provider || 'GMAIL_SMTP').trim().toUpperCase();
+              const parsedFrom = parseSenderIdentity(
+                body.fromEmail ?? rawExisting.fromEmail ?? '',
+                body.fromName ?? rawExisting.fromName ?? ''
+              );
+              const cleanedFromEmail = parsedFrom.email || String(body.fromEmail ?? rawExisting.fromEmail ?? '').trim();
+              const cleanedFromName = parsedFrom.name || sanitizeDisplayName(body.fromName ?? rawExisting.fromName ?? '');
+              const rawReplyTo = body.replyTo ?? cleanedFromEmail ?? rawExisting.replyTo ?? '';
+              const cleanedReplyTo = parseSenderIdentity(rawReplyTo).email || String(rawReplyTo).trim();
               return {
                 mode: 'CUSTOM',
                 provider,
-                fromName: String(body.fromName ?? rawExisting.fromName ?? '').trim(),
-                fromEmail: String(body.fromEmail ?? rawExisting.fromEmail ?? '').trim(),
-                replyTo: String(body.replyTo ?? body.fromEmail ?? rawExisting.replyTo ?? '').trim(),
+                fromName: cleanedFromName,
+                fromEmail: cleanedFromEmail,
+                replyTo: cleanedReplyTo,
                 smtpHost: String(
                   body.smtpHost !== undefined
                     ? body.smtpHost

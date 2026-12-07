@@ -339,4 +339,108 @@ describe('Email Delivery, Open/Click Tracking, and Hard/Soft Bounce Analytics', 
     expect(ipErr.status).toBe('FAILED');
     expect(ipErr.bounceType).toBeNull();
   });
+
+  it('4. Sanitizes malformed MAIL_FROM / fromName / custom settings into strict Resend `from` format', async () => {
+    const {
+      parseSenderIdentity,
+      formatEmailAddress,
+      resolvePlatformEmailConfig,
+      sendEmail,
+    } = await import('../server/services/emailService.js');
+
+    // Quoted, newline-suffixed, and nested `Name <email>` inputs normalize cleanly
+    expect(parseSenderIdentity('"Inaiya Kanakku <noreply@mail.inaiyakanakku.com>"\\n')).toEqual({
+      email: 'noreply@mail.inaiyakanakku.com',
+      name: 'Inaiya Kanakku',
+    });
+    expect(
+      formatEmailAddress('Inaiya Kanakku <noreply@mail.inaiyakanakku.com>', 'TETS ACC via Inaiya Kanakku')
+    ).toBe('TETS ACC via Inaiya Kanakku <noreply@mail.inaiyakanakku.com>');
+    expect(formatEmailAddress('noreply@mail.inaiyakanakku.com', '')).toBe(
+      'noreply@mail.inaiyakanakku.com'
+    );
+    expect(formatEmailAddress('noreply@mail.inaiyakanakku.com', 'Acme <Test>, "Co"')).toBe(
+      'Acme Test Co <noreply@mail.inaiyakanakku.com>'
+    );
+
+    const prevEnv = {
+      EMAIL_PROVIDER: process.env.EMAIL_PROVIDER,
+      RESEND_API_KEY: process.env.RESEND_API_KEY,
+      MAIL_FROM: process.env.MAIL_FROM,
+      MAIL_FROM_NAME: process.env.MAIL_FROM_NAME,
+    };
+    const prevTransport = db._emailTransport;
+    const prevFetch = globalThis.fetch;
+
+    try {
+      const compRow = await db.query(`SELECT id FROM companies LIMIT 1;`);
+      const targetCompanyId = compRow.rows[0].id;
+
+      process.env.EMAIL_PROVIDER = 'RESEND';
+      process.env.RESEND_API_KEY = 're_test_key_123';
+      process.env.MAIL_FROM = '"Inaiya Kanakku <noreply@mail.inaiyakanakku.com>"\\n';
+      process.env.MAIL_FROM_NAME = '"Inaiya Kanakku"\\n';
+
+      const platCfg = resolvePlatformEmailConfig();
+      expect(platCfg.fromEmail).toBe('noreply@mail.inaiyakanakku.com');
+      expect(platCfg.fromName).toBe('Inaiya Kanakku');
+
+      // Also verify PUT /email-settings normalizes custom Name <email> input cleanly
+      const saveCustom = await request(app, 'PUT', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+        body: {
+          mode: 'CUSTOM',
+          provider: 'RESEND',
+          fromEmail: 'Sales Team <sales@mail.inaiyakanakku.com>',
+          fromName: '',
+          apiKey: 're_custom_123',
+        },
+      });
+      expect(saveCustom.status).toBe(200);
+      expect(saveCustom.body.data.fromEmail).toBe('sales@mail.inaiyakanakku.com');
+      expect(saveCustom.body.data.fromName).toBe('Sales Team');
+
+      // Reset to PLATFORM_DEFAULT for the mocked Resend send check
+      await request(app, 'PUT', '/api/v1/communications/email-settings', {
+        headers: { authorization: `Bearer ${ownerToken}` },
+        body: { mode: 'PLATFORM_DEFAULT' },
+      });
+
+      // Ensure live Resend payload never sends nested angle brackets or unstripped quotes
+      delete db._emailTransport;
+      let capturedResendBody: any = null;
+      globalThis.fetch = (async (_url: any, opts: any) => {
+        capturedResendBody = JSON.parse(opts.body);
+        return {
+          ok: true,
+          status: 200,
+          async json() {
+            return { id: 're_mock_001' };
+          },
+        } as any;
+      }) as any;
+
+      const sendRes = await sendEmail(db, {
+        companyId: targetCompanyId,
+        to: 'customer@example.com',
+        toName: 'Buyer <VIP>',
+        subject: 'Invoice Ready',
+        text: 'Please check attached',
+      });
+      expect(sendRes.sent).toBe(true);
+      expect(sendRes.provider).toBe('RESEND');
+      expect(capturedResendBody.from).toMatch(
+        /^([^<>"]+\s<[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+>|[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+)$/
+      );
+      expect(capturedResendBody.from).toContain('<noreply@mail.inaiyakanakku.com>');
+      expect(capturedResendBody.to[0]).toBe('Buyer VIP <customer@example.com>');
+    } finally {
+      globalThis.fetch = prevFetch;
+      db._emailTransport = prevTransport;
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

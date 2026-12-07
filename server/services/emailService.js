@@ -28,6 +28,62 @@ export const DEFAULT_SENDER_NAME = 'Kanakku Pro';
 export const DEFAULT_RESEND_SENDER_EMAIL = 'noreply@mail.inaiyakanakku.com';
 export const DEFAULT_RESEND_SENDER_NAME = 'Inaiya Kanakku';
 
+const BASIC_EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+
+function stripEnvWrappers(value) {
+  let s = String(value ?? '').trim();
+  // Remove literal escaped newlines/tabs (e.g. "\n" pasted in hosting env UIs) and control chars
+  s = s.replace(/(?:\\r|\\n|\\t)+$/g, '').replace(/[\r\n\t]+/g, ' ').trim();
+  while (
+    (s.startsWith('"') && s.endsWith('"') && s.length >= 2) ||
+    (s.startsWith("'") && s.endsWith("'") && s.length >= 2)
+  ) {
+    s = s.slice(1, -1).trim();
+  }
+  return s;
+}
+
+/**
+ * Strips delimiters (`<`, `>`, `"`, `,`, `;`, newlines) that invalidate `Name <email>` headers.
+ */
+export function sanitizeDisplayName(rawName) {
+  return stripEnvWrappers(rawName)
+    .replace(/[<>"\\;,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Extracts a bare email address (and optional display name) from inputs such as
+ * `"Name <user@domain.com>"`, `<user@domain.com>`, or `"user@domain.com"`.
+ */
+export function parseSenderIdentity(rawEmail, rawName = '') {
+  const cleaned = stripEnvWrappers(rawEmail);
+  let candidate = cleaned;
+  let embeddedName = '';
+
+  const bracketMatch = cleaned.match(/^(.*?)<\s*([^<>\s]+@[^<>\s]+)\s*>?\s*$/);
+  if (bracketMatch) {
+    embeddedName = sanitizeDisplayName(bracketMatch[1]);
+    candidate = bracketMatch[2].trim();
+  } else {
+    candidate = cleaned.replace(/[<>]/g, '').trim();
+  }
+
+  const email = BASIC_EMAIL_RE.test(candidate) ? candidate : '';
+  const name = sanitizeDisplayName(rawName) || embeddedName;
+  return { email, name };
+}
+
+/**
+ * Formats an address strictly as `Name <email@example.com>` or `email@example.com`.
+ */
+export function formatEmailAddress(rawEmail, rawName = '') {
+  const { email, name } = parseSenderIdentity(rawEmail, rawName);
+  if (!email) return '';
+  return name ? `${name} <${email}>` : email;
+}
+
 /** 1x1 transparent GIF buffer for open-tracking pixels */
 export const TRACKING_PIXEL_GIF = Buffer.from(
   'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7',
@@ -235,17 +291,17 @@ export function resolvePlatformEmailConfig() {
     .trim()
     .toUpperCase();
 
-  const smtpUser = String(env.SMTP_USER ?? env.MAIL_FROM ?? DEFAULT_SENDER_EMAIL).trim();
+  const smtpUser = stripEnvWrappers(env.SMTP_USER ?? env.MAIL_FROM ?? DEFAULT_SENDER_EMAIL);
   const smtpPass = String(env.SMTP_PASS ?? '').trim();
-  const apiKey = String(
+  const apiKey = stripEnvWrappers(
     (provider === 'BREVO'
       ? env.BREVO_API_KEY
       : provider === 'RESEND'
       ? env.RESEND_API_KEY
       : env.BREVO_API_KEY || env.RESEND_API_KEY) ?? ''
-  ).trim();
+  );
 
-  let smtpHost = String(env.SMTP_HOST ?? '').trim();
+  let smtpHost = stripEnvWrappers(env.SMTP_HOST ?? '');
   if (!smtpHost) {
     if (provider === 'GMAIL_SMTP') smtpHost = 'smtp.gmail.com';
     else if (provider === 'BREVO') smtpHost = 'smtp-relay.brevo.com';
@@ -260,10 +316,13 @@ export function resolvePlatformEmailConfig() {
   const defaultNameForProvider =
     provider === 'RESEND' ? DEFAULT_RESEND_SENDER_NAME : DEFAULT_SENDER_NAME;
 
-  const fromEmail = String(
-    env.MAIL_FROM || (provider !== 'RESEND' && smtpUser.includes('@') ? smtpUser : defaultEmailForProvider)
-  ).trim();
-  const fromName = String(env.MAIL_FROM_NAME || defaultNameForProvider).trim();
+  const parsedEnvFrom = parseSenderIdentity(env.MAIL_FROM);
+  const parsedSmtpUser = parseSenderIdentity(smtpUser);
+  const fromEmail =
+    parsedEnvFrom.email ||
+    (provider !== 'RESEND' && parsedSmtpUser.email ? parsedSmtpUser.email : defaultEmailForProvider);
+  const fromName =
+    sanitizeDisplayName(env.MAIL_FROM_NAME) || parsedEnvFrom.name || defaultNameForProvider;
 
   let isConfigured = false;
   if (provider === 'BREVO' || provider === 'RESEND') isConfigured = Boolean(apiKey);
@@ -345,6 +404,12 @@ export async function resolveEmailConfig(db, companyId) {
   const trackClicks = dbSettings.trackClicks !== undefined ? Boolean(dbSettings.trackClicks) : true;
 
   if (mode === 'PLATFORM_DEFAULT') {
+    const cleanOrgName = sanitizeDisplayName(orgDisplayName);
+    const cleanPlatformName = sanitizeDisplayName(platform.fromName) || DEFAULT_SENDER_NAME;
+    const cleanReplyTo =
+      parseSenderIdentity(dbSettings.replyTo).email ||
+      parseSenderIdentity(orgContactEmail).email ||
+      platform.fromEmail;
     return {
       mode: 'PLATFORM_DEFAULT',
       provider: platform.provider,
@@ -353,8 +418,8 @@ export async function resolveEmailConfig(db, companyId) {
       platformProvider: platform.provider,
       platformSenderEmail: platform.fromEmail,
       fromEmail: platform.fromEmail,
-      fromName: orgDisplayName ? `${orgDisplayName} via ${platform.fromName}` : platform.fromName,
-      replyTo: String(dbSettings.replyTo || orgContactEmail || platform.fromEmail).trim(),
+      fromName: cleanOrgName ? `${cleanOrgName} via ${cleanPlatformName}` : cleanPlatformName,
+      replyTo: cleanReplyTo,
       smtpHost: platform.smtpHost,
       smtpPort: platform.smtpPort,
       smtpSecure: platform.smtpSecure,
@@ -369,11 +434,11 @@ export async function resolveEmailConfig(db, companyId) {
   }
 
   const provider = String(dbSettings.provider || 'GMAIL_SMTP').trim().toUpperCase();
-  const smtpUser = String(dbSettings.smtpUser ?? dbSettings.fromEmail ?? '').trim();
+  const rawSmtpUser = stripEnvWrappers(dbSettings.smtpUser ?? dbSettings.fromEmail ?? '');
   const smtpPass = String(dbSettings.smtpPass ?? '').trim();
-  const apiKey = String(dbSettings.apiKey ?? '').trim();
+  const apiKey = stripEnvWrappers(dbSettings.apiKey ?? '');
 
-  let smtpHost = String(dbSettings.smtpHost ?? '').trim();
+  let smtpHost = stripEnvWrappers(dbSettings.smtpHost ?? '');
   if (!smtpHost) {
     if (provider === 'GMAIL_SMTP') smtpHost = 'smtp.gmail.com';
     else if (provider === 'BREVO') smtpHost = 'smtp-relay.brevo.com';
@@ -383,9 +448,18 @@ export async function resolveEmailConfig(db, companyId) {
   const smtpSecure =
     dbSettings.smtpSecure !== undefined ? Boolean(dbSettings.smtpSecure) : smtpPort === 465;
 
-  const fromEmail = String(dbSettings.fromEmail || smtpUser || platform.fromEmail).trim();
-  const fromName = String(dbSettings.fromName || orgDisplayName || DEFAULT_SENDER_NAME).trim();
-  const replyTo = String(dbSettings.replyTo || fromEmail).trim();
+  const parsedCustomFrom = parseSenderIdentity(dbSettings.fromEmail);
+  const parsedCustomSmtpUser = parseSenderIdentity(rawSmtpUser);
+  const defaultCustomEmail =
+    provider === 'RESEND' ? DEFAULT_RESEND_SENDER_EMAIL : platform.fromEmail;
+  const fromEmail = parsedCustomFrom.email || parsedCustomSmtpUser.email || defaultCustomEmail;
+  const smtpUser = parsedCustomSmtpUser.email || rawSmtpUser;
+  const fromName =
+    sanitizeDisplayName(dbSettings.fromName) ||
+    parsedCustomFrom.name ||
+    sanitizeDisplayName(orgDisplayName) ||
+    (provider === 'RESEND' ? DEFAULT_RESEND_SENDER_NAME : DEFAULT_SENDER_NAME);
+  const replyTo = parseSenderIdentity(dbSettings.replyTo).email || fromEmail;
 
   let isConfigured = false;
   if (provider === 'BREVO' || provider === 'RESEND') isConfigured = Boolean(apiKey);
@@ -535,9 +609,22 @@ export async function sendEmail(
     attachments = [],
   }
 ) {
-  const ccList = parseEmailList(cc);
-  const bccList = parseEmailList(bcc);
+  const ccList = parseEmailList(cc)
+    .map((e) => parseSenderIdentity(e).email || stripEnvWrappers(e))
+    .filter(Boolean);
+  const bccList = parseEmailList(bcc)
+    .map((e) => parseSenderIdentity(e).email || stripEnvWrappers(e))
+    .filter(Boolean);
   const cfg = await resolveEmailConfig(db, companyId);
+  const fallbackFrom =
+    cfg.provider === 'RESEND' ? DEFAULT_RESEND_SENDER_EMAIL : DEFAULT_SENDER_EMAIL;
+  const cleanFromIdentity = parseSenderIdentity(cfg.fromEmail, cfg.fromName);
+  const effectiveFromEmail = cleanFromIdentity.email || fallbackFrom;
+  const effectiveFromName = cleanFromIdentity.name;
+  const formattedFrom = formatEmailAddress(effectiveFromEmail, effectiveFromName) || effectiveFromEmail;
+  const formattedTo = formatEmailAddress(to, toName) || stripEnvWrappers(to);
+  const effectiveReplyTo = parseSenderIdentity(cfg.replyTo).email || effectiveFromEmail;
+
   const rawHtml = html || textToEmailHtml(text, subject);
   const trackedHtml = instrumentHtmlForTracking({
     html: rawHtml,
@@ -551,12 +638,12 @@ export async function sendEmail(
   if (db?._emailTransport && typeof db._emailTransport.sendMail === 'function') {
     try {
       const info = await db._emailTransport.sendMail({
-        from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
-        to: toName ? `"${toName}" <${to}>` : to,
+        from: formattedFrom,
+        to: formattedTo,
         ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
         ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
         ...(inReplyTo ? { inReplyTo } : {}),
-        replyTo: cfg.replyTo,
+        replyTo: effectiveReplyTo,
         subject,
         text,
         html: trackedHtml,
@@ -631,11 +718,11 @@ export async function sendEmail(
             'api-key': cfg.apiKey,
           },
           body: JSON.stringify({
-            sender: { name: cfg.fromName, email: cfg.fromEmail },
-            to: [{ email: to, ...(toName ? { name: toName } : {}) }],
+            sender: { name: effectiveFromName || DEFAULT_SENDER_NAME, email: effectiveFromEmail },
+            to: [{ email: parseSenderIdentity(to).email || stripEnvWrappers(to), ...(sanitizeDisplayName(toName) ? { name: sanitizeDisplayName(toName) } : {}) }],
             ...(ccList.length > 0 ? { cc: ccList.map((email) => ({ email })) } : {}),
             ...(bccList.length > 0 ? { bcc: bccList.map((email) => ({ email })) } : {}),
-            replyTo: { email: cfg.replyTo, name: cfg.fromName },
+            replyTo: { email: effectiveReplyTo, name: effectiveFromName || DEFAULT_SENDER_NAME },
             subject: subject || '(No Subject)',
             htmlContent: trackedHtml,
             textContent: text || undefined,
@@ -712,11 +799,11 @@ export async function sendEmail(
             Authorization: `Bearer ${cfg.apiKey}`,
           },
           body: JSON.stringify({
-            from: `${cfg.fromName} <${cfg.fromEmail}>`,
-            to: [toName ? `${toName} <${to}>` : to],
+            from: formattedFrom,
+            to: [formattedTo],
             ...(ccList.length > 0 ? { cc: ccList } : {}),
             ...(bccList.length > 0 ? { bcc: bccList } : {}),
-            reply_to: cfg.replyTo,
+            reply_to: effectiveReplyTo,
             subject: subject || '(No Subject)',
             html: trackedHtml,
             text: text || undefined,
@@ -800,12 +887,12 @@ export async function sendEmail(
       retryWithJitter(
         () =>
           transporter.sendMail({
-            from: `"${cfg.fromName}" <${cfg.fromEmail}>`,
-            to: toName ? `"${toName}" <${to}>` : to,
+            from: formattedFrom,
+            to: formattedTo,
             ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
             ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
             ...(inReplyTo ? { inReplyTo } : {}),
-            replyTo: cfg.replyTo,
+            replyTo: effectiveReplyTo,
             subject: subject || '(No Subject)',
             text,
             html: trackedHtml,
