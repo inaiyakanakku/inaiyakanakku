@@ -754,62 +754,12 @@ export function ProductFormModal({
             </View>
 
             {taxRate > 0 && (
-              <>
-                <DropdownButton
-                  label="Tax % (GST) *"
-                  valueText={selectedGstMeta?.label || `${taxRate}% GST`}
-                  placeholder="Select GST slab (5%, 12%, 18%, 28%)"
-                  onPress={() => setGstPickerOpen(true)}
-                />
-
-                <Text style={[styles.label, { color: colors.text }]}>Price Includes GST?</Text>
-                <View style={styles.chipRow}>
-                  <TouchableOpacity
-                    style={[
-                      styles.chip,
-                      {
-                        flex: 1,
-                        alignItems: 'center',
-                        backgroundColor: isTaxInclusive ? colors.primarySoft : colors.card,
-                        borderColor: isTaxInclusive ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setIsTaxInclusive(true)}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: isTaxInclusive ? colors.primary : colors.text,
-                      }}
-                    >
-                      With GST (Tax Incl.)
-                    </Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[
-                      styles.chip,
-                      {
-                        flex: 1,
-                        alignItems: 'center',
-                        backgroundColor: !isTaxInclusive ? colors.primarySoft : colors.card,
-                        borderColor: !isTaxInclusive ? colors.primary : colors.border,
-                      },
-                    ]}
-                    onPress={() => setIsTaxInclusive(false)}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: '700',
-                        color: !isTaxInclusive ? colors.primary : colors.text,
-                      }}
-                    >
-                      Without GST (Tax Excl.)
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </>
+              <DropdownButton
+                label="Tax % (GST) *"
+                valueText={selectedGstMeta?.label || `${taxRate}% GST`}
+                placeholder="Select GST slab (5%, 12%, 18%, 28%)"
+                onPress={() => setGstPickerOpen(true)}
+              />
             )}
 
             <View style={{ flexDirection: 'row', gap: 10 }}>
@@ -819,9 +769,21 @@ export function ProductFormModal({
                     Selling Price ({currency}) *
                   </Text>
                   {taxRate > 0 && (
-                    <TouchableOpacity onPress={() => setIsTaxInclusive((v) => !v)}>
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary, marginTop: 12, marginBottom: 6 }}>
-                        {isTaxInclusive ? 'with Tax' : 'without Tax'}
+                    <TouchableOpacity
+                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                      onPress={() => setIsTaxInclusive((v) => !v)}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 11,
+                          fontWeight: '700',
+                          color: colors.primary,
+                          textDecorationLine: 'underline',
+                          marginTop: 12,
+                          marginBottom: 6,
+                        }}
+                      >
+                        {isTaxInclusive ? 'Includes GST' : 'Excludes GST'}
                       </Text>
                     </TouchableOpacity>
                   )}
