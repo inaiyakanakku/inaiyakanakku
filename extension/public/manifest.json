@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "Inaiya Kanakku — GST Billing & Quick Invoice",
+  "version": "1.0.0",
+  "description": "Issue GST invoices, look up customers & stock, record payments, and monitor overdue bills from Chrome's side panel.",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Open Inaiya Kanakku Side Panel",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel/sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background/service-worker.js",
+    "type": "module"
+  },
+  "sandbox": {
+    "pages": [
+      "sandbox/preview.html"
+    ]
+  },
+  "permissions": [
+    "sidePanel",
+    "storage",
+    "alarms",
+    "notifications",
+    "contextMenus",
+    "identity"
+  ],
+  "host_permissions": [
+    "https://www.inaiyakanakku.com/*"
+  ],
+  "optional_host_permissions": [
+    "http://localhost/*"
+  ]
+}

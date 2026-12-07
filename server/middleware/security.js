@@ -79,6 +79,11 @@ export function buildCorsOptions() {
     envOrigins.push(normalizeOrigin(process.env.APP_URL));
   }
 
+  const allowedExtensionIds = String(process.env.CORS_ALLOWED_EXTENSION_IDS || '')
+    .split(',')
+    .map((id) => id.trim().toLowerCase())
+    .filter(Boolean);
+
   const devAllowedPrefixes = [
     'http://localhost:',
     'http://127.0.0.1:',
@@ -90,6 +95,7 @@ export function buildCorsOptions() {
 
   return {
     envOrigins: Array.from(new Set(envOrigins)),
+    allowedExtensionIds: Array.from(new Set(allowedExtensionIds)),
     devAllowedPrefixes,
     isProd,
     isOriginAllowed(origin, req = null) {
@@ -97,6 +103,15 @@ export function buildCorsOptions() {
 
       const normalizedOrigin = normalizeOrigin(origin);
       if (envOrigins.includes(normalizedOrigin)) return true;
+
+      // Allow Chromium extension side-panel companion requests (web pages cannot spoof chrome-extension:// Origin)
+      const extMatch = normalizedOrigin.match(/^chrome-extension:\/\/([a-p]{32})$/);
+      if (extMatch) {
+        if (allowedExtensionIds.length > 0) {
+          return allowedExtensionIds.includes(extMatch[1]);
+        }
+        return true;
+      }
 
       let originUrl;
       try {

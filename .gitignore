@@ -21,6 +21,7 @@ scratch/
 ehthumbs.db
 Thumbs.db
 *.tsbuildinfo
+extension/*.zip
 
 # Environment variables & certificates/keys
 .env

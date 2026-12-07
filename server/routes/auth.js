@@ -29,6 +29,9 @@ function sanitizeRelativeRedirect(raw) {
   if (/^inaiyakanakku:\/\/[a-z0-9_/-]*$/i.test(s)) {
     return s;
   }
+  if (/^https:\/\/[a-p]{32}\.chromiumapp\.org(?:\/[a-z0-9_/-]*)?$/i.test(s)) {
+    return s;
+  }
   if (/^\/(?!\/|\\)/.test(s) && !s.includes('://')) {
     return s;
   }

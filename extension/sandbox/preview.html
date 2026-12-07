@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Invoice Preview — Inaiya Kanakku</title>
+  </head>
+  <body>
+    <div id="preview-toolbar">
+      <span id="preview-title">Invoice Document Preview</span>
+      <button type="button" id="print-btn">Print / Save PDF</button>
+    </div>
+    <div id="preview-root" aria-live="polite">
+      <div class="empty-note">Waiting for invoice preview…</div>
+    </div>
+    <script type="module" src="/src/sandbox/preview.ts"></script>
+  </body>
+</html>
