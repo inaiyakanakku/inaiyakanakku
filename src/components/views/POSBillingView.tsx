@@ -126,6 +126,7 @@ export function POSBillingView({
   const [customerSearchOpen, setCustomerSearchOpen] = useState<boolean>(false);
   const [customerFilter, setCustomerFilter] = useState<string>('');
   const [placeOfSupply, setPlaceOfSupply] = useState<string>('33-Tamil Nadu');
+  const [extraDiscountMode, setExtraDiscountMode] = useState<'PERCENT' | 'FLAT'>('PERCENT');
   const [extraDiscount, setExtraDiscount] = useState<number>(0);
   const [showExtraDiscountInput, setShowExtraDiscountInput] = useState<boolean>(false);
   const [roundOff, setRoundOff] = useState<boolean>(true);
@@ -382,7 +383,12 @@ export function POSBillingView({
 
     grossTotal = Math.round(grossTotal * 100) / 100;
     itemDiscountTotal = Math.round(itemDiscountTotal * 100) / 100;
-    const extraDisc = Math.max(0, Number(extraDiscount || 0));
+    const preExtraNetBase = Math.max(0, Math.round((taxableTotal + taxTotal) * 100) / 100);
+    const rawExtra = Math.max(0, Number(extraDiscount || 0));
+    const extraDisc =
+      extraDiscountMode === 'PERCENT'
+        ? Math.round(preExtraNetBase * (Math.min(100, rawExtra) / 100) * 100) / 100
+        : Math.min(preExtraNetBase, rawExtra);
     const totalDiscount = Math.round((itemDiscountTotal + extraDisc) * 100) / 100;
     taxableTotal = Math.round(taxableTotal * 100) / 100;
     taxTotal = Math.round(taxTotal * 100) / 100;
@@ -409,7 +415,7 @@ export function POSBillingView({
       payable,
       totalQty: cart.reduce((sum, it) => sum + it.quantity, 0),
     };
-  }, [cart, extraDiscount, roundOff, isGstRegistered, supplierState, placeOfSupply]);
+  }, [cart, extraDiscount, extraDiscountMode, roundOff, isGstRegistered, supplierState, placeOfSupply]);
 
   const activePaymentMethod = useMemo(
     () => paymentMethods.find((m) => m.id === selectedPaymentId) || paymentMethods[0],
@@ -984,6 +990,8 @@ export function POSBillingView({
                       setSelectedCustomerId('');
                       setCustomerName('Walk-in Customer');
                       setCustomerPhone('');
+                      setExtraDiscountMode('PERCENT');
+                      setExtraDiscount(0);
                     }}
                     className="text-[11px] text-muted-foreground hover:text-foreground px-1.5 py-1 rounded hover:bg-muted cursor-pointer"
                   >
@@ -1070,6 +1078,13 @@ export function POSBillingView({
                             if (c.state_code && c.state_name) {
                               setPlaceOfSupply(`${c.state_code}-${c.state_name}`);
                             }
+                            const custDisc = Math.min(
+                              100,
+                              Math.max(0, Number(c.default_discount_percent ?? 0) || 0)
+                            );
+                            setExtraDiscountMode('PERCENT');
+                            setExtraDiscount(custDisc);
+                            if (custDisc > 0) setShowExtraDiscountInput(true);
                             setCustomerSearchOpen(false);
                             setCustomerFilter('');
                           }}
@@ -1190,18 +1205,58 @@ export function POSBillingView({
             </div>
 
             {showExtraDiscountInput && (
-              <div className="flex items-center justify-between py-1">
-                <label htmlFor="pos-extra-discount" className="text-[11px] text-muted-foreground">
-                  Extra Bill Discount ({baseCurrency})
-                </label>
+              <div className="flex items-center justify-between py-1 gap-2">
+                <div className="flex items-center gap-1.5">
+                  <label htmlFor="pos-extra-discount" className="text-[11px] text-muted-foreground">
+                    Overall Discount ({extraDiscountMode === 'PERCENT' ? '%' : baseCurrency})
+                  </label>
+                  <div className="inline-flex rounded border border-border overflow-hidden text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setExtraDiscountMode('PERCENT');
+                        setExtraDiscount((prev) => (prev > 100 ? 0 : prev));
+                      }}
+                      className={cn(
+                        'px-1.5 py-0.5 font-semibold cursor-pointer',
+                        extraDiscountMode === 'PERCENT'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground'
+                      )}
+                    >
+                      %
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setExtraDiscountMode('FLAT')}
+                      className={cn(
+                        'px-1.5 py-0.5 font-semibold cursor-pointer',
+                        extraDiscountMode === 'FLAT'
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background text-muted-foreground'
+                      )}
+                    >
+                      {baseCurrency}
+                    </button>
+                  </div>
+                </div>
                 <Input
                   id="pos-extra-discount"
                   type="number"
                   min={0}
+                  max={extraDiscountMode === 'PERCENT' ? 100 : undefined}
                   step="any"
-                  value={extraDiscount || ''}
-                  onChange={(e) => setExtraDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
-                  placeholder="0.00"
+                  value={extraDiscount}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value) || 0;
+                    setExtraDiscount(
+                      extraDiscountMode === 'PERCENT'
+                        ? Math.min(100, Math.max(0, parsed))
+                        : Math.max(0, parsed)
+                    );
+                  }}
+                  placeholder="0"
                   className="w-24 h-6 px-2 text-right text-xs font-mono"
                 />
               </div>

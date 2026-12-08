@@ -193,6 +193,12 @@ export function InvoicesScreen({
     if (!c) return;
     setSelectedCustomerId(c.id || '');
     setCustomerNameInput(getCustomerLabel(c));
+    const custDisc = Math.min(
+      100,
+      Math.max(0, Number(c.default_discount_percent ?? 0) || 0)
+    );
+    setDiscountMode('PERCENT');
+    setDiscountInput(String(custDisc));
   };
 
   const applySelectedProduct = (p: any) => {
@@ -482,8 +488,8 @@ export function InvoicesScreen({
     setUnitInput('PCS');
     setTaxInclusiveInput(false);
     setLineItems([]);
-    setDiscountMode('FLAT');
-    setDiscountInput('');
+    setDiscountMode('PERCENT');
+    setDiscountInput('0');
     setAmountPaidInput('');
     setNotesInput('');
 

@@ -313,6 +313,7 @@ export function CustomerFormModal({
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [customerType, setCustomerType] = useState<'RETAIL' | 'WHOLESALE'>('RETAIL');
+  const [defaultDiscountPercent, setDefaultDiscountPercent] = useState('0');
   const [gstin, setGstin] = useState('');
   const [pincode, setPincode] = useState('');
   const [city, setCity] = useState('');
@@ -327,6 +328,9 @@ export function CustomerFormModal({
       setPhone(editingCustomer.phone || '');
       setEmail(editingCustomer.email || '');
       setCustomerType(editingCustomer.customer_type === 'WHOLESALE' ? 'WHOLESALE' : 'RETAIL');
+      setDefaultDiscountPercent(
+        String(Number(editingCustomer.default_discount_percent ?? 0))
+      );
       setGstin(editingCustomer.gstin || '');
       setPincode(editingCustomer.billing_pincode || '');
       setCity(editingCustomer.billing_city || '');
@@ -337,6 +341,7 @@ export function CustomerFormModal({
       setPhone('');
       setEmail('');
       setCustomerType('RETAIL');
+      setDefaultDiscountPercent('0');
       setGstin('');
       setPincode('');
       setCity('');
@@ -374,6 +379,12 @@ export function CustomerFormModal({
       Alert.alert('Invalid GSTIN', 'GSTIN must be exactly 15 characters when provided.');
       return;
     }
+    const parsedDisc = Number(defaultDiscountPercent === '' ? 0 : defaultDiscountPercent);
+    if (!Number.isFinite(parsedDisc) || parsedDisc < 0 || parsedDisc > 100) {
+      Alert.alert('Invalid Discount', 'Default discount percentage must be between 0 and 100.');
+      return;
+    }
+    const cleanDefaultDiscount = Math.round(parsedDisc * 100) / 100;
     setSaving(true);
     try {
       const body = {
@@ -381,6 +392,7 @@ export function CustomerFormModal({
         phone: phone.trim(),
         email: email.trim() || undefined,
         customerType,
+        defaultDiscountPercent: cleanDefaultDiscount,
         gstin: trimmedGstin || undefined,
         billingPincode: pincode.trim() || undefined,
         billingCity: city.trim() || undefined,
@@ -397,6 +409,7 @@ export function CustomerFormModal({
         phone: body.phone,
         email: body.email || null,
         customer_type: body.customerType,
+        default_discount_percent: cleanDefaultDiscount,
         gstin: body.gstin || null,
         billing_pincode: body.billingPincode || null,
         billing_city: body.billingCity || null,
@@ -509,6 +522,16 @@ export function CustomerFormModal({
               onChangeText={setGstin}
               autoCapitalize="characters"
               placeholder="33AAAAA0000A1Z5"
+              placeholderTextColor={colors.muted}
+            />
+
+            <Text style={[styles.label, { color: colors.text }]}>Default Discount (%)</Text>
+            <TextInput
+              style={inputStyle}
+              value={defaultDiscountPercent}
+              onChangeText={setDefaultDiscountPercent}
+              keyboardType="decimal-pad"
+              placeholder="0"
               placeholderTextColor={colors.muted}
             />
 

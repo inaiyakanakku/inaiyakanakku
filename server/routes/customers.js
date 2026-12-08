@@ -43,7 +43,7 @@ export function createCustomersRouter(db, authenticate) {
       let query = `
         SELECT id, public_id, org_record_id, customer_code, display_name, legal_name, phone, email,
                billing_address, shipping_address, customer_type, gstin, gst_registration_status, status,
-               image_url,
+               image_url, default_discount_percent,
                billing_address_line1, billing_address_line2, billing_address_line3, billing_address_line4, billing_address_line5,
                billing_pincode, billing_city, billing_state, billing_country,
                shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
@@ -93,7 +93,7 @@ export function createCustomersRouter(db, authenticate) {
       );
 
       return res.status(200).json({
-        data: serializeRecord(result.rows),
+        data: result.rows.map(serializeCustomer),
         pagination: {
           total: parseInt(countRes.rows[0].total, 10),
           limit: parseInt(limit, 10),
@@ -123,7 +123,7 @@ export function createCustomersRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Customer not found.' } });
       }
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      return res.status(200).json({ data: serializeCustomer(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'FETCH_ERROR', message: 'Failed to fetch customer.' } });
     }
@@ -139,6 +139,25 @@ export function createCustomersRouter(db, authenticate) {
       .join(' ');
     if (cityStatePin) parts.push(cityStatePin);
     return parts.join(', ');
+  };
+
+  const parseDefaultDiscountPercent = (raw) => {
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return { provided: false, value: 0 };
+    }
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 100) {
+      return { error: 'Default discount percentage must be between 0 and 100.' };
+    }
+    return { provided: true, value: Math.round(parsed * 100) / 100 };
+  };
+
+  const serializeCustomer = (row) => {
+    const rec = serializeRecord(row);
+    if (rec && typeof rec === 'object') {
+      rec.default_discount_percent = Number(rec.default_discount_percent ?? 0);
+    }
+    return rec;
   };
 
   // POST /api/v1/customers
@@ -180,7 +199,18 @@ export function createCustomersRouter(db, authenticate) {
       notes,
       imageUrl,
       image_url,
+      defaultDiscountPercent,
+      default_discount_percent,
     } = req.body || {};
+
+    const parsedDiscount = parseDefaultDiscountPercent(
+      defaultDiscountPercent !== undefined ? defaultDiscountPercent : default_discount_percent
+    );
+    if (parsedDiscount.error) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: parsedDiscount.error },
+      });
+    }
 
     const targetImageUrl = imageUrl || image_url || null;
 
@@ -224,6 +254,7 @@ export function createCustomersRouter(db, authenticate) {
           billing_pincode, billing_city, billing_state,
           shipping_address_line1, shipping_address_line2, shipping_address_line3, shipping_address_line4, shipping_address_line5,
           shipping_pincode, shipping_city, shipping_state, image_url,
+          default_discount_percent,
           public_id, org_record_id
         ) VALUES (
           $1, $2, $3, $4, $5, $6,
@@ -232,7 +263,8 @@ export function createCustomersRouter(db, authenticate) {
           $18, $19, $20,
           $21, $22, $23, $24, $25,
           $26, $27, $28, $29,
-          $30, $31
+          $30,
+          $31, $32
         )
         RETURNING *;`,
         [
@@ -265,12 +297,13 @@ export function createCustomersRouter(db, authenticate) {
           shippingCity || null,
           shippingState || null,
           targetImageUrl,
+          parsedDiscount.value,
           publicId,
           orgRecordId,
         ]
       );
 
-      const customer = serializeRecord(result.rows[0]);
+      const customer = serializeCustomer(result.rows[0]);
 
       await recordAudit(db, {
         companyId,
@@ -332,7 +365,21 @@ export function createCustomersRouter(db, authenticate) {
       notes,
       imageUrl,
       image_url,
+      defaultDiscountPercent,
+      default_discount_percent,
     } = req.body || {};
+
+    const rawDiscountInput =
+      defaultDiscountPercent !== undefined ? defaultDiscountPercent : default_discount_percent;
+    const hasDiscountUpdate = rawDiscountInput !== undefined;
+    const parsedDiscount = hasDiscountUpdate
+      ? parseDefaultDiscountPercent(rawDiscountInput)
+      : { provided: false, value: null };
+    if (parsedDiscount.error) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: parsedDiscount.error },
+      });
+    }
 
     const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
     const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
@@ -352,7 +399,7 @@ export function createCustomersRouter(db, authenticate) {
     const effectiveShipping = shippingAddress || (computedShipping || undefined);
 
     try {
-      const lookup = buildRecordLookup(req.params.id, '', 29);
+      const lookup = buildRecordLookup(req.params.id, '', 31);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
@@ -386,8 +433,9 @@ export function createCustomersRouter(db, authenticate) {
              shipping_city = COALESCE($25, shipping_city),
              shipping_state = COALESCE($26, shipping_state),
              image_url = CASE WHEN $27::boolean THEN $28 ELSE image_url END,
+             default_discount_percent = CASE WHEN $29::boolean THEN $30::numeric ELSE default_discount_percent END,
              updated_at = now()
-         WHERE ${lookup.clause} AND company_id = $30
+         WHERE ${lookup.clause} AND company_id = $32
          RETURNING *;`,
         [
           displayName ? displayName.trim() : null,
@@ -418,6 +466,8 @@ export function createCustomersRouter(db, authenticate) {
           shippingState,
           hasImageUpdate,
           targetImageUrl || null,
+          hasDiscountUpdate,
+          hasDiscountUpdate ? parsedDiscount.value : 0,
           lookup.param,
           req.company.id,
         ]
@@ -436,7 +486,7 @@ export function createCustomersRouter(db, authenticate) {
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      return res.status(200).json({ data: serializeCustomer(result.rows[0]) });
     } catch (err) {
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: 'Failed to update customer.' } });
     }
@@ -477,7 +527,7 @@ export function createCustomersRouter(db, authenticate) {
         ipAddress: req.ip,
       });
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      return res.status(200).json({ data: serializeCustomer(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'ARCHIVE_ERROR' } });
     }
@@ -530,7 +580,7 @@ export function createCustomersRouter(db, authenticate) {
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
-      return res.status(200).json({ data: serializeRecord(result.rows[0]) });
+      return res.status(200).json({ data: serializeCustomer(result.rows[0]) });
     } catch (e) {
       return res.status(500).json({ error: { code: 'RESTORE_ERROR' } });
     }

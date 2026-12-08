@@ -7709,5 +7709,19 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Mobile App (`mobile/`)**:
   - Added `onOpenCustomer` wiring in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/App.tsx), [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx), and [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx) so tapping the customer name on an invoice row or detail view switches directly to the Customers tab and opens that customer's detail modal (online or from offline cache) with immediate **Edit** access.
 
+---
+
+## 118. Default Percentage Discount per Customer & Auto-Populated Overall Invoice Discount (`V052`, `src/`, `mobile/`)
+- **Database Migration & API ([`V052__customer_default_discount.sql`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/migrations/V052__customer_default_discount.sql), [`customers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customers.js))**:
+  - Added `default_discount_percent NUMERIC(6, 2) NOT NULL DEFAULT 0` with `0..100` `CHECK` constraint on `customers`.
+  - Updated `POST /api/v1/customers`, `PATCH /api/v1/customers/:id`, `GET /api/v1/customers`, and `GET /api/v1/customers/:id` (`parseDefaultDiscountPercent()`, `serializeCustomer()`) to validate, default to `0`, and return `default_discount_percent`.
+- **Web App (`CustomersView`, `CreateInvoiceView`, `POSBillingView`)**:
+  - Added **Default Discount (%)** input (default `'0'`, `0..100%`) to Customer Create/Edit and Customer Detail screens in [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx) and the quick-customer drawer inside [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx).
+  - Upgraded the Overall Discount row inside [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and [`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx) to support `%` / flat currency toggle (`extraDiscountMode`), automatically switching to `%` and pre-populating the customer's `default_discount_percent` (default `0%`) whenever a customer is selected.
+- **Mobile App (`mobile/`)**:
+  - Added **Default Discount (%)** (default `'0'`) to `CustomerFormModal` in [`QuickForms.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/components/QuickForms.tsx), displayed it in Customer Details in [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx), and wired `applySelectedCustomer()` in [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx) to pre-populate **Overall Bill Discount (%)** automatically on customer selection.
+- **Verification**: Covered by [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts), web `npm run build`, `cd mobile && npx tsc --noEmit`, and `npx expo export --platform android`.
+
+
 
 

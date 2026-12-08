@@ -77,6 +77,7 @@ export interface Customer {
   shipping_city?: string;
   shipping_state?: string;
   customer_type: 'RETAIL' | 'WHOLESALE';
+  default_discount_percent?: number | string;
   gstin?: string;
   pan?: string;
   place_of_supply?: string;
@@ -304,6 +305,7 @@ export function CustomersView({
     phone: '',
     email: '',
     customerType: 'RETAIL' as 'RETAIL' | 'WHOLESALE',
+    defaultDiscountPercent: '0',
     billingAddress: '',
     shippingAddress: '',
     gstin: '',
@@ -546,6 +548,7 @@ const handleEditCustomer = (cust: Customer) => {
     phone: cust.phone || '',
     email: cust.email || '',
     customerType: (cust.customer_type as any) || 'RETAIL',
+    defaultDiscountPercent: String(Number(cust.default_discount_percent ?? 0)),
     billingAddress: cust.billing_address || '',
     shippingAddress: cust.shipping_address || '',
     gstin: cust.gstin || '',
@@ -699,6 +702,10 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
   if (form.gstin && form.gstin.trim().length !== 15) {
     errs.gstin = 'GSTIN must be exactly 15 characters.';
   }
+  const parsedDefaultDiscount = Number(form.defaultDiscountPercent === '' ? 0 : form.defaultDiscountPercent);
+  if (!Number.isFinite(parsedDefaultDiscount) || parsedDefaultDiscount < 0 || parsedDefaultDiscount > 100) {
+    errs.defaultDiscountPercent = 'Default discount must be between 0% and 100%.';
+  }
 
   if (Object.keys(errs).length > 0) {
     setFieldErrors(errs);
@@ -733,6 +740,7 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
 
     const payload = {
       ...form,
+      defaultDiscountPercent: Math.round(parsedDefaultDiscount * 100) / 100,
       imageUrl: form.imageUrl.trim() || null,
       billingAddress: formattedBilling,
       shippingAddress: formattedShipping,
@@ -782,6 +790,7 @@ const handleCreateCustomer = async (e: React.FormEvent) => {
       phone: '',
       email: '',
       customerType: 'RETAIL',
+      defaultDiscountPercent: '0',
       billingAddress: '',
       shippingAddress: '',
       gstin: '',
@@ -927,14 +936,20 @@ if (drawerCustomer && !isCreating) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3 w-full sm:w-auto">
-            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full sm:w-auto">
+            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
               <div className="font-bold text-sm text-foreground mt-0.5">{drawerCustomer.status}</div>
             </div>
-            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[120px]">
+            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
               <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
+            </div>
+            <div className="col-span-2 sm:col-span-1 p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
+              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Default Discount</div>
+              <div className="font-bold text-sm font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+                {Number(drawerCustomer.default_discount_percent ?? 0)}%
+              </div>
             </div>
           </div>
         </div>
@@ -1182,6 +1197,33 @@ if (isCreating) {
                   className={`h-9 text-xs ${fieldErrors.email ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
                 />
                 <InlineError message={fieldErrors.email} />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-foreground">Default Discount (%)</label>
+                <div className="flex">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    placeholder="0"
+                    value={form.defaultDiscountPercent}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      setForm({ ...form, defaultDiscountPercent: e.target.value });
+                      clearFieldError('defaultDiscountPercent');
+                    }}
+                    className={`rounded-r-none h-9 text-xs font-mono ${fieldErrors.defaultDiscountPercent ? 'border-destructive ring-1 ring-destructive/40' : ''}`}
+                  />
+                  <span className="inline-flex items-center px-3 rounded-r-lg border border-l-0 border-input bg-muted text-xs text-muted-foreground font-semibold">
+                    %
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Pre-populates overall invoice discount % when selected (default: 0%).
+                </p>
+                <InlineError message={fieldErrors.defaultDiscountPercent} />
               </div>
             </div>
           </div>

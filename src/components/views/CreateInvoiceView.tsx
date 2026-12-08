@@ -349,6 +349,9 @@ export function CreateInvoiceView({
   const [einvoice, setEinvoice] = useState(() => Boolean(initialInvoice?.einvoice));
 
   // Summary, taxes, charges
+  const [extraDiscountMode, setExtraDiscountMode] = useState<'PERCENT' | 'FLAT'>(() =>
+    initialInvoice ? 'FLAT' : 'PERCENT'
+  );
   const [extraDiscount, setExtraDiscount] = useState<number | ''>(() => {
     return initialInvoice?.extra_discount !== undefined && initialInvoice?.extra_discount !== null ? Number(initialInvoice.extra_discount) : 0;
   });
@@ -380,6 +383,7 @@ export function CreateInvoiceView({
     phone: '',
     email: '',
     customerType: 'RETAIL',
+    defaultDiscountPercent: '0',
     gstin: '',
     companyName: '',
     billingAddress: '',
@@ -952,9 +956,23 @@ export function CreateInvoiceView({
     setProductDropdownOpen(false);
   };
 
+  const applySelectedCustomer = (custObj: any) => {
+    setSelectedCustomer(custObj);
+    if (custObj) {
+      const custDiscountPct = Math.min(
+        100,
+        Math.max(0, Number(custObj.default_discount_percent ?? 0) || 0)
+      );
+      setExtraDiscountMode('PERCENT');
+      setExtraDiscount(custDiscountPct);
+    } else {
+      setExtraDiscountMode('PERCENT');
+      setExtraDiscount(0);
+    }
+  };
+
   // Calculations (GST After Discount, respecting inclusive "with Tax" prices without adding extra GST on top)
   const isInterState = !placeOfSupply.startsWith('33');
-  const extraDiscountNum = Math.max(0, Number(extraDiscount || 0));
   const initialItemTaxBreakdowns = items.map((item) => {
     const qty = Math.max(0, Number(item.quantity || 0));
     const unitPrice = Math.max(0, Number(item.unitPrice || 0));
@@ -983,6 +1001,15 @@ export function CreateInvoiceView({
   });
 
   const hasAnyTaxableItem = isRegisteredGst && initialItemTaxBreakdowns.some((b) => b.rate > 0);
+  const eligiblePreExtraDiscountBase = initialItemTaxBreakdowns.reduce(
+    (acc, b) => acc + (hasAnyTaxableItem ? (b.isTaxInclusive ? b.lineTotal : b.taxableValue) : b.lineTotal),
+    0
+  );
+  const extraDiscountInputNum = Math.max(0, Number(extraDiscount || 0));
+  const extraDiscountNum =
+    extraDiscountMode === 'PERCENT'
+      ? Math.round(eligiblePreExtraDiscountBase * (Math.min(100, extraDiscountInputNum) / 100) * 100) / 100
+      : extraDiscountInputNum;
   let unappliedExtraDiscount = 0;
   const itemTaxBreakdowns = initialItemTaxBreakdowns.map((b) => ({ ...b }));
   if (extraDiscountNum > 0) {
@@ -1117,6 +1144,10 @@ export function CreateInvoiceView({
           phone: newCustomerForm.phone,
           email: newCustomerForm.email,
           customerType: newCustomerForm.customerType,
+          defaultDiscountPercent: Math.min(
+            100,
+            Math.max(0, Number(newCustomerForm.defaultDiscountPercent || 0) || 0)
+          ),
           gstin: newCustomerForm.gstin,
           legalName: newCustomerForm.companyName || newCustomerForm.name,
           imageUrl: newCustomerForm.imageUrl || null,
@@ -1143,13 +1174,14 @@ export function CreateInvoiceView({
       const data = await res.json();
       if (res.ok && data.data) {
         setCustomers((prev) => [data.data, ...prev]);
-        setSelectedCustomer(data.data);
+        applySelectedCustomer(data.data);
         setCustomerDrawerOpen(false);
         setNewCustomerForm({
           name: '',
           phone: '',
           email: '',
           customerType: 'RETAIL',
+          defaultDiscountPercent: '0',
           gstin: '',
           companyName: '',
           billingAddress: '',
@@ -1691,7 +1723,7 @@ export function CreateInvoiceView({
       ewayBill,
       einvoice,
       roundOff: roundOffAmount,
-      extraDiscount: Number(extraDiscount || 0),
+      extraDiscount: extraDiscountNum,
       tdsApplicable,
       tcsApplicable,
     };
@@ -1930,7 +1962,7 @@ export function CreateInvoiceView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setSelectedCustomer(null)}
+                  onClick={() => applySelectedCustomer(null)}
                   className="text-xs text-blue-600 hover:text-blue-800 font-semibold cursor-pointer"
                 >
                   Change
@@ -1971,7 +2003,7 @@ export function CreateInvoiceView({
                               (c.display_name && c.display_name.toLowerCase().includes('walk-in')) ||
                               (c.display_name && c.display_name.toLowerCase().includes('shop'))
                           );
-                          setSelectedCustomer({
+                          applySelectedCustomer({
                             id: walkIn ? walkIn.id : 'SHOP_SALES',
                             display_name: walkIn ? walkIn.display_name : 'Shop Sales',
                             customer_code: walkIn?.customer_code || 'SHOP',
@@ -1979,6 +2011,7 @@ export function CreateInvoiceView({
                             email: walkIn?.email || '',
                             gstin: walkIn?.gstin || '',
                             billing_address: walkIn?.billing_address || '',
+                            default_discount_percent: walkIn?.default_discount_percent ?? 0,
                             customer_type: 'RETAIL',
                             image_url: null,
                           } as any);
@@ -2002,7 +2035,7 @@ export function CreateInvoiceView({
                           <div
                             key={c.id}
                             onClick={() => {
-                              setSelectedCustomer(c);
+                              applySelectedCustomer(c);
                               setCustomerDropdownOpen(false);
                               clearFieldError('customer');
                             }}
@@ -2703,28 +2736,75 @@ export function CreateInvoiceView({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-muted-foreground">
-                    <span>{itemsDiscountTotal > 0 ? 'Extra Discount' : 'Discount'}</span>
-                    <div className="flex items-center gap-1">
-                      <span>- {currencySymbol}</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={extraDiscount}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            setExtraDiscount('');
-                          } else {
-                            const parsed = parseFloat(val);
-                            setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
-                          }
-                        }}
-                        onFocus={(e) => e.target.select()}
-                        className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
-                      />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-muted-foreground gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span>{itemsDiscountTotal > 0 ? 'Overall Discount' : 'Overall Discount'}</span>
+                        <div className="inline-flex rounded border border-border overflow-hidden text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExtraDiscountMode('PERCENT');
+                              setExtraDiscount((prev) => {
+                                const n = Number(prev || 0);
+                                return n > 100 ? 0 : n;
+                              });
+                            }}
+                            className={`px-1.5 py-0.5 font-semibold cursor-pointer ${
+                              extraDiscountMode === 'PERCENT'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            %
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExtraDiscountMode('FLAT')}
+                            className={`px-1.5 py-0.5 font-semibold cursor-pointer ${
+                              extraDiscountMode === 'FLAT'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {currencySymbol}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span>- {extraDiscountMode === 'FLAT' ? currencySymbol : ''}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={extraDiscountMode === 'PERCENT' ? 100 : undefined}
+                          step="any"
+                          aria-label="Overall Discount"
+                          value={extraDiscount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              setExtraDiscount('');
+                            } else {
+                              const parsed = parseFloat(val);
+                              const clamped = isNaN(parsed)
+                                ? ''
+                                : extraDiscountMode === 'PERCENT'
+                                ? Math.min(100, Math.max(0, parsed))
+                                : Math.max(0, parsed);
+                              setExtraDiscount(clamped);
+                            }
+                          }}
+                          onFocus={(e) => e.target.select()}
+                          className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
+                        />
+                        {extraDiscountMode === 'PERCENT' && <span className="font-mono">%</span>}
+                      </div>
                     </div>
+                    {extraDiscountMode === 'PERCENT' && extraDiscountNum > 0 && (
+                      <div className="text-right text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                        - {currencySymbol}{extraDiscountNum.toFixed(2)}
+                      </div>
+                    )}
                   </div>
 
                   <div className="rounded-md border border-border bg-muted/30 p-2 space-y-1">
@@ -2789,28 +2869,75 @@ export function CreateInvoiceView({
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between text-muted-foreground">
-                    <span>Extra Discount</span>
-                    <div className="flex items-center gap-1">
-                      <span>- {currencySymbol}</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        value={extraDiscount}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            setExtraDiscount('');
-                          } else {
-                            const parsed = parseFloat(val);
-                            setExtraDiscount(isNaN(parsed) ? '' : Math.max(0, parsed));
-                          }
-                        }}
-                        onFocus={(e) => e.target.select()}
-                        className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
-                      />
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-muted-foreground gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span>Overall Discount</span>
+                        <div className="inline-flex rounded border border-border overflow-hidden text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExtraDiscountMode('PERCENT');
+                              setExtraDiscount((prev) => {
+                                const n = Number(prev || 0);
+                                return n > 100 ? 0 : n;
+                              });
+                            }}
+                            className={`px-1.5 py-0.5 font-semibold cursor-pointer ${
+                              extraDiscountMode === 'PERCENT'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            %
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setExtraDiscountMode('FLAT')}
+                            className={`px-1.5 py-0.5 font-semibold cursor-pointer ${
+                              extraDiscountMode === 'FLAT'
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-muted/40 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {currencySymbol}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span>- {extraDiscountMode === 'FLAT' ? currencySymbol : ''}</span>
+                        <input
+                          type="number"
+                          min="0"
+                          max={extraDiscountMode === 'PERCENT' ? 100 : undefined}
+                          step="any"
+                          aria-label="Overall Discount"
+                          value={extraDiscount}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '') {
+                              setExtraDiscount('');
+                            } else {
+                              const parsed = parseFloat(val);
+                              const clamped = isNaN(parsed)
+                                ? ''
+                                : extraDiscountMode === 'PERCENT'
+                                ? Math.min(100, Math.max(0, parsed))
+                                : Math.max(0, parsed);
+                              setExtraDiscount(clamped);
+                            }
+                          }}
+                          onFocus={(e) => e.target.select()}
+                          className="w-16 h-6 px-1.5 text-right rounded border border-border bg-muted/40 font-mono text-xs focus:ring-1 focus:ring-primary focus:outline-none"
+                        />
+                        {extraDiscountMode === 'PERCENT' && <span className="font-mono">%</span>}
+                      </div>
                     </div>
+                    {extraDiscountMode === 'PERCENT' && extraDiscountNum > 0 && (
+                      <div className="text-right text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                        - {currencySymbol}{extraDiscountNum.toFixed(2)}
+                      </div>
+                    )}
                   </div>
 
                   {/* GST Tax Breakdown */}
@@ -3293,6 +3420,26 @@ export function CreateInvoiceView({
                     <option value="WHOLESALE">Wholesale / Trade Client</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-foreground block mb-1">Default Discount (%)</label>
+                <div className="flex">
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    placeholder="0"
+                    value={newCustomerForm.defaultDiscountPercent}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setNewCustomerForm({ ...newCustomerForm, defaultDiscountPercent: e.target.value })}
+                    className="rounded-r-none font-mono text-xs"
+                  />
+                  <span className="inline-flex items-center px-3 rounded-r-lg border border-l-0 border-input bg-muted text-xs text-muted-foreground font-semibold">
+                    %
+                  </span>
                 </div>
               </div>
 

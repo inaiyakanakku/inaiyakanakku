@@ -494,6 +494,10 @@ export function CatalogScreen({
                 {tab === 'customers' ? (
                   <>
                     <DetailRow label="Customer Type" value={detailItem.customer_type || 'RETAIL'} />
+                    <DetailRow
+                      label="Default Discount"
+                      value={`${Number(detailItem.default_discount_percent ?? 0)}%`}
+                    />
                     <DetailRow label="Phone" value={detailItem.phone || '—'} />
                     <DetailRow label="Email" value={detailItem.email || '—'} />
                     <DetailRow label="GSTIN" value={detailItem.gstin || '—'} />
