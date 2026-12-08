@@ -47,6 +47,11 @@ import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { DatePicker } from '@/components/ui/date-picker';
 import { getCurrencySymbol } from '@/lib/utils';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
+import {
+  formatSequenceNumber,
+  readCachedInvoiceSequence,
+  writeCachedInvoiceSequence,
+} from '@/lib/invoiceSequenceCache';
 
 export interface InvoiceItem {
   id: string;
@@ -241,17 +246,23 @@ export function CreateInvoiceView({
   const [loadingInitial, setLoadingInitial] = useState(true);
 
   // Invoice header states
+  const initialCachedSeq = !initialInvoice ? readCachedInvoiceSequence(companyId) : null;
   const [invoiceType, setInvoiceType] = useState<'Regular' | 'Bill of Supply' | 'Export'>('Regular');
+  const [sequenceReady, setSequenceReady] = useState<boolean>(() =>
+    Boolean(initialInvoice?.invoice_number || initialCachedSeq)
+  );
   const [invoiceSequencePrefix, setInvoiceSequencePrefix] = useState<string>(() => {
     if (initialInvoice?.invoice_number) return '';
-    return `INV-${new Date().getFullYear()}-`;
+    return initialCachedSeq?.prefix ?? '';
   });
   const [invoiceNumberSequence, setInvoiceNumberSequence] = useState(() => {
     if (initialInvoice?.invoice_number) {
       const match = String(initialInvoice.invoice_number).match(/(\d+)$/);
       return match ? match[1] : '1';
     }
-    return '0001';
+    return initialCachedSeq
+      ? formatSequenceNumber(initialCachedSeq.nextNumber, initialCachedSeq.paddingWidth)
+      : '';
   });
   const [invoiceNumberEdited, setInvoiceNumberEdited] = useState(false);
   const [editableInvoiceNumber, setEditableInvoiceNumber] = useState(() => {
@@ -795,8 +806,11 @@ export function CreateInvoiceView({
               const seqJson = await seqRes.json();
               const invSeq = (seqJson.data || []).find((s: any) => s.document_type === 'INVOICE' && s.active !== false);
               if (invSeq) {
-                const width = Math.max(1, Number(invSeq.padding_width) || 4);
-                const nextStr = String(invSeq.next_number ?? 1).padStart(width, '0');
+                const cached = writeCachedInvoiceSequence(companyId, invSeq);
+                const nextStr = formatSequenceNumber(
+                  cached?.nextNumber ?? Number(invSeq.next_number ?? 1),
+                  cached?.paddingWidth ?? Number(invSeq.padding_width ?? 4)
+                );
                 setInvoiceSequencePrefix(invSeq.prefix ?? 'INV-');
                 setInvoiceNumberSequence(nextStr);
                 setInvoiceNumberEdited(false);
@@ -804,6 +818,8 @@ export function CreateInvoiceView({
             }
           } catch (seqErr) {
             console.warn('Failed to load invoice sequence preview:', seqErr);
+          } finally {
+            setSequenceReady(true);
           }
         }
       } catch (err) {
@@ -821,12 +837,16 @@ export function CreateInvoiceView({
       const detail = (evt as CustomEvent<{ documentType?: string; sequence?: any }>)?.detail;
       if (detail?.documentType !== 'INVOICE' || !detail?.sequence) return;
       const seq = detail.sequence;
-      const width = Math.max(1, Number(seq.padding_width) || 4);
-      const nextStr = String(seq.next_number ?? 1).padStart(width, '0');
+      const cached = writeCachedInvoiceSequence(companyId, seq);
+      const nextStr = formatSequenceNumber(
+        cached?.nextNumber ?? Number(seq.next_number ?? 1),
+        cached?.paddingWidth ?? Number(seq.padding_width ?? 4)
+      );
       setInvoiceSequencePrefix(seq.prefix ?? 'INV-');
       if (!invoiceNumberEdited) {
         setInvoiceNumberSequence(nextStr);
       }
+      setSequenceReady(true);
     };
     window.addEventListener('document-sequence-updated', onSequenceUpdated);
     return () => window.removeEventListener('document-sequence-updated', onSequenceUpdated);
@@ -1747,6 +1767,15 @@ export function CreateInvoiceView({
       }
 
       const num = data.data?.invoice_number || initialInvoice?.invoice_number || '';
+      if (!isEditMode && companyId && !invoiceNumberEdited) {
+        const curSeq = readCachedInvoiceSequence(companyId);
+        if (curSeq) {
+          writeCachedInvoiceSequence(companyId, {
+            ...curSeq,
+            nextNumber: curSeq.nextNumber + 1,
+          });
+        }
+      }
       const successMsg = isEditMode
         ? (num ? `Invoice ${num} updated successfully!` : 'Invoice updated successfully!')
         : (num ? `Invoice ${num} saved successfully!` : 'Invoice saved successfully!');
@@ -1798,45 +1827,53 @@ export function CreateInvoiceView({
               <h1 className="text-base font-bold text-foreground">
                 {isEditMode ? 'Edit Invoice' : 'Create Invoice'}
               </h1>
-              {isEditMode ? (
-                <div className="flex items-center bg-muted/80 border border-border/80 focus-within:border-primary focus-within:ring-1 focus-within:ring-primary/40 px-2 py-0.5 rounded-md text-xs font-mono font-bold text-foreground transition-colors">
-                  <input
-                    type="text"
-                    value={editableInvoiceNumber}
-                    onChange={(e) => {
-                      setEditableInvoiceNumber(e.target.value);
-                      setInvoiceNumberEdited(true);
-                      clearFieldError('invoiceNumber');
-                    }}
-                    placeholder="INV-0001"
-                    aria-label="Invoice Number"
-                    title="Edit invoice number (does not alter auto-sequence for future invoices)"
-                    className="min-w-[6rem] bg-transparent text-left focus:outline-none px-0.5"
-                    style={{ width: `${Math.max(8, String(editableInvoiceNumber || '').length + 1)}ch` }}
-                  />
-                </div>
-              ) : (
-                <div className="hidden sm:flex items-center bg-muted/80 border border-border/60 px-2 py-0.5 rounded-md text-xs font-mono font-semibold text-foreground">
-                  <span>{invoiceSequencePrefix}</span>
-                  <input
-                    type="text"
-                    value={invoiceNumberSequence}
-                    onChange={(e) => {
-                      setInvoiceNumberSequence(e.target.value);
-                      setInvoiceNumberEdited(true);
-                    }}
-                    title="Auto-allocated from Document Sequences on save (edit only to override manually)"
-                    className="min-w-[3rem] bg-transparent text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
-                    style={{ width: `${Math.max(4, String(invoiceNumberSequence || '').length + 1)}ch` }}
-                  />
-                </div>
-              )}
             </div>
             <p className="text-[11px] text-muted-foreground font-medium uppercase tracking-wider">{companyName}</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 flex-wrap justify-end">
+          <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-muted border border-border">
+            <span className="text-xs text-muted-foreground font-medium">Invoice #:</span>
+            {isEditMode ? (
+              <input
+                type="text"
+                value={editableInvoiceNumber}
+                onChange={(e) => {
+                  setEditableInvoiceNumber(e.target.value);
+                  setInvoiceNumberEdited(true);
+                  clearFieldError('invoiceNumber');
+                }}
+                placeholder="INV-0001"
+                aria-label="Invoice Number"
+                title="Edit invoice number (does not alter auto-sequence for future invoices)"
+                className="bg-transparent text-sm font-bold font-mono text-foreground text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
+                style={{ width: `${Math.max(8, String(editableInvoiceNumber || '').length + 1)}ch` }}
+              />
+            ) : !sequenceReady ? (
+              <span
+                aria-label="Loading invoice number"
+                className="inline-block h-5 w-20 rounded bg-muted-foreground/20 animate-pulse"
+              />
+            ) : (
+              <div className="flex items-center text-sm font-bold font-mono text-foreground">
+                <span>{invoiceSequencePrefix}</span>
+                <input
+                  type="text"
+                  value={invoiceNumberSequence}
+                  onChange={(e) => {
+                    setInvoiceNumberSequence(e.target.value);
+                    setInvoiceNumberEdited(true);
+                  }}
+                  aria-label="Invoice Number Sequence"
+                  title="Auto-allocated from Document Sequences on save (edit only to override manually)"
+                  className="bg-transparent text-sm font-bold font-mono text-foreground text-left focus:outline-none focus:ring-1 focus:ring-primary rounded px-0.5"
+                  style={{ width: `${Math.max(4, String(invoiceNumberSequence || '').length + 1)}ch` }}
+                />
+              </div>
+            )}
+          </div>
+
           <div className="flex items-center gap-2 px-3 py-1 rounded-md bg-muted border border-border">
             <span className="text-xs text-muted-foreground font-medium">Total payable:</span>
             <span className="text-sm font-bold font-mono text-blue-600 dark:text-primary">

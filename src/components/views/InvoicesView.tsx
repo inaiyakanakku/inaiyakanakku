@@ -60,6 +60,7 @@ import { DatePicker } from '@/components/ui/date-picker';
 import { CreateInvoiceView } from './CreateInvoiceView';
 import { InvoiceDetailView } from './InvoiceDetailView';
 import { POSBillingView } from './POSBillingView';
+import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
@@ -636,7 +637,21 @@ export function InvoicesView({
         }
       })
       .catch(() => {});
-  }, [token]);
+
+    if (token && companyId) {
+      fetch(`/api/v1/companies/${companyId}/sequences`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          const invSeq = (json?.data || []).find(
+            (s: any) => s.document_type === 'INVOICE' && s.active !== false
+          );
+          if (invSeq) writeCachedInvoiceSequence(companyId, invSeq);
+        })
+        .catch(() => {});
+    }
+  }, [token, companyId]);
 
   // Open invoice preview modal and fetch complete line items if needed
   const handleOpenPreview = async (inv: Invoice, targetTemplateId?: string) => {

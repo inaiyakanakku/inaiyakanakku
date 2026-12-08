@@ -7722,6 +7722,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Added **Default Discount (%)** (default `'0'`) to `CustomerFormModal` in [`QuickForms.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/components/QuickForms.tsx), displayed it in Customer Details in [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx), and wired `applySelectedCustomer()` in [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx) to pre-populate **Overall Bill Discount (%)** automatically on customer selection.
 - **Verification**: Covered by [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts), web `npm run build`, `cd mobile && npx tsc --noEmit`, and `npx expo export --platform android`.
 
+---
+
+## 119. Flicker-Free Invoice Number Pill Before `Total payable:` (`CreateInvoiceView`, `invoiceSequenceCache`)
+- **Problem**: `CreateInvoiceView` previously initialized its invoice number badge to a hardcoded `INV-<year>-0001` string next to the page title and then swapped to the tenant's configured document sequence format ~200ms later once `/api/v1/companies/:companyId/sequences` resolved, causing a visible number glitch on load.
+- **Fix ([`invoiceSequenceCache.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/invoiceSequenceCache.ts), [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+  - Moved the editable **Invoice #:** pill directly **before** the **Total payable:** pill in the sticky top header with identical container sizing, padding (`px-3 py-1 rounded-md bg-muted border border-border`), label size (`text-xs`), and value size (`text-sm font-bold font-mono`).
+  - Added per-company `localStorage` caching (`readCachedInvoiceSequence()` / `writeCachedInvoiceSequence()`) warmed on app boot (`App.tsx`), `InvoicesView` mount, sequence edits, and invoice creation so the exact configured sequence prefix and next number render immediately on frame 1 without flashing a wrong placeholder (showing a matching `animate-pulse` placeholder only if no cache exists yet).
+
+
 
 
 

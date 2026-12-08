@@ -142,6 +142,7 @@ import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_
 import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
 
 interface User {
   id: string;
@@ -1511,7 +1512,6 @@ export default function App() {
     } else if (currentTab === 'settings') {
       loadCompanyProfile(token);
       loadGstProfile(token);
-      loadSequences(token);
       loadAuditEvents(token);
     } else if (currentTab === 'users') {
       loadMembers(token);
@@ -1525,8 +1525,9 @@ export default function App() {
     } else if (currentTab === 'health') {
       probeHealth();
     }
-    // Refresh notifications count & recent items
+    // Refresh notifications count & recent items, plus keep invoice sequence cache warm
     loadNotifications(token);
+    loadSequences(token);
   }, [currentTab, token, user?.id, activeCompany?.id]);
 
   // Keep sequences synced when updated from DocumentSettingsModal
@@ -2078,6 +2079,10 @@ export default function App() {
         const json = await res.json();
         const rows = json.data || [];
         setSequences(rows);
+        const invSeqCacheTarget = rows.find((s: any) => s.document_type === 'INVOICE' && s.active !== false);
+        if (invSeqCacheTarget) {
+          writeCachedInvoiceSequence(activeCompany.id, invSeqCacheTarget);
+        }
         if (rows.length > 0) {
           const targetType = preferredType || seqForm?.documentType || 'INVOICE';
           const matchedSeq = rows.find((s: any) => s.document_type === targetType);
