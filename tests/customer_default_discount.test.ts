@@ -234,4 +234,43 @@ describe('Customer Default Discount Percentage (V052)', () => {
     expect(invRes.status).toBe(201);
     expect(Number(invRes.data.grand_total)).toBe(1384);
   });
+
+  it('preserves fractional quantities (< 1) in quotations and converts to invoice accurately', async () => {
+    const quoRes = await api('/quotations', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        customerName: 'Quotation Weight Buyer',
+        placeOfSupply: '33-Tamil Nadu',
+        extraDiscount: 0,
+        roundOff: true,
+        items: [
+          {
+            productName: 'Pure Honey 1KG',
+            unit: 'KG',
+            quantity: 0.5,
+            unitPrice: 1125,
+            taxPercent: 0,
+            isTaxInclusive: false,
+            discountPercent: 0,
+          },
+        ],
+      },
+    });
+    expect(quoRes.status).toBe(201);
+    expect(Number(quoRes.data.grand_total)).toBe(563);
+    const items = Array.isArray(quoRes.data.items)
+      ? quoRes.data.items
+      : JSON.parse(quoRes.data.items || '[]');
+    expect(Number(items[0].quantity)).toBe(0.5);
+
+    const convRes = await api(`/quotations/${quoRes.data.id}/convert`, {
+      method: 'POST',
+      token,
+      companyId,
+    });
+    expect(convRes.status).toBe(200);
+    expect(Number(convRes.data.invoice.grand_total)).toBe(563);
+  });
 });

@@ -59,7 +59,7 @@ export interface InvoiceItem {
   productName: string;
   description?: string;
   hsnSac?: string;
-  quantity: number | '';
+  quantity: number | string;
   unit: string;
   unitPrice: number | '';
   sellingPrice?: number;
@@ -161,7 +161,7 @@ function parseInvoiceItems(raw: any): InvoiceItem[] {
   }
   if (!Array.isArray(parsed)) return [];
   return parsed.map((it: any, idx: number) => {
-    const q = it.quantity === '' || it.quantity === undefined ? 1 : Number(it.quantity);
+    const q = it.quantity === '' || it.quantity === undefined || it.quantity === null ? 1 : Number(it.quantity);
     const p = it.unitPrice === '' || it.unitPrice === undefined ? Number(it.unit_price ?? it.rate ?? it.selling_price ?? 0) : Number(it.unitPrice);
     const d = it.discountPercent === '' || it.discountPercent === undefined ? Number(it.discount_percent ?? it.discount ?? 0) : Number(it.discountPercent);
     const sub = (isNaN(q) ? 0 : q) * (isNaN(p) ? 0 : p);
@@ -343,7 +343,7 @@ export function CreateInvoiceView({
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
   const [stagedProduct, setStagedProduct] = useState<any | null>(null);
-  const [quickQty, setQuickQty] = useState<number | ''>(1);
+  const [quickQty, setQuickQty] = useState<number | string>(1);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [bulkDiscount, setBulkDiscount] = useState<number | ''>('');
 
@@ -2374,17 +2374,18 @@ export function CreateInvoiceView({
 
               <input
                 ref={quickQtyInputRef}
-                type="number"
-                min="0.01"
-                step="any"
+                type="text"
+                inputMode="decimal"
                 value={quickQty}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  if (val === '') {
-                    setQuickQty('');
-                  } else {
-                    const num = parseFloat(val);
-                    setQuickQty(isNaN(num) ? '' : num);
+                  const val = e.target.value.trim();
+                  if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                    setQuickQty(val);
+                  }
+                }}
+                onBlur={() => {
+                  if (quickQty !== '' && Number.isFinite(Number(quickQty)) && Number(quickQty) > 0) {
+                    setQuickQty(Number(quickQty));
                   }
                 }}
                 onKeyDown={(e) => {
@@ -2540,17 +2541,22 @@ export function CreateInvoiceView({
                     <td className="py-2 px-2.5">
                       <div className="flex items-center gap-1">
                         <input
-                          type="number"
-                          min="0.01"
-                          step="any"
+                          type="text"
+                          inputMode="decimal"
                           value={item.quantity}
                           onChange={(e) => {
-                            const val = e.target.value;
-                            if (val === '') {
-                              updateItem(idx, { quantity: '' });
-                            } else {
-                              const parsed = parseFloat(val);
-                              updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
+                            const val = e.target.value.trim();
+                            if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                              updateItem(idx, { quantity: val });
+                            }
+                          }}
+                          onBlur={() => {
+                            if (
+                              item.quantity !== '' &&
+                              Number.isFinite(Number(item.quantity)) &&
+                              Number(item.quantity) > 0
+                            ) {
+                              updateItem(idx, { quantity: Number(item.quantity) });
                             }
                           }}
                           onFocus={(e) => e.target.select()}

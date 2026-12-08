@@ -56,7 +56,7 @@ export interface QuotationItem {
   productName: string;
   description?: string;
   hsnSac?: string;
-  quantity: number | '';
+  quantity: number | string;
   unit: string;
   unitPrice: number | '';
   taxPercent: number;
@@ -745,6 +745,12 @@ export function QuotationsView({
       }, 150);
       return;
     }
+    if (items.some((it) => !(Number(it.quantity) > 0))) {
+      const msg = 'Every quotation item must have a quantity greater than 0.';
+      setErrorMessage(msg);
+      notifyError(msg);
+      return;
+    }
 
     setSavingQuotation(true);
     setErrorMessage(null);
@@ -757,7 +763,7 @@ export function QuotationsView({
       status,
       items: items.map((it) => ({
         ...it,
-        quantity: Math.max(1, Number(it.quantity) || 1),
+        quantity: Number(it.quantity),
         unitPrice: Math.max(0, Number(it.unitPrice) || 0),
         discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
         isTaxInclusive: Boolean(it.isTaxInclusive),
@@ -1339,17 +1345,22 @@ export function QuotationsView({
                     </td>
                     <td className="py-2 px-3">
                       <Input
-                        type="number"
-                        min="0.01"
-                        step="any"
+                        type="text"
+                        inputMode="decimal"
                         value={item.quantity}
                         onChange={(e) => {
-                          const val = e.target.value;
-                          if (val === '') {
-                            updateItem(idx, { quantity: '' });
-                          } else {
-                            const parsed = parseFloat(val);
-                            updateItem(idx, { quantity: isNaN(parsed) ? '' : parsed });
+                          const val = e.target.value.trim();
+                          if (val === '' || /^\d*\.?\d*$/.test(val)) {
+                            updateItem(idx, { quantity: val });
+                          }
+                        }}
+                        onBlur={() => {
+                          if (
+                            item.quantity !== '' &&
+                            Number.isFinite(Number(item.quantity)) &&
+                            Number(item.quantity) > 0
+                          ) {
+                            updateItem(idx, { quantity: Number(item.quantity) });
                           }
                         }}
                         onFocus={(e) => e.target.select()}

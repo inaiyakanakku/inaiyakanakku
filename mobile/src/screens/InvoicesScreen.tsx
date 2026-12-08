@@ -1752,7 +1752,7 @@ export function InvoicesScreen({
                     ]}
                     value={qtyInput}
                     onChangeText={setQtyInput}
-                    keyboardType="numeric"
+                    keyboardType="decimal-pad"
                   />
                 </View>
                 <View style={styles.col}>
