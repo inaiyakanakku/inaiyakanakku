@@ -1098,12 +1098,13 @@ export function InvoicesScreen({
                   </View>
                   {onOpenCustomer ? (
                     <TouchableOpacity
-                      onPress={() =>
+                      onPress={(e) => {
+                        e?.stopPropagation?.();
                         onOpenCustomer(
                           item.customer_org_record_id || item.customer_public_id || item.customer_id,
                           item.customer_name
-                        )
-                      }
+                        );
+                      }}
                       style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 2 }}
                       hitSlop={{ top: 4, bottom: 4, left: 2, right: 6 }}
                     >

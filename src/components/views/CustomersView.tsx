@@ -154,8 +154,18 @@ export function CustomersView({
       ? routeParts[2]
       : routeParts[1]
     : null;
+  const hashDetailId =
+    isRouteCustomer &&
+    !isHashCreate &&
+    !isHashEdit &&
+    routeParts[1]
+      ? routeParts[1]
+      : null;
   const [isCreating, setIsCreating] = useState(Boolean(initialCreate || isHashCreate || isHashEdit));
   const [editingCustomerId, setEditingCustomerId] = useState<string | null>(hashEditId || null);
+  const [loadingDeepLinkCustomer, setLoadingDeepLinkCustomer] = useState(
+    Boolean((hashDetailId || initialCustomerId) && !initialCreate && !isHashCreate && !isHashEdit)
+  );
 
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
@@ -215,64 +225,78 @@ export function CustomersView({
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let active = true;
     const syncFromLocation = () => {
       const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
         (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
       const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
-      if (parts.length === 0) return;
+      const first = parts[0]?.toLowerCase();
+      const targetDetailId =
+        (first === 'customers' || first === 'customer') && parts[1]
+          ? parts[1]
+          : initialCustomerId || null;
 
-      const first = parts[0].toLowerCase();
-      if (first !== 'customers' && first !== 'customer') return;
-
-      if (parts[1] === 'create' || parts[1] === 'new') {
+      if ((first === 'customers' || first === 'customer') && (parts[1] === 'create' || parts[1] === 'new')) {
         setIsCreating(true);
         setEditingCustomerId(null);
-      } else if (parts[1] === 'edit' && parts[2]) {
+        setLoadingDeepLinkCustomer(false);
+      } else if ((first === 'customers' || first === 'customer') && parts[1] === 'edit' && parts[2]) {
         setIsCreating(true);
         setEditingCustomerId(parts[2]);
         setDrawerCustomer(null);
-      } else if (parts[1]) {
-        const id = parts[1];
-        if (parts[2] === 'edit') {
+        setLoadingDeepLinkCustomer(false);
+      } else if (targetDetailId) {
+        if ((first === 'customers' || first === 'customer') && parts[2] === 'edit') {
           setIsCreating(true);
-          setEditingCustomerId(id);
+          setEditingCustomerId(targetDetailId);
           setDrawerCustomer(null);
+          setLoadingDeepLinkCustomer(false);
         } else {
           setIsCreating(false);
           setEditingCustomerId(null);
           const found = customers.find(
             (c) =>
-              String(c.id) === String(id) ||
-              String((c as any).org_record_id) === String(id) ||
-              String((c as any).public_id) === String(id)
+              String(c.id) === String(targetDetailId) ||
+              String((c as any).org_record_id) === String(targetDetailId) ||
+              String((c as any).public_id) === String(targetDetailId)
           );
           if (found) {
             setDrawerCustomer(found);
-          } else {
-            fetch(`/api/v1/customers/${id}`, {
+            setLoadingDeepLinkCustomer(false);
+          } else if (token) {
+            setLoadingDeepLinkCustomer(true);
+            fetch(`/api/v1/customers/${encodeURIComponent(String(targetDetailId))}`, {
               headers: {
                 Authorization: `Bearer ${token}`,
                 ...(companyId ? { 'X-Company-Id': companyId } : {}),
               },
             })
-              .then((r) => r.json())
-              .then((d) => { if (d.data) setDrawerCustomer(d.data); })
-              .catch(() => { });
+              .then((r) => (r.ok ? r.json() : null))
+              .then((d) => {
+                if (active && d?.data) setDrawerCustomer(d.data);
+              })
+              .catch(() => { })
+              .finally(() => {
+                if (active) setLoadingDeepLinkCustomer(false);
+              });
           }
         }
-      } else {
+      } else if (first === 'customers' || first === 'customer') {
         setIsCreating(false);
         setEditingCustomerId(null);
+        setDrawerCustomer(null);
+        setLoadingDeepLinkCustomer(false);
       }
     };
     window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', syncFromLocation);
     syncFromLocation();
     return () => {
+      active = false;
       window.removeEventListener('popstate', syncFromLocation);
       window.removeEventListener('hashchange', syncFromLocation);
     };
-  }, []);
+  }, [token, companyId, initialCustomerId]);
   const [saving, setSaving] = useState(false);
   const [sameAsBilling, setSameAsBilling] = useState(true);
 
@@ -398,7 +422,10 @@ export function CustomersView({
       params.append('limit', '1000');
 
       const res = await fetch(`/api/v1/customers?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(companyId ? { 'X-Company-Id': companyId } : {}),
+        },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error?.message || 'Failed to load customers');
@@ -582,7 +609,12 @@ const handleEditCustomer = (cust: Customer) => {
 // Auto-populate form when editingCustomerId is present from URL / reload
 useEffect(() => {
   if (!editingCustomerId) return;
-  const cust = customers.find((c) => c.id === editingCustomerId);
+  const cust = customers.find(
+    (c) =>
+      String(c.id) === String(editingCustomerId) ||
+      String((c as any).org_record_id) === String(editingCustomerId) ||
+      String((c as any).public_id) === String(editingCustomerId)
+  );
   if (cust) {
     if (form.customerCode !== cust.customer_code || form.displayName !== cust.display_name) {
       handleEditCustomer(cust);
@@ -832,6 +864,17 @@ const handleFetchGSTIN = () => {
   }
   void appAlert({ title: 'GSTIN Validated', message: `GSTIN Validated for State Code: ${stateCode}, PAN: ${pan}`, variant: 'success' });
 };
+
+if (loadingDeepLinkCustomer && !drawerCustomer && !isCreating) {
+  return (
+    <div className="min-h-screen bg-background flex items-center justify-center p-8">
+      <div className="text-center space-y-2 text-muted-foreground">
+        <RefreshCw className="h-6 w-6 animate-spin mx-auto text-primary" />
+        <p className="text-xs font-medium">Loading customer details...</p>
+      </div>
+    </div>
+  );
+}
 
 // -------------------------------------------------------------
 // FULL PAGE CUSTOMER DETAIL SCREEN (INSTEAD OF RIGHT PANEL)

@@ -25,6 +25,7 @@ import {
   FileCode,
   Layers,
   Loader2,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -2196,7 +2197,30 @@ export function InvoicePreviewModal({
                             <div className="font-bold text-[10px] text-slate-500 uppercase tracking-wide">
                               Customer Details:
                             </div>
-                            <div className="font-bold text-xs text-slate-900">{customerName}</div>
+                            {(() => {
+                              const rawCustId =
+                                invoice.customer_org_record_id ||
+                                invoice.customer_public_id ||
+                                invoice.customer_id;
+                              const hasCustLink =
+                                Boolean(rawCustId) &&
+                                !['SHOP_SALES', 'EXISTING_CUST'].includes(String(rawCustId));
+                              if (hasCustLink) {
+                                return (
+                                  <a
+                                    href={`#/customers/${encodeURIComponent(String(rawCustId))}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Open customer details in new tab"
+                                    className="inline-flex items-center gap-1 font-bold text-xs text-slate-900 hover:text-primary hover:underline"
+                                  >
+                                    <span>{customerName}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                                  </a>
+                                );
+                              }
+                              return <div className="font-bold text-xs text-slate-900">{customerName}</div>;
+                            })()}
                             {(billingAddress || customerPhone || customerGstin) && (
                               <div className="text-[10px] text-slate-600">
                                 {billingAddress && (

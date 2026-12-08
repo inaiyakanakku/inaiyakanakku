@@ -302,6 +302,8 @@ export function CreateInvoiceView({
     if (!initialInvoice) return null;
     return {
       id: initialInvoice.customer_id || (initialInvoice.customer_name ? 'EXISTING_CUST' : null),
+      org_record_id: initialInvoice.customer_org_record_id || undefined,
+      public_id: initialInvoice.customer_public_id || undefined,
       display_name: initialInvoice.customer_name || '',
       name: initialInvoice.customer_name || '',
       phone: initialInvoice.customer_phone || initialInvoice.phone || '',
@@ -566,6 +568,8 @@ export function CreateInvoiceView({
             if (json.data.customer_name && !selectedCustomer) {
               setSelectedCustomer({
                 id: json.data.customer_id || 'EXISTING_CUST',
+                org_record_id: json.data.customer_org_record_id || undefined,
+                public_id: json.data.customer_public_id || undefined,
                 display_name: json.data.customer_name,
                 phone: json.data.customer_phone || '',
                 email: json.data.customer_email || '',
@@ -1985,9 +1989,34 @@ export function CreateInvoiceView({
                     </div>
                   )}
                   <div>
-                    <div className="font-bold text-xs text-blue-950 dark:text-blue-200">
-                      {selectedCustomer.display_name}
-                    </div>
+                    {(() => {
+                      const rawCustId =
+                        selectedCustomer.org_record_id ||
+                        selectedCustomer.public_id ||
+                        selectedCustomer.id;
+                      const hasValidCustLink =
+                        Boolean(rawCustId) &&
+                        !['SHOP_SALES', 'EXISTING_CUST'].includes(String(rawCustId));
+                      if (hasValidCustLink) {
+                        return (
+                          <a
+                            href={`#/customers/${encodeURIComponent(String(rawCustId))}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Open customer details in new tab"
+                            className="inline-flex items-center gap-1 font-bold text-xs text-blue-950 dark:text-blue-200 hover:text-primary hover:underline transition-colors"
+                          >
+                            <span>{selectedCustomer.display_name}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                          </a>
+                        );
+                      }
+                      return (
+                        <div className="font-bold text-xs text-blue-950 dark:text-blue-200">
+                          {selectedCustomer.display_name}
+                        </div>
+                      );
+                    })()}
                     <div className="text-[11px] text-blue-800 dark:text-blue-300">
                       {selectedCustomer.phone} {selectedCustomer.email ? `• ${selectedCustomer.email}` : ''}
                     </div>
