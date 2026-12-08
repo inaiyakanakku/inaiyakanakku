@@ -76,8 +76,8 @@ export interface Product {
   category_id?: string;
   category_name?: string;
   name: string;
-  sku: string;
-  hsn_sac?: string;
+  sku?: string | null;
+  hsn_sac?: string | null;
   measurement_type: 'WEIGHT' | 'VOLUME' | 'QUANTITY';
   sale_status: 'AVAILABLE' | 'UNAVAILABLE' | 'ARCHIVED';
   tax_rate: string | number;
@@ -116,6 +116,32 @@ const PRODUCT_COLUMNS: ColumnDefinition[] = [
   { key: 'sale_status', label: 'Status', defaultVisible: true },
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
+
+/**
+ * Filters catalog products by search text (safely handling nullable SKU/HSN/name/category fields),
+ * category pill selection, and optional saved view criteria.
+ */
+export function filterProductsList(
+  products: Product[],
+  search: string,
+  selectedCategory: string = 'ALL',
+  activeSavedView?: { criteria?: any } | null
+): Product[] {
+  const q = String(search || '').trim().toLowerCase();
+  return (products || []).filter((p) => {
+    if (activeSavedView && !evaluateRecordAgainstCriteria(p, activeSavedView.criteria, 'PRODUCTS')) {
+      return false;
+    }
+    const matchesSearch =
+      q === '' ||
+      String(p?.name ?? '').toLowerCase().includes(q) ||
+      String(p?.sku ?? '').toLowerCase().includes(q) ||
+      String(p?.hsn_sac ?? '').toLowerCase().includes(q) ||
+      String(p?.category_name ?? '').toLowerCase().includes(q);
+    const matchesCat = selectedCategory === 'ALL' || p?.category_id === selectedCategory;
+    return matchesSearch && matchesCat;
+  });
+}
 
 export function ProductsView({
   token,
@@ -705,17 +731,10 @@ export function ProductsView({
   };
 
   // Filtered products list
-  const filteredProducts = products.filter((p) => {
-    if (activeSavedView && !evaluateRecordAgainstCriteria(p, activeSavedView.criteria, 'PRODUCTS')) {
-      return false;
-    }
-    const matchesSearch =
-      search === '' ||
-      p.name.toLowerCase().includes(search.toLowerCase()) ||
-      p.sku.toLowerCase().includes(search.toLowerCase());
-    const matchesCat = selectedCategory === 'ALL' || p.category_id === selectedCategory;
-    return matchesSearch && matchesCat;
-  });
+  const filteredProducts = useMemo(
+    () => filterProductsList(products, search, selectedCategory, activeSavedView),
+    [products, search, selectedCategory, activeSavedView]
+  );
 
   const {
     page: prodPage,
@@ -1026,7 +1045,7 @@ export function ProductsView({
                   size="sm"
                   dot
                 >
-                  {drawerProduct.sale_status.toLowerCase()}
+                  {String(drawerProduct.sale_status || 'AVAILABLE').toLowerCase()}
                 </Badge>
                 {drawerProduct.sku && (
                   <Badge tone="outline" className="font-mono text-[10px] hidden sm:inline-flex">

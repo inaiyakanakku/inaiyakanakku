@@ -7759,6 +7759,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Updated [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js) (`POST /` and `PUT /:id`), [`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js) (resolving payable amount first), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js) (stale `upi://...am=...` detection + attribute-order-independent `<img>` replacement), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx), and removed the hardcoded `amount: "1260.00"` seed from [`update_bank_details_db.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/scripts/update_bank_details_db.js).
   - Added regression coverage in [`upi_verification_and_dynamic_qr.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/upi_verification_and_dynamic_qr.test.ts).
 
+---
+
+## 123. Null-Safe Catalog Search in `ProductsView`
+- **Root Cause**: Searching in [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) called `p.name.toLowerCase()` and `p.sku.toLowerCase()` unguarded. Products saved with empty SKUs (stored as `NULL` in PostgreSQL) threw `TypeError: Cannot read properties of null (reading 'toLowerCase')` during render whenever the user typed in the product search bar, triggering `ErrorBoundary`.
+- **Fix**:
+  - Extracted exported pure helper [`filterProductsList()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) using null-safe `String(... ?? '').toLowerCase()` across `name`, `sku`, `hsn_sac`, and `category_name`, and guarded `drawerProduct.sale_status` cleanly.
+  - Added regression coverage in [`product_line_item_update.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/product_line_item_update.test.ts).
+
+
 
 
 

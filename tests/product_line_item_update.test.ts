@@ -195,4 +195,20 @@ describe('Line-item Product Catalog Update (PUT /api/v1/products/:id)', () => {
     expect(Number(fetched.selling_price)).toBe(135);
     expect(fetched.name).toBe('Organic Loose Grain');
   });
+
+  it('filterProductsList handles products with null/undefined SKU or HSN without throwing on search', async () => {
+    const { filterProductsList } = await import('../src/components/views/ProductsView');
+    const items: any[] = [
+      { id: '1', name: 'Foxtail Millet', sku: null, hsn_sac: null, category_id: 'cat-1', category_name: 'Millets', measurement_type: 'WEIGHT', sale_status: 'AVAILABLE', tax_rate: 5 },
+      { id: '2', name: 'Barnyard Millet', sku: undefined, hsn_sac: '1008', category_id: 'cat-2', category_name: 'Grains', measurement_type: 'WEIGHT', sale_status: 'AVAILABLE', tax_rate: 5 },
+      { id: '3', name: null, sku: 'MIL-003', hsn_sac: null, category_id: 'cat-1', measurement_type: 'QUANTITY', sale_status: 'AVAILABLE', tax_rate: 0 },
+    ];
+
+    expect(() => filterProductsList(items, 'barnyard')).not.toThrow();
+    expect(filterProductsList(items, 'barnyard').map((p) => p.id)).toEqual(['2']);
+    expect(filterProductsList(items, 'MIL-003').map((p) => p.id)).toEqual(['3']);
+    expect(filterProductsList(items, '1008').map((p) => p.id)).toEqual(['2']);
+    expect(filterProductsList(items, 'millets').map((p) => p.id)).toEqual(['1']);
+    expect(filterProductsList(items, 'missing')).toEqual([]);
+  });
 });
