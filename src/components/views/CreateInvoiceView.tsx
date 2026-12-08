@@ -1327,11 +1327,22 @@ export function CreateInvoiceView({
     setQuickViewItemIndex(idx);
   };
 
+  const findMatchedProduct = (item: InvoiceItem) => {
+    const pid = item.productId ? String(item.productId).trim() : '';
+    const pname = String(item.productName || '').trim().toLowerCase();
+    return products.find(
+      (p) =>
+        (pid &&
+          (String(p.id) === pid ||
+            String(p.public_id || '') === pid ||
+            String(p.org_record_id || '') === pid)) ||
+        (pname && String(p.product_name || p.name || '').trim().toLowerCase() === pname)
+    );
+  };
+
   // Resolve product fields according to dynamic QUICK_VIEW layout option (field label and value one after another)
   const getProductQuickViewFields = (item: InvoiceItem) => {
-    const matchedProd = products.find(
-      (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
-    );
+    const matchedProd = findMatchedProduct(item);
 
     // If dynamic layout is loaded from settings, render according to configured visible fields & order
     if (productQuickViewLayout?.fields && Array.isArray(productQuickViewLayout.fields)) {
@@ -1430,25 +1441,55 @@ export function CreateInvoiceView({
 
   // Open right panel product update drawer
   const handleOpenProductEditDrawer = (item: InvoiceItem, index: number) => {
-    const matchedProd = products.find(
-      (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
-    );
+    const matchedProd = findMatchedProduct(item);
 
-    const initialProdData = {
+    const formData = {
       id: matchedProd?.id || item.productId || '',
       name: item.productName || matchedProd?.product_name || matchedProd?.name || '',
-      sellingPrice: String(matchedProd?.selling_price ?? matchedProd?.unit_rate ?? item.unitPrice ?? 0),
-      isTaxInclusive: Boolean(matchedProd?.is_tax_inclusive ?? item.isTaxInclusive ?? false),
-      taxPercent: String(Number(matchedProd?.tax_rate ?? item.taxPercent ?? 0)),
+      sellingPrice: String(
+        item.unitPrice !== '' && item.unitPrice !== undefined
+          ? item.unitPrice
+          : (matchedProd?.selling_price ?? matchedProd?.unit_rate ?? 0)
+      ),
+      isTaxInclusive: Boolean(
+        item.isTaxInclusive !== undefined
+          ? item.isTaxInclusive
+          : (matchedProd?.is_tax_inclusive ?? false)
+      ),
+      taxPercent: String(
+        Number(
+          item.taxPercent !== undefined
+            ? item.taxPercent
+            : (matchedProd?.tax_rate ?? 0)
+        )
+      ),
       unit: item.unit || matchedProd?.unit_of_measure || matchedProd?.unit_label || 'BOX',
       hsnSac: item.hsnSac || matchedProd?.hsn_sac || matchedProd?.hsn_code || '1904',
       sku: matchedProd?.sku || '',
       imageUrl: matchedProd?.image_url || '',
       category: matchedProd?.category_name || matchedProd?.category || 'Sweets & Snacks',
-      description: item.description || matchedProd?.description || '',
+      description: item.description ?? matchedProd?.description ?? '',
     };
-    setEditProductForm(initialProdData);
-    setInitialProductForm(initialProdData);
+
+    const catalogBaseline = matchedProd
+      ? {
+          id: matchedProd.id || '',
+          name: matchedProd.product_name || matchedProd.name || '',
+          sellingPrice: String(matchedProd.selling_price ?? matchedProd.unit_rate ?? 0),
+          isTaxInclusive: Boolean(matchedProd.is_tax_inclusive ?? false),
+          taxPercent: String(Number(matchedProd.tax_rate ?? 0)),
+          unit: matchedProd.unit_of_measure || matchedProd.unit_label || 'BOX',
+          hsnSac: matchedProd.hsn_sac || matchedProd.hsn_code || '1904',
+          sku: matchedProd.sku || '',
+          imageUrl: matchedProd.image_url || '',
+          category: matchedProd.category_name || matchedProd.category || 'Sweets & Snacks',
+          description: matchedProd.description || '',
+        }
+      : { ...formData, name: '' };
+
+    setEditProductForm(formData);
+    setInitialProductForm(catalogBaseline);
+    setEditProductErrors({});
     setEditingTargetItemIndex(index);
     setQuickViewItemIndex(null); // close inline quickview
     setProductEditDrawerOpen(true); // open right drawer
@@ -1458,8 +1499,8 @@ export function CreateInvoiceView({
   const handleSaveProductMasterUpdate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!editProductForm.name.trim()) {
-      errs.name = 'Product name is required.';
+    if (!editProductForm.name.trim() || editProductForm.name.trim().length < 2) {
+      errs.name = 'Product name must be at least 2 characters.';
     }
     if (!editProductForm.sellingPrice || (parseFloat(String(editProductForm.sellingPrice)) || 0) <= 0) {
       errs.sellingPrice = 'Selling price is required and must be greater than 0.';
@@ -1480,20 +1521,24 @@ export function CreateInvoiceView({
     const newPrice = parseFloat(String(editProductForm.sellingPrice)) || 0;
     const newTax = parseFloat(String(editProductForm.taxPercent)) || 0;
     const newUnit = editProductForm.unit || 'BOX';
-    const newHsn = editProductForm.hsnSac || '1904';
-    const newSku = editProductForm.sku || '';
+    const newHsn = editProductForm.hsnSac.trim();
+    const newSku = editProductForm.sku.trim();
     const newCategory = editProductForm.category || 'Sweets & Snacks';
     const newDesc = editProductForm.description || '';
 
     try {
       let resolvedProdId = prodId;
+      let savedServerProduct: any = null;
+      const requestHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(companyId ? { 'X-Company-Id': companyId } : {}),
+      };
+
       if (prodId && !prodId.startsWith('item-') && !prodId.startsWith('temp-')) {
-        const res = await fetch(`/api/v1/products/${prodId}`, {
+        const res = await fetch(`/api/v1/products/${encodeURIComponent(prodId)}`, {
           method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+          headers: requestHeaders,
           body: JSON.stringify({
             name: newName,
             productName: newName,
@@ -1506,22 +1551,24 @@ export function CreateInvoiceView({
             unit: newUnit,
             hsnSac: newHsn,
             hsnCode: newHsn,
-            sku: newSku,
+            sku: newSku || null,
             imageUrl: editProductForm.imageUrl || null,
             category: newCategory,
             description: newDesc,
           }),
         });
+        const updatedJson = await res.json().catch(() => null);
         if (!res.ok) {
-          console.warn('API product update failed, updating local state.');
+          throw new Error(updatedJson?.error?.message || 'Failed to update product details.');
+        }
+        savedServerProduct = updatedJson?.data || null;
+        if (savedServerProduct?.id) {
+          resolvedProdId = savedServerProduct.id;
         }
       } else {
         const res = await fetch('/api/v1/products', {
           method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
+          headers: requestHeaders,
           body: JSON.stringify({
             name: newName,
             productName: newName,
@@ -1531,94 +1578,130 @@ export function CreateInvoiceView({
             unitOfMeasure: newUnit,
             hsnSac: newHsn,
             sku: newSku || undefined,
+            imageUrl: editProductForm.imageUrl || undefined,
             category: newCategory,
             description: newDesc,
           }),
         });
-        const createdData = await res.json();
-        if (res.ok && createdData.data) {
+        const createdData = await res.json().catch(() => null);
+        if (!res.ok) {
+          throw new Error(createdData?.error?.message || 'Failed to save product details.');
+        }
+        if (createdData?.data) {
+          savedServerProduct = createdData.data;
           resolvedProdId = createdData.data.id;
         }
       }
 
+      const finalName = savedServerProduct?.name || newName;
+      const finalPrice = Number(savedServerProduct?.selling_price ?? newPrice);
+      const finalTax = isRegisteredGst ? Number(savedServerProduct?.tax_rate ?? newTax) : 0;
+      const finalInclusive = isRegisteredGst
+        ? Boolean(savedServerProduct?.is_tax_inclusive ?? editProductForm.isTaxInclusive)
+        : false;
+      const finalUnit = savedServerProduct?.unit_of_measure || newUnit;
+      const finalHsn = savedServerProduct?.hsn_sac ?? newHsn;
+      const finalSku = savedServerProduct?.sku ?? newSku;
+      const finalCategory = savedServerProduct?.category_name || newCategory;
+      const finalDesc = savedServerProduct?.description ?? newDesc;
+      const finalImageUrl = savedServerProduct?.image_url ?? (editProductForm.imageUrl || '');
+
       // 1. Update master products list in state
       setProducts((prev) => {
-        const existing = prev.find((p) => p.id === resolvedProdId || (p.product_name || p.name) === editProductForm.name);
+        const existing = prev.find(
+          (p) =>
+            (resolvedProdId && (p.id === resolvedProdId || p.id === prodId)) ||
+            String(p.product_name || p.name || '').trim().toLowerCase() === finalName.toLowerCase()
+        );
         if (existing) {
-          return prev.map((p) => (p === existing ? {
-            ...p,
-            id: resolvedProdId,
-            name: newName,
-            product_name: newName,
-            selling_price: newPrice,
-            unit_rate: newPrice,
-            per_kg_rate: newPrice,
-            tax_rate: isRegisteredGst ? newTax : 0,
-            is_tax_inclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
-            unit_of_measure: newUnit,
-            unit_label: newUnit,
-            hsn_sac: newHsn,
-            hsn_code: newHsn,
-            sku: newSku,
-            category_name: newCategory,
-            description: newDesc,
-            image_url: editProductForm.imageUrl || p.image_url,
-          } : p));
+          return prev.map((p) =>
+            p === existing
+              ? {
+                  ...p,
+                  ...(savedServerProduct || {}),
+                  id: resolvedProdId || p.id,
+                  name: finalName,
+                  product_name: finalName,
+                  selling_price: finalPrice,
+                  unit_rate: finalPrice,
+                  per_kg_rate: finalPrice,
+                  tax_rate: finalTax,
+                  is_tax_inclusive: finalInclusive,
+                  unit_of_measure: finalUnit,
+                  unit_label: finalUnit,
+                  hsn_sac: finalHsn,
+                  hsn_code: finalHsn,
+                  sku: finalSku,
+                  category_name: finalCategory,
+                  description: finalDesc,
+                  image_url: finalImageUrl,
+                }
+              : p
+          );
         }
-        return [{
-          id: resolvedProdId,
-          name: newName,
-          product_name: newName,
-          selling_price: newPrice,
-          unit_rate: newPrice,
-          tax_rate: isRegisteredGst ? newTax : 0,
-          is_tax_inclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
-          unit_of_measure: newUnit,
-          unit_label: newUnit,
-          hsn_sac: newHsn,
-          hsn_code: newHsn,
-          sku: newSku,
-          category_name: newCategory,
-          description: newDesc,
-          image_url: editProductForm.imageUrl || '',
-        } as any, ...prev];
+        return [
+          {
+            ...(savedServerProduct || {}),
+            id: resolvedProdId,
+            name: finalName,
+            product_name: finalName,
+            selling_price: finalPrice,
+            unit_rate: finalPrice,
+            per_kg_rate: finalPrice,
+            tax_rate: finalTax,
+            is_tax_inclusive: finalInclusive,
+            unit_of_measure: finalUnit,
+            unit_label: finalUnit,
+            hsn_sac: finalHsn,
+            hsn_code: finalHsn,
+            sku: finalSku,
+            category_name: finalCategory,
+            description: finalDesc,
+            image_url: finalImageUrl,
+          } as any,
+          ...prev,
+        ];
       });
 
-      // 2. Update the target line item in the items table
-      if (editingTargetItemIndex !== null && editingTargetItemIndex >= 0) {
-        setItems((prev) =>
-          prev.map((item, idx) => {
-            if (idx !== editingTargetItemIndex) return item;
-            const qty = item.quantity === '' || isNaN(Number(item.quantity)) ? 1 : Number(item.quantity);
-            const sub = qty * newPrice;
-            const disc = sub * ((Number(item.discountPercent) || 0) / 100);
-            return {
-              ...item,
-              productId: prodId || item.productId,
-              productName: newName,
-              unitPrice: newPrice,
-              taxPercent: isRegisteredGst ? newTax : 0,
-              isTaxInclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
-              unit: newUnit,
-              hsnSac: newHsn,
-              description: newDesc,
-              total: Math.max(0, sub - disc),
-            };
-          })
-        );
-      }
+      // 2. Synchronize target line item (and any duplicate row referencing the same catalog product)
+      setItems((prev) =>
+        prev.map((item, idx) => {
+          const sameCatalogProd =
+            Boolean(resolvedProdId || prodId) &&
+            Boolean(item.productId) &&
+            (String(item.productId) === String(resolvedProdId) || String(item.productId) === String(prodId));
+          if (idx !== editingTargetItemIndex && !sameCatalogProd) return item;
+          const qty = item.quantity === '' || isNaN(Number(item.quantity)) ? 1 : Number(item.quantity);
+          const sub = qty * finalPrice;
+          const disc = sub * ((Number(item.discountPercent) || 0) / 100);
+          return {
+            ...item,
+            productId: resolvedProdId || prodId || item.productId,
+            productName: finalName,
+            unitPrice: finalPrice,
+            sellingPrice: finalPrice,
+            taxPercent: finalTax,
+            isTaxInclusive: finalInclusive,
+            unit: finalUnit,
+            hsnSac: finalHsn,
+            description: finalDesc,
+            total: Math.max(0, sub - disc),
+          };
+        })
+      );
 
       setProductEditDrawerOpen(false);
-      const confMsg = `Product "${newName}" updated successfully. Changes reflected in line item.`;
+      const confMsg = `Product "${finalName}" updated successfully in catalog and synced to line item.`;
       setSuccessToastMessage(confMsg);
       notifySuccess(confMsg);
       setTimeout(() => {
         setSuccessToastMessage((curr) => (curr === confMsg ? null : curr));
       }, 6000);
-    } catch (err) {
+    } catch (err: any) {
       console.error('Error updating product:', err);
-      setErrorMessage('Failed to update product master.');
-      notifyError('Failed to update product master.');
+      const msg = err?.message || 'Failed to update product master.';
+      setEditProductErrors({ form: msg });
+      notifyError(msg);
     } finally {
       setUpdatingProduct(false);
     }
@@ -2502,9 +2585,7 @@ export function CreateInvoiceView({
                       {/* Product Name & Quick View Icon */}
                       <div className="flex items-center gap-1.5">
                         {(() => {
-                          const matched = products.find(
-                            (p) => p.id === item.productId || (p.product_name || p.name) === item.productName
-                          );
+                          const matched = findMatchedProduct(item);
                           return matched?.image_url ? (
                             <img
                               src={matched.image_url}
@@ -2533,6 +2614,18 @@ export function CreateInvoiceView({
                           aria-label="Quick View"
                         >
                           <Eye className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenProductEditDrawer(item, idx);
+                          }}
+                          className="p-1 rounded-md text-muted-foreground hover:text-blue-600 hover:bg-blue-500/10 transition-colors cursor-pointer inline-flex items-center justify-center"
+                          title="Edit catalog product details"
+                          aria-label="Edit product details"
+                        >
+                          <Edit2 className="h-3.5 w-3.5" />
                         </button>
                       </div>
 
@@ -3834,6 +3927,11 @@ export function CreateInvoiceView({
 
             {/* Drawer Form Body */}
             <form onSubmit={handleSaveProductMasterUpdate} className="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+              {editProductErrors.form && (
+                <div className="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs">
+                  {editProductErrors.form}
+                </div>
+              )}
               <div>
                 <label className="font-semibold text-foreground block mb-1">
                   Product Name *
@@ -3922,6 +4020,10 @@ export function CreateInvoiceView({
                       <option value="NOS">NOS (Pieces)</option>
                       <option value="GM">GM (Gram)</option>
                       <option value="LTR">LTR (Litre)</option>
+                      {editProductForm.unit &&
+                        !['BOX', 'PAC', 'KG', 'NOS', 'GM', 'LTR'].includes(editProductForm.unit) && (
+                          <option value={editProductForm.unit}>{editProductForm.unit}</option>
+                        )}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                   </div>
@@ -3965,6 +4067,10 @@ export function CreateInvoiceView({
                       <option value="Raw Millets & Grains">Raw Millets &amp; Grains</option>
                       <option value="Beverages">Beverages</option>
                       <option value="Bakery">Bakery</option>
+                      {editProductForm.category &&
+                        !['Sweets & Snacks', 'Raw Millets & Grains', 'Beverages', 'Bakery'].includes(
+                          editProductForm.category
+                        ) && <option value={editProductForm.category}>{editProductForm.category}</option>}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                   </div>

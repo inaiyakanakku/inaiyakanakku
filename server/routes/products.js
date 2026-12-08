@@ -422,12 +422,21 @@ export function createProductsRouter(db, authenticate) {
       barcode_image_url,
     } = req.body || {};
 
-    const targetCategory = categoryId !== undefined ? categoryId : category_id !== undefined ? category_id : undefined;
+    const hasExplicitCategoryId = categoryId !== undefined || category_id !== undefined;
+    let targetCategory = categoryId !== undefined ? categoryId : category_id !== undefined ? category_id : undefined;
+    const targetCategoryName = typeof category === 'string' ? category.trim() : '';
     const targetStatus = saleStatus || sale_status || status;
     const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url !== undefined ? image_url : undefined;
     const targetBarcodeImageUrl = barcodeImageUrl !== undefined ? barcodeImageUrl : barcode_image_url !== undefined ? barcode_image_url : undefined;
     const rawInclusive = isTaxInclusive !== undefined ? isTaxInclusive : is_tax_inclusive !== undefined ? is_tax_inclusive : priceInclusive;
     const targetIsTaxInclusive = rawInclusive !== undefined ? Boolean(rawInclusive) : null;
+    const hasSku = sku !== undefined;
+    const targetSku = hasSku ? (String(sku || '').trim() || null) : null;
+    const hasHsn = hsnSac !== undefined || hsnCode !== undefined;
+    const rawHsn = hsnSac !== undefined ? hsnSac : hsnCode;
+    const targetHsn = hasHsn ? (String(rawHsn || '').trim() || null) : null;
+    const hasDescription = description !== undefined;
+    const targetDescription = hasDescription ? (String(description ?? '').trim() || null) : null;
 
     try {
       await db.exec('BEGIN;');
@@ -438,7 +447,10 @@ export function createProductsRouter(db, authenticate) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
-      const existing = await db.query(`SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2`, [lookup.param, companyId]);
+      const existing = await db.query(
+        `SELECT * FROM products WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL;`,
+        [lookup.param, companyId]
+      );
       if (existing.rows.length === 0) {
         await db.exec('ROLLBACK;');
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product not found.' } });
@@ -446,31 +458,56 @@ export function createProductsRouter(db, authenticate) {
 
       const currentProd = existing.rows[0];
       const targetName = name !== undefined ? name.trim() : productName !== undefined ? productName.trim() : currentProd.name;
-      if (!targetName) {
+      if (!targetName || targetName.length < 2) {
         await db.exec('ROLLBACK;');
-        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Product name cannot be empty.' } });
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Product name must be at least 2 characters.' } });
+      }
+
+      // Resolve category name string -> category_id (auto-create category if missing)
+      let resolvedCategoryName = null;
+      if (!hasExplicitCategoryId && targetCategoryName.length >= 2) {
+        const catRes = await db.query(
+          `SELECT id, name FROM product_categories WHERE company_id = $1 AND lower(name) = lower($2) LIMIT 1;`,
+          [companyId, targetCategoryName]
+        );
+        if (catRes.rows.length > 0) {
+          targetCategory = catRes.rows[0].id;
+          resolvedCategoryName = catRes.rows[0].name;
+        } else {
+          const insCat = await db.query(
+            `INSERT INTO product_categories (company_id, name, measurement_type, in_counter_billing, display_order)
+             VALUES ($1, $2, $3, true, 0)
+             RETURNING id, name;`,
+            [companyId, targetCategoryName, currentProd.measurement_type]
+          );
+          targetCategory = insCat.rows[0].id;
+          resolvedCategoryName = insCat.rows[0].name;
+        }
       }
 
       const updateProd = await db.query(
         `UPDATE products
          SET name = $1,
-             description = COALESCE($2, description),
-             sku = COALESCE($3, sku),
-             hsn_sac = COALESCE($4, hsn_sac),
-             tax_rate = COALESCE($5, tax_rate),
-             category_id = COALESCE($6, category_id),
-             sale_status = COALESCE($7, sale_status),
-             image_url = CASE WHEN $8::boolean THEN $9 ELSE image_url END,
-             barcode_image_url = CASE WHEN $10::boolean THEN $11 ELSE barcode_image_url END,
-             is_tax_inclusive = COALESCE($12, is_tax_inclusive),
+             description = CASE WHEN $2::boolean THEN $3 ELSE description END,
+             sku = CASE WHEN $4::boolean THEN $5 ELSE sku END,
+             hsn_sac = CASE WHEN $6::boolean THEN $7 ELSE hsn_sac END,
+             tax_rate = COALESCE($8, tax_rate),
+             category_id = COALESCE($9, category_id),
+             sale_status = COALESCE($10, sale_status),
+             image_url = CASE WHEN $11::boolean THEN $12 ELSE image_url END,
+             barcode_image_url = CASE WHEN $13::boolean THEN $14 ELSE barcode_image_url END,
+             is_tax_inclusive = COALESCE($15, is_tax_inclusive),
              updated_at = now()
-         WHERE id = $13 AND company_id = $14
+         WHERE id = $16 AND company_id = $17
          RETURNING *;`,
         [
           targetName,
-          description !== undefined ? description : null,
-          sku !== undefined ? sku : null,
-          hsnSac || hsnCode || null,
+          hasDescription,
+          targetDescription,
+          hasSku,
+          targetSku,
+          hasHsn,
+          targetHsn,
           taxRate !== undefined ? Number(taxRate) : taxPercent !== undefined ? Number(taxPercent) : null,
           targetCategory !== undefined ? targetCategory : null,
           targetStatus !== undefined ? targetStatus : null,
@@ -489,30 +526,69 @@ export function createProductsRouter(db, authenticate) {
         return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Product not found.' } });
       }
 
-      // Update pricing profile
-      const newPrice = sellingPrice !== undefined ? Number(sellingPrice) : unitPrice !== undefined ? Number(unitPrice) : null;
-      const newUnit = unitOfMeasure || unit || null;
+      // Upsert pricing profile so price/unit persist even when profile row did not previously exist
+      const rawPrice = sellingPrice !== undefined ? Number(sellingPrice) : unitPrice !== undefined ? Number(unitPrice) : null;
+      const newPrice = rawPrice !== null && Number.isFinite(rawPrice) ? rawPrice : null;
+      const newUnit = (unitOfMeasure || unit || '').trim() || null;
 
       if (newPrice !== null || newUnit !== null) {
         await db.query(
-          `UPDATE product_pricing_profiles
-           SET unit_rate = COALESCE($1, unit_rate),
-               per_kg_rate = COALESCE($1, per_kg_rate),
-               unit_label = COALESCE($2, unit_label),
-               updated_at = now()
-           WHERE product_id = $3 AND company_id = $4;`,
-          [newPrice, newUnit, currentProd.id, companyId]
+          `INSERT INTO product_pricing_profiles (
+             company_id, product_id, measurement_type, selling_mode,
+             per_kg_rate, unit_rate, unit_label, updated_at
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+           ON CONFLICT (company_id, product_id)
+           DO UPDATE SET
+             unit_rate = COALESCE(EXCLUDED.unit_rate, product_pricing_profiles.unit_rate),
+             per_kg_rate = COALESCE(EXCLUDED.per_kg_rate, product_pricing_profiles.per_kg_rate),
+             unit_label = COALESCE(EXCLUDED.unit_label, product_pricing_profiles.unit_label),
+             updated_at = now();`,
+          [
+            companyId,
+            currentProd.id,
+            currentProd.measurement_type || 'QUANTITY',
+            currentProd.measurement_type === 'WEIGHT'
+              ? 'PACK_AND_WEIGHT'
+              : currentProd.measurement_type === 'VOLUME'
+              ? 'EXPLICIT_SIZES'
+              : 'UNIT_RATE',
+            newPrice,
+            newPrice,
+            newUnit,
+          ]
         );
       }
 
+      const profileRes = await db.query(
+        `SELECT unit_rate, per_kg_rate, unit_label FROM product_pricing_profiles WHERE product_id = $1 AND company_id = $2 LIMIT 1;`,
+        [currentProd.id, companyId]
+      );
+      const savedProfile = profileRes.rows[0] || {};
+      if (!resolvedCategoryName && updateProd.rows[0].category_id) {
+        const cNameRes = await db.query(
+          `SELECT name FROM product_categories WHERE id = $1 AND company_id = $2 LIMIT 1;`,
+          [updateProd.rows[0].category_id, companyId]
+        );
+        resolvedCategoryName = cNameRes.rows[0]?.name || null;
+      }
+
       await db.exec('COMMIT;');
+
+      const resolvedSellingPrice = Number(
+        savedProfile.unit_rate ?? savedProfile.per_kg_rate ?? (newPrice !== null ? newPrice : 165)
+      );
+      const resolvedUnit = savedProfile.unit_label || newUnit || 'BOX';
 
       const updated = {
         ...serializeRecord(updateProd.rows[0]),
         product_name: updateProd.rows[0].name,
         hsn_code: updateProd.rows[0].hsn_sac,
-        unit_of_measure: newUnit || 'BOX',
-        selling_price: newPrice !== null ? newPrice : 165,
+        unit_of_measure: resolvedUnit,
+        unit_label: resolvedUnit,
+        selling_price: resolvedSellingPrice,
+        unit_rate: resolvedSellingPrice,
+        per_kg_rate: resolvedSellingPrice,
+        category_name: resolvedCategoryName,
         imageUrl: updateProd.rows[0].image_url,
         barcodeImageUrl: updateProd.rows[0].barcode_image_url,
       };
@@ -521,6 +597,9 @@ export function createProductsRouter(db, authenticate) {
     } catch (err) {
       await db.exec('ROLLBACK;');
       console.error('[ProductsRoute] Update error:', err);
+      if (err?.message && err.message.toLowerCase().includes('unique')) {
+        return res.status(409).json({ error: { code: 'DUPLICATE_SKU', message: 'A product with this SKU already exists.' } });
+      }
       return res.status(500).json({ error: { code: 'UPDATE_ERROR', message: err.message } });
     }
   };
