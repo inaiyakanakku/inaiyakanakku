@@ -7730,6 +7730,13 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Moved the editable **Invoice #:** pill directly **before** the **Total payable:** pill in the sticky top header with identical container sizing, padding (`px-3 py-1 rounded-md bg-muted border border-border`), label size (`text-xs`), and value size (`text-sm font-bold font-mono`).
   - Added per-company `localStorage` caching (`readCachedInvoiceSequence()` / `writeCachedInvoiceSequence()`) warmed on app boot (`App.tsx`), `InvoicesView` mount, sequence edits, and invoice creation so the exact configured sequence prefix and next number render immediately on frame 1 without flashing a wrong placeholder (showing a matching `animate-pulse` placeholder only if no cache exists yet).
 
+---
+
+## 120. Preserve Fractional Quantities (`< 1`) on Invoice Submit (`CreateInvoiceView`, `mobile/InvoicesScreen`)
+- **Root Cause**: Line-item inputs in [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx) allow decimal quantities `< 1` (`0.5`, `0.25`, etc.) when computing UI totals, but the submit payload / item builder used `Math.max(1, Number(it.quantity) || 1)`. Clamping `< 1` quantities up to `1` caused the backend [`calculateInvoiceTaxes()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/taxEngine.js) check in [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js) to compute a higher authoritative total and reject with `SERVER_CALCULATION_MISMATCH`.
+- **Fix**: Replaced `Math.max(1, ...)` clamping with explicit `> 0` quantity validation and preserved positive decimal quantities verbatim in both [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) and [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx), verified by [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts).
+
+
 
 
 

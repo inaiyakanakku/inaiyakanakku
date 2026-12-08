@@ -1647,6 +1647,8 @@ export function CreateInvoiceView({
     }
     if (items.length === 0) {
       errs.items = 'Please add at least one product item to the invoice.';
+    } else if (items.some((it) => !(Number(it.quantity) > 0))) {
+      errs.items = 'Every invoice item must have a quantity greater than 0.';
     }
     if (!invoiceDate) {
       errs.invoiceDate = 'Invoice date is required.';
@@ -1714,7 +1716,7 @@ export function CreateInvoiceView({
       notes,
       items: items.map((it) => ({
         ...it,
-        quantity: Math.max(1, Number(it.quantity) || 1),
+        quantity: Number(it.quantity),
         unitPrice: Math.max(0, Number(it.unitPrice) || 0),
         discountPercent: Math.min(100, Math.max(0, Number(it.discountPercent) || 0)),
         isTaxInclusive: Boolean(it.isTaxInclusive),

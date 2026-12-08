@@ -167,4 +167,71 @@ describe('Customer Default Discount Percentage (V052)', () => {
     });
     expect(nonNumeric.status).toBe(400);
   });
+
+  it('creates invoice accurately with fractional quantity (< 1) without triggering SERVER_CALCULATION_MISMATCH', async () => {
+    const custRes = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Weight Buyer',
+        phone: '9876500010',
+        defaultDiscountPercent: 0,
+      },
+    });
+    expect(custRes.status).toBe(201);
+
+    const prodRes = await api('/products', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        name: 'Pure Honey 1KG',
+        measurementType: 'WEIGHT',
+        sellingPrice: 1125,
+        unitRate: 1125,
+        unitOfMeasure: 'KG',
+        taxRate: 0,
+        isTaxInclusive: false,
+      },
+    });
+    expect(prodRes.status).toBe(201);
+
+    // 0.5 KG @ 1125 + 1 item @ 821.50 = 1384.00
+    const invRes = await api('/invoices', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        customerId: custRes.data.id,
+        customerName: 'Weight Buyer',
+        grandTotal: 1384,
+        roundOff: 0,
+        extraDiscount: 0,
+        items: [
+          {
+            productId: prodRes.data.id,
+            productName: 'Pure Honey 1KG',
+            unit: 'KG',
+            quantity: 0.5,
+            unitPrice: 1125,
+            taxPercent: 0,
+            isTaxInclusive: false,
+            discountPercent: 0,
+          },
+          {
+            productName: 'Millet Pack',
+            unit: 'PCS',
+            quantity: 1,
+            unitPrice: 821.5,
+            taxPercent: 0,
+            isTaxInclusive: false,
+            discountPercent: 0,
+          },
+        ],
+      },
+    });
+    expect(invRes.status).toBe(201);
+    expect(Number(invRes.data.grand_total)).toBe(1384);
+  });
 });

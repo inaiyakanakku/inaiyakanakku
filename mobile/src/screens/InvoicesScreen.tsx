@@ -531,7 +531,8 @@ export function InvoicesScreen({
       return;
     }
     const productName = getProductLabel(prod).trim();
-    const quantity = Math.max(1, parseFloat(qtyInput) || 1);
+    const parsedQty = parseFloat(qtyInput);
+    const quantity = Number.isFinite(parsedQty) && parsedQty > 0 ? parsedQty : 1;
     const unitPrice = Math.max(0, parseFloat(rateInput) || getProductRate(prod));
     const unit = unitInput || getProductUnit(prod);
     setLineItems((prev) => [
@@ -563,7 +564,10 @@ export function InvoicesScreen({
             productId: selectedProductId,
             productName: itemNameInput.trim() || 'Item',
             unit: unitInput,
-            quantity: Math.max(1, parseFloat(qtyInput) || 1),
+            quantity:
+              Number.isFinite(parseFloat(qtyInput)) && parseFloat(qtyInput) > 0
+                ? parseFloat(qtyInput)
+                : 1,
             unitPrice: Math.max(0, parseFloat(rateInput) || 0),
             taxRate: taxRateInput,
             isTaxInclusive: taxRateInput > 0 ? taxInclusiveInput : false,
