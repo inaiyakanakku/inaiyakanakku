@@ -1,10 +1,11 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
+import QRCode from 'qrcode';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
 import { validateUpiId, buildUpiUri, COMMON_PSP_HANDLES } from '../src/lib/qrCodeHelper';
 // @ts-ignore
-import { validateUpiId as serverValidateUpiId, buildUpiUri as serverBuildUpiUri } from '../server/lib/upiHelper.js';
+import { validateUpiId as serverValidateUpiId, buildUpiUri as serverBuildUpiUri, resolveDynamicUpiQr } from '../server/lib/upiHelper.js';
 // @ts-ignore
 import { compileTemplateHtml } from '../server/services/documentEngine.js';
 
@@ -469,5 +470,203 @@ describe('UPI ID Verification & Dynamic Bill Payment QR Generation', () => {
       expect(compiledHealed).toContain('data:image/svg+xml');
       expect(compiledHealed).not.toContain('data-qr-token');
     });
+  });
+
+  describe('Bill-Specific QR Overrides Stale/Seeded QR Values (Regression for hardcoded 1260)', () => {
+    it('resolveDynamicUpiQr replaces seeded am=1260.00 QR with actual bill amount while preserving custom non-UPI QRs', async () => {
+      const seededUri = serverBuildUpiUri({
+        upiId: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+        payeeName: 'AK MILLET SNACKS',
+        amount: '1260.00',
+        note: 'Bill INV-2026-001',
+      });
+      const seededQrUrl = await QRCode.toDataURL(seededUri, { margin: 2, width: 256 });
+
+      const resolved = await resolveDynamicUpiQr({
+        upiId: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+        payeeName: 'AK MILLET SNACKS',
+        amount: 450,
+        invoiceNumber: 'AKMS-245',
+        existingQrUrl: seededQrUrl,
+        existingQrData: seededUri,
+      });
+
+      expect(resolved.regenerated).toBe(true);
+      expect(resolved.qrCodeData).toContain('am=450.00');
+      expect(resolved.qrCodeData).not.toContain('1260.00');
+      expect(resolved.qrCodeUrl).not.toBe(seededQrUrl);
+
+      // Custom non-UPI gateway QR (no UPI ID, explicit https link payload) must be preserved
+      const customRes = await resolveDynamicUpiQr({
+        upiId: '',
+        existingQrUrl: 'data:image/png;base64,customGatewayPng',
+        existingQrData: 'https://rzp.io/i/merchant-link',
+      });
+      expect(customRes.regenerated).toBe(false);
+      expect(customRes.qrCodeUrl).toBe('data:image/png;base64,customGatewayPng');
+    });
+
+    it('compileTemplateHtml replaces hardcoded/src-first payment QR imgs regardless of attribute order', async () => {
+      const seededUri = serverBuildUpiUri({
+        upiId: 'merchant@hdfc',
+        payeeName: 'AK MILLET SNACKS',
+        amount: '1260.00',
+        note: 'Bill INV-2026-001',
+      });
+      const seededQrUrl = await QRCode.toDataURL(seededUri, { margin: 2, width: 256 });
+
+      const srcFirstTemplate = `
+        <div class="bank-qr-col">
+          <img src="${seededQrUrl}" alt="Scan to Pay" class="payment-qr-img" />
+        </div>
+      `;
+
+      const compiled = compileTemplateHtml(srcFirstTemplate, '', {
+        company: {
+          bank_upi_id: 'merchant@hdfc',
+          bank_account_holder: 'AK MILLET SNACKS',
+          payment_qr_url: seededQrUrl,
+          payment_qr_data: seededUri,
+        },
+        document: {
+          document_number: 'AKMS-245',
+          amount_payable: '450.00',
+        },
+      });
+
+      expect(compiled).toContain('data:image/svg+xml');
+      expect(compiled).not.toContain(seededQrUrl);
+    });
+
+    it('POST /api/v1/invoices and POST /api/v1/documents/generate encode actual invoice payable amount instead of seeded 1260.00', async () => {
+      const seededUri = serverBuildUpiUri({
+        upiId: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+        payeeName: 'AK MILLET SNACKS',
+        amount: '1260.00',
+        note: 'Bill INV-2026-001',
+      });
+      const seededQrUrl = await QRCode.toDataURL(seededUri, { margin: 2, width: 256 });
+
+      const settingsRes = await request(app, 'PUT', `/api/v1/companies/${companyId}/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          payment_methods: [
+            {
+              id: 'bank-1260-seed',
+              name: 'Central Bank',
+              type: 'BANK',
+              bank_name: 'Central Bank of India',
+              account_holder: 'AK MILLET SNACKS',
+              account_number: '4174825560',
+              ifsc_code: 'CBIN0283692',
+              upi_id: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+              qr_code_url: seededQrUrl,
+              qr_code_data: seededUri,
+              enabled: true,
+              is_default: true,
+            },
+          ],
+        },
+      });
+      expect(settingsRes.status).toBe(200);
+
+      // Pick existing customer & product from seeded company
+      const custRes = await db.query(`SELECT id FROM customers WHERE company_id = $1 LIMIT 1`, [companyId]);
+      const customerId = custRes.rows[0].id;
+
+      // Create an invoice with grandTotal = 450.00 while forwarding the seeded 1260.00 QR
+      const createInvRes = await request(app, 'POST', '/api/v1/invoices', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          customerId,
+          customerName: 'Aarav Patel',
+          status: 'ISSUED',
+          placeOfSupply: '33-Tamil Nadu',
+          bankDetails: {
+            bankName: 'Central Bank of India',
+            accountHolder: 'AK MILLET SNACKS',
+            accountNumber: '4174825560',
+            ifsc: 'CBIN0283692',
+            upiId: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+            qrCodeUrl: seededQrUrl,
+            qrCodeData: seededUri,
+          },
+          items: [
+            {
+              productName: 'Foxtail Millet Pack',
+              quantity: 2,
+              unitPrice: 225,
+              discountPercent: 0,
+              taxPercent: 0,
+            },
+          ],
+        },
+      });
+
+      expect([200, 201]).toContain(createInvRes.status);
+      const createdInv = createInvRes.body.data;
+      expect(Number(createdInv.grand_total)).toBe(450);
+
+      const snapshotBanking = createdInv.issue_snapshot?.banking || {};
+      expect(snapshotBanking.qr_code_data).toContain('am=450.00');
+      expect(snapshotBanking.qr_code_data).not.toContain('1260.00');
+      expect(snapshotBanking.qr_code_url).not.toBe(seededQrUrl);
+
+      const expectedBillQrUrl = await QRCode.toDataURL(
+        serverBuildUpiUri({
+          upiId: '202611prtvvsy4lwa9npstqrsbrp@cbin',
+          payeeName: 'AK MILLET SNACKS',
+          amount: '450.00',
+          note: `Bill ${createdInv.invoice_number}`,
+        }),
+        { margin: 2, width: 256 }
+      );
+      expect(snapshotBanking.qr_code_url).toBe(expectedBillQrUrl);
+
+      // Generate document (PDF pipeline) with a template that has src before alt="Scan to Pay"
+      const tplRes = await request(app, 'POST', '/api/v1/templates', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          name: 'Dynamic QR Test Template',
+          moduleApiName: 'invoices',
+          contentHtml: `<div><img src="/sample-payment-qr.png" alt="Scan to Pay" class="payment-qr-img" /><div>Payable: \${document.amount_payable}</div></div>`,
+        },
+      });
+      expect([200, 201]).toContain(tplRes.status);
+      const tplId = tplRes.body.data.id;
+
+      const genRes = await request(app, 'POST', '/api/v1/documents/generate', {
+        headers: { Authorization: `Bearer ${token}` },
+        body: {
+          moduleApiName: 'invoices',
+          entityId: createdInv.id,
+          documentNumber: createdInv.invoice_number,
+          templateId: tplId,
+          data: {
+            document: {
+              amount_payable: '450.00',
+              net_amount: '450.00',
+              grand_total: '450.00',
+            },
+          },
+        },
+      });
+      expect([200, 201]).toContain(genRes.status);
+
+      const docRowRes = await db.query(
+        `SELECT content_snapshot_html, data_snapshot FROM generated_documents WHERE company_id = $1 AND record_id = $2 ORDER BY created_at DESC LIMIT 1`,
+        [companyId, createdInv.id]
+      );
+      const docRow = docRowRes.rows[0];
+      const parsedSnapshot = typeof docRow.data_snapshot === 'string'
+        ? JSON.parse(docRow.data_snapshot)
+        : docRow.data_snapshot;
+
+      expect(parsedSnapshot.company.payment_qr_data).toContain('am=450.00');
+      expect(parsedSnapshot.company.payment_qr_data).not.toContain('1260.00');
+      expect(parsedSnapshot.company.payment_qr_url).toBe(expectedBillQrUrl);
+      expect(docRow.content_snapshot_html).toContain(expectedBillQrUrl);
+      expect(docRow.content_snapshot_html).not.toContain(seededQrUrl);
+    }, 30000);
   });
 });

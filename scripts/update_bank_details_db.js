@@ -43,8 +43,6 @@ const centralBankData = {
 const upiUri = buildUpiUri({
   upiId: centralBankData.bank_upi_id,
   payeeName: centralBankData.bank_account_holder,
-  amount: "1260.00",
-  note: "Bill INV-2026-001",
 });
 
 const defaultQrDataUrl = await QRCode.toDataURL(upiUri, { margin: 1, width: 256 });

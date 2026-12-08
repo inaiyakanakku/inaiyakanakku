@@ -1,8 +1,7 @@
 import express from 'express';
-import QRCode from 'qrcode';
 import { withTransaction } from '../db/connection.js';
 import { getScopedCache } from '../lib/cache.js';
-import { buildUpiUri } from '../lib/upiHelper.js';
+import { resolveDynamicUpiQr } from '../lib/upiHelper.js';
 import { requirePermission } from '../middleware/auth.js';
 import { publishOutboxEvent } from '../services/outboxService.js';
 import {
@@ -327,27 +326,12 @@ export function createDocumentsRouter(db, authenticate) {
       const resolvedAccountNo = invBanking.accountNumber || activeBankMethod.account_number || '50200012345678';
       const resolvedIfsc = invBanking.ifsc || activeBankMethod.ifsc_code || 'HDFC0001234';
       const resolvedBranch = invBanking.branch || activeBankMethod.branch || 'Anna Nagar';
-      let resolvedQrCodeUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || activeBankMethod.qr_code_url || '';
-      let resolvedQrCodeData = invBanking.qrCodeData || invBanking.qr_code_data || activeBankMethod.qr_code_data || '';
+      const incomingQrUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || activeBankMethod.qr_code_url || '';
+      const incomingQrData = invBanking.qrCodeData || invBanking.qr_code_data || activeBankMethod.qr_code_data || '';
       const resolvedUpiId = (invBanking.upiId || invBanking.upi_id || activeBankMethod.upi_id || '').trim();
-      const resolvedGpay = (invBanking.gpayNumber || invBanking.gpay || activeBankMethod.gpay_number || activeBankMethod.gpay || resolvedUpiId || '9841788855@upi').trim();
+      const configuredGpay = (invBanking.gpayNumber || invBanking.gpay || activeBankMethod.gpay_number || activeBankMethod.gpay || '').trim();
+      const resolvedGpay = (configuredGpay || resolvedUpiId || '9841788855@upi').trim();
       const resolvedAccountType = invBanking.accountType || invBanking.account_type || activeBankMethod.account_type || '';
-      const invoiceAmount = Number(dbInvoice?.amount_payable ?? dbInvoice?.grand_total ?? 0).toFixed(2);
-      const invoiceDocNum = documentNumber || dbInvoice?.invoice_number || 'INV';
-      const upiTarget = resolvedUpiId || (resolvedGpay.includes('@') ? resolvedGpay : '');
-
-      if (!resolvedQrCodeUrl && upiTarget) {
-        try {
-          const payee = resolvedAccountHolder || companyProfile.legal_name || companyProfile.display_name || 'Merchant';
-          resolvedQrCodeData = buildUpiUri({
-            upiId: upiTarget,
-            payeeName: payee,
-            amount: invoiceAmount,
-            note: `Bill ${invoiceDocNum}`,
-          });
-          resolvedQrCodeUrl = await QRCode.toDataURL(resolvedQrCodeData, { margin: 2, width: 256 });
-        } catch (_) {}
-      }
 
       // Normalize signature asset URL
       let sigImageUrl = defaultSig?.image_data || '';
@@ -460,6 +444,32 @@ export function createDocumentsRouter(db, authenticate) {
         : Math.max(0, Number(grandTotal) - Number(amountPaid));
       const netAmount = netAmountNum.toFixed(2);
 
+      // Resolve dynamic bill-amount UPI QR after final payable amount is known
+      const requestedPayable = requestDoc.amount_payable !== undefined
+        ? Number(requestDoc.amount_payable)
+        : (requestDoc.net_amount !== undefined ? Number(requestDoc.net_amount) : undefined);
+      const effectivePayableForQr = (requestedPayable !== undefined && !isNaN(requestedPayable) && requestedPayable > 0)
+        ? requestedPayable
+        : (netAmountNum > 0
+          ? netAmountNum
+          : (Number(dbInvoice?.balance_due) > 0
+            ? Number(dbInvoice.balance_due)
+            : Number(grandTotal || 0)));
+      const invoiceDocNum = documentNumber || dbInvoice?.invoice_number || 'INV';
+      const qrUpiId = resolvedUpiId || (configuredGpay.includes('@') || /^\d{10}$/.test(configuredGpay) ? configuredGpay : '');
+      const fallbackUpiForMissingQr = !incomingQrUrl && resolvedGpay.includes('@') ? resolvedGpay : '';
+      const qrResolved = await resolveDynamicUpiQr({
+        upiId: qrUpiId || fallbackUpiForMissingQr,
+        gpay: configuredGpay,
+        payeeName: resolvedAccountHolder || companyProfile.legal_name || companyProfile.display_name || 'Merchant',
+        amount: effectivePayableForQr,
+        invoiceNumber: invoiceDocNum,
+        existingQrUrl: incomingQrUrl,
+        existingQrData: incomingQrData,
+      });
+      const resolvedQrCodeUrl = qrResolved.qrCodeUrl;
+      const resolvedQrCodeData = qrResolved.qrCodeData;
+
       const words = requestDoc.amount_in_words
         ? String(requestDoc.amount_in_words).trim()
         : numberToWords(netAmount);
@@ -537,6 +547,9 @@ export function createDocumentsRouter(db, authenticate) {
           payment_qr_url: resolvedQrCodeUrl,
           payment_qr_code: resolvedQrCodeUrl,
           qr_code_url: resolvedQrCodeUrl,
+          payment_qr_data: resolvedQrCodeData,
+          qr_code_data: resolvedQrCodeData,
+          _qrGeneratedForAmount: qrResolved.regenerated,
         },
         customers: {
           ...((template.sample_data && template.sample_data.customers) || {}),

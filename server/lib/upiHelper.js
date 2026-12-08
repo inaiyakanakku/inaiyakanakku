@@ -119,6 +119,78 @@ export function buildUpiUri(options = {}) {
 }
 
 /**
+ * Determines whether an existing QR code URL/payload should be dynamically regenerated
+ * with the current invoice payable amount instead of reusing a static or stale QR.
+ * Custom non-UPI QR images with explicit non-UPI payload URLs are preserved.
+ */
+export function shouldRegenerateUpiQr({ upiId = '', existingQrUrl = '', existingQrData = '' } = {}) {
+  const cleanUpi = String(upiId || '').trim();
+  if (!cleanUpi || (!cleanUpi.includes('@') && !/^\d{10}$/.test(cleanUpi))) return false;
+  const cleanUrl = String(existingQrUrl || '').trim();
+  const cleanData = String(existingQrData || '').trim();
+  if (!cleanUrl || !cleanData) return true;
+  if (/^upi:\/\//i.test(cleanData)) return true;
+  if (cleanUrl === '/sample-payment-qr.png' || cleanUrl.includes('placeholder-qr')) return true;
+  return false;
+}
+
+/**
+ * Generates or retains the payment QR Code Data URL + UPI payload for an invoice/document.
+ * Regenerates dynamic bill-specific UPI QRs whenever a UPI ID is present and no custom
+ * non-UPI QR payload overrides it, ensuring seeded/stale amounts never leak into bills.
+ */
+export async function resolveDynamicUpiQr({
+  upiId = '',
+  gpay = '',
+  payeeName = 'Merchant',
+  amount = 0,
+  invoiceNumber = 'INV',
+  existingQrUrl = '',
+  existingQrData = '',
+  qrConfig = { margin: 2, width: 256 },
+} = {}) {
+  const cleanUpi = String(upiId || '').trim();
+  const cleanGpay = String(gpay || '').trim();
+  const normalizedGpay = cleanGpay.includes('@')
+    ? cleanGpay
+    : (/^\d{10}$/.test(cleanGpay) ? `${cleanGpay}@upi` : '');
+  const upiTarget = cleanUpi || normalizedGpay;
+
+  if (!shouldRegenerateUpiQr({ upiId: upiTarget, existingQrUrl, existingQrData })) {
+    return {
+      upiTarget,
+      regenerated: false,
+      qrCodeUrl: String(existingQrUrl || '').trim(),
+      qrCodeData: String(existingQrData || '').trim(),
+    };
+  }
+
+  try {
+    const numericAmount = Number(amount);
+    const qrCodeData = buildUpiUri({
+      upiId: upiTarget,
+      payeeName: String(payeeName || 'Merchant').trim(),
+      amount: !isNaN(numericAmount) && numericAmount > 0 ? numericAmount.toFixed(2) : undefined,
+      note: `Bill ${invoiceNumber || 'INV'}`,
+    });
+    const qrCodeUrl = await QRCode.toDataURL(qrCodeData, qrConfig);
+    return {
+      upiTarget,
+      regenerated: true,
+      qrCodeUrl,
+      qrCodeData,
+    };
+  } catch (_) {
+    return {
+      upiTarget,
+      regenerated: false,
+      qrCodeUrl: String(existingQrUrl || '').trim(),
+      qrCodeData: String(existingQrData || '').trim(),
+    };
+  }
+}
+
+/**
  * Generates a high-contrast, scannable QR Code PNG as a Data URL
  */
 export async function generatePaymentQrCode(options = {}, qrConfig = {}) {

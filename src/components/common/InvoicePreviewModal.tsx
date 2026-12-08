@@ -374,6 +374,7 @@ export function InvoicePreviewModal({
   const bankGpay = invBanking.gpayNumber || invBanking.gpay || invoice?.bank_gpay || '9025978855';
   const bankAccountType = invBanking.accountType || invBanking.account_type || invoice?.bank_account_type || '';
   const rawQrUrl = invBanking.qrCodeUrl || invBanking.qr_code_url || invoice?.payment_qr_url || '';
+  const rawQrData = invBanking.qrCodeData || invBanking.qr_code_data || invoice?.payment_qr_data || '';
 
   // Normalize line items across differing field naming conventions
   const normalizedItems = itemsList.map((it: any, idx: number) => {
@@ -517,14 +518,13 @@ export function InvoicePreviewModal({
   const netAmountPayable = Math.max(0, Number((grandTotal - amountPaidAmount).toFixed(2)));
   const wordsAmount = numberToWords(netAmountPayable).replace(/^(₹|INR\s*)/, '');
 
-  // Generate dynamic QR code if raw QR URL is not pre-populated in invoice snapshot
+  // Generate dynamic bill-amount UPI QR code whenever a UPI ID is present (unless custom non-UPI QR overrides it)
   useEffect(() => {
-    if (rawQrUrl) {
-      setGeneratedQrUrl(rawQrUrl);
-      return;
-    }
     const upiTarget = (bankUpiId || (bankGpay.includes('@') ? bankGpay : '')).trim();
-    if (upiTarget) {
+    const shouldRegenerate =
+      Boolean(upiTarget) &&
+      (!rawQrUrl || !rawQrData || /^upi:\/\//i.test(String(rawQrData)) || rawQrUrl.includes('sample-payment-qr'));
+    if (upiTarget && shouldRegenerate) {
       const billAmount = Number(netAmountPayable || grandTotal || 0).toFixed(2);
       const billNum = invoice?.invoice_number || invoice?.document_number || 'INV';
       generatePaymentQrCode({
@@ -534,9 +534,15 @@ export function InvoicePreviewModal({
         note: `Bill ${billNum}`,
       })
         .then((res) => setGeneratedQrUrl(res.dataUrl))
-        .catch(() => { });
+        .catch(() => {
+          if (rawQrUrl) setGeneratedQrUrl(rawQrUrl);
+        });
+      return;
     }
-  }, [rawQrUrl, bankUpiId, bankGpay, bankAccountHolder, netAmountPayable, grandTotal, invoice]);
+    if (rawQrUrl) {
+      setGeneratedQrUrl(rawQrUrl);
+    }
+  }, [rawQrUrl, rawQrData, bankUpiId, bankGpay, bankAccountHolder, netAmountPayable, grandTotal, invoice]);
 
   // Fetch selected template (or module default) compiled with live invoice context
   useEffect(() => {
@@ -709,10 +715,18 @@ export function InvoicePreviewModal({
               /src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi,
               `src="${fallbackQr}"`
             );
-            scoped = scoped.replace(
-              /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
-              `$1${fallbackQr}$2`
-            );
+            scoped = scoped.replace(/<img\b[^>]*>/gi, (imgTag: string) => {
+              if (!/(?:payment-qr|payment_qr|Scan to Pay)/i.test(imgTag)) return imgTag;
+              const isPlaceholderSrc =
+                !/\bsrc=["'][^"']+["']/i.test(imgTag) ||
+                /\bsrc=["'](?:\s*|\/?(?:sample-payment-qr|placeholder-qr)\.png|\$\{[^}]+\})["']/i.test(imgTag);
+              const isAuthoritativeDynamicQr = Boolean(fallbackQr && fallbackQr !== '/sample-payment-qr.png');
+              if (!isAuthoritativeDynamicQr && !isPlaceholderSrc) return imgTag;
+              if (/\bsrc=["'][^"']*["']/i.test(imgTag)) {
+                return imgTag.replace(/\bsrc=(["'])[^"']*\1/i, `src="${fallbackQr}"`);
+              }
+              return imgTag.replace(/^<img\b/i, `<img src="${fallbackQr}"`);
+            });
             scoped = scoped.replace(
               /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)(?:\s*\/?>)/gi,
               `$1 onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />`

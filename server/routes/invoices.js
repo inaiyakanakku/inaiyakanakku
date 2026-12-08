@@ -1,7 +1,6 @@
 import express from 'express';
-import QRCode from 'qrcode';
 import { withTransaction } from '../db/connection.js';
-import { buildUpiUri } from '../lib/upiHelper.js';
+import { resolveDynamicUpiQr } from '../lib/upiHelper.js';
 import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord, resolveCustomerId } from '../services/idAllocator.js';
 import { allocateDocumentNumber } from '../services/documentSequence.js';
@@ -325,21 +324,21 @@ export function createInvoicesRouter(db, authenticate) {
         let issueSnapshot = null;
         if (status === 'ISSUED' || status === 'PAID' || status === 'PARTIALLY_PAID') {
           const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
-          let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
-          let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
-          if (!effectiveQrUrl && rawUpiId) {
-            try {
-              const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
-              const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
-              effectiveQrData = buildUpiUri({
-                upiId: rawUpiId,
-                payeeName: payee,
-                amount: invTotal,
-                note: `Bill ${allocatedNumber}`,
-              });
-              effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
-            } catch (_) { }
-          }
+          const rawGpay = (bankDetails?.gpayNumber || bankDetails?.gpay || '').trim();
+          const payableAmount = balance > 0
+            ? balance
+            : Number(calcResult.amountPayable || calcResult.grandTotal || total || 0);
+          const qrResolved = await resolveDynamicUpiQr({
+            upiId: rawUpiId,
+            gpay: rawGpay,
+            payeeName: bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant',
+            amount: payableAmount,
+            invoiceNumber: allocatedNumber,
+            existingQrUrl: bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '',
+            existingQrData: bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '',
+          });
+          const effectiveQrUrl = qrResolved.qrCodeUrl;
+          const effectiveQrData = qrResolved.qrCodeData;
 
           issueSnapshot = {
             snapshotVersion: '1.0',
@@ -851,21 +850,21 @@ export function createInvoicesRouter(db, authenticate) {
         }
 
         const rawUpiId = (bankDetails?.upiId || bankDetails?.upi_id || '').trim();
-        let effectiveQrUrl = bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '';
-        let effectiveQrData = bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '';
-        if (!effectiveQrUrl && rawUpiId) {
-          try {
-            const payee = bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant';
-            const invTotal = Number(calcResult.grandTotal || calcResult.amountPayable || total || 0);
-            effectiveQrData = buildUpiUri({
-              upiId: rawUpiId,
-              payeeName: payee,
-              amount: invTotal,
-              note: `Bill ${invoiceNumber}`,
-            });
-            effectiveQrUrl = await QRCode.toDataURL(effectiveQrData, { margin: 2, width: 256 });
-          } catch (_) { }
-        }
+        const rawGpay = (bankDetails?.gpayNumber || bankDetails?.gpay || '').trim();
+        const payableAmount = balance > 0
+          ? balance
+          : Number(calcResult.amountPayable || calcResult.grandTotal || total || 0);
+        const qrResolved = await resolveDynamicUpiQr({
+          upiId: rawUpiId,
+          gpay: rawGpay,
+          payeeName: bankDetails?.accountHolder || bankDetails?.personName || company.legal_name || company.name || 'Merchant',
+          amount: payableAmount,
+          invoiceNumber,
+          existingQrUrl: bankDetails?.qrCodeUrl || bankDetails?.qr_code_url || req.body.qrCodeUrl || req.body.qr_code_url || '',
+          existingQrData: bankDetails?.qrCodeData || bankDetails?.qr_code_data || req.body.qrCodeData || req.body.qr_code_data || '',
+        });
+        const effectiveQrUrl = qrResolved.qrCodeUrl;
+        const effectiveQrData = qrResolved.qrCodeData;
 
         issueSnapshot = {
           ...(issueSnapshot || {}),

@@ -1210,23 +1210,49 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   let rawPaymentQr = '';
   if (shouldShowQr) {
     rawPaymentQr = ctx.company?.payment_qr_url || ctx.company?.payment_qr || ctx.company?.payment_qr_code || ctx.company?.qr_code_url || '';
-    if (!rawPaymentQr && (ctx.company?.bank_upi_id || ctx.company?.bank_gpay)) {
-      const fallbackUpi = (ctx.company?.bank_upi_id || ctx.company?.bank_gpay || '').trim();
-      if (fallbackUpi && (fallbackUpi.includes('@') || /^\d{10}$/.test(fallbackUpi))) {
-        try {
-          const dynamicUri = buildUpiUri({
-            upiId: fallbackUpi.includes('@') ? fallbackUpi : `${fallbackUpi}@upi`,
-            payeeName: ctx.company?.bank_account_holder || ctx.company?.display_name || 'Merchant',
-            amount: ctx.document?.amount_payable || ctx.document?.grand_total || '0.00',
-            note: `Bill ${ctx.document?.document_number || 'INV'}`,
-          });
-          const svg = generateQrSvgSync(dynamicUri, 1);
-          if (svg) {
-            rawPaymentQr = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
-            if (ctx.company) ctx.company.payment_qr_url = rawPaymentQr;
+    const rawQrData = ctx.company?.payment_qr_data || ctx.company?.qr_code_data || '';
+    const fallbackUpi = (ctx.company?.bank_upi_id || ctx.company?.bank_gpay || '').trim();
+    const targetDocAmountRaw =
+      ctx.document?.amount_payable ??
+      ctx.document?.net_amount ??
+      ctx.document?.balance_due ??
+      ctx.document?.grand_total ??
+      0;
+    const targetDocAmount = Number(targetDocAmountRaw);
+    const targetAmountStr = !isNaN(targetDocAmount) && targetDocAmount > 0 ? targetDocAmount.toFixed(2) : '';
+    const existingUriAmountMatch = rawQrData ? String(rawQrData).match(/[?&]am=([^&]+)/i) : null;
+    const existingUriAmount = existingUriAmountMatch ? Number(decodeURIComponent(existingUriAmountMatch[1])).toFixed(2) : '';
+    const hasStaleUriAmount = Boolean(
+      rawQrData &&
+      /^upi:\/\//i.test(rawQrData) &&
+      targetAmountStr &&
+      existingUriAmount !== targetAmountStr
+    );
+    const shouldRegenInEngine =
+      !ctx.company?._qrGeneratedForAmount &&
+      fallbackUpi &&
+      (fallbackUpi.includes('@') || /^\d{10}$/.test(fallbackUpi)) &&
+      (!rawPaymentQr ||
+        rawPaymentQr === '/sample-payment-qr.png' ||
+        rawPaymentQr.includes('placeholder-qr') ||
+        hasStaleUriAmount);
+    if (shouldRegenInEngine) {
+      try {
+        const dynamicUri = buildUpiUri({
+          upiId: fallbackUpi.includes('@') ? fallbackUpi : `${fallbackUpi}@upi`,
+          payeeName: ctx.company?.bank_account_holder || ctx.company?.display_name || 'Merchant',
+          amount: targetAmountStr || undefined,
+          note: `Bill ${ctx.document?.document_number || 'INV'}`,
+        });
+        const svg = generateQrSvgSync(dynamicUri, 1);
+        if (svg) {
+          rawPaymentQr = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
+          if (ctx.company) {
+            ctx.company.payment_qr_url = rawPaymentQr;
+            ctx.company.payment_qr_data = dynamicUri;
           }
-        } catch (_) { }
-      }
+        }
+      } catch (_) { }
     }
     // Clean fallback sample QR code representation so templates and previews never display broken images
     if (!rawPaymentQr) {
@@ -1753,11 +1779,19 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     );
     // Remove any hiding onerror cleanly
     compiled = compiled.replace(/\bonerror\s*=\s*(?:"[^"]*"|'[^']*')/gi, '');
-    // If the img inside QR container had an empty or placeholder src, fill it with finalQrUrl
-    compiled = compiled.replace(
-      /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
-      `$1${escapeHtml(finalQrUrl)}$2`
-    );
+    // Update payment QR img src regardless of attribute order (src before or after alt/class)
+    compiled = compiled.replace(/<img\b[^>]*>/gi, (imgTag) => {
+      if (!/(?:payment-qr|payment_qr|Scan to Pay)/i.test(imgTag)) return imgTag;
+      const isPlaceholderSrc =
+        !/\bsrc=["'][^"']+["']/i.test(imgTag) ||
+        /\bsrc=["'](?:\s*|\/?(?:sample-payment-qr|placeholder-qr)\.png|\$\{[^}]+\})["']/i.test(imgTag);
+      const isAuthoritativeDynamicQr = Boolean(finalQrUrl && finalQrUrl !== '/sample-payment-qr.png');
+      if (!isAuthoritativeDynamicQr && !isPlaceholderSrc) return imgTag;
+      if (/\bsrc=["'][^"']*["']/i.test(imgTag)) {
+        return imgTag.replace(/\bsrc=(["'])[^"']*\1/i, `src="${escapeHtml(finalQrUrl)}"`);
+      }
+      return imgTag.replace(/^<img\b/i, `<img src="${escapeHtml(finalQrUrl)}"`);
+    });
   } else if (!shouldShowQr) {
     // Rule: If UPI ID is not mentioned in the content, no QR will be shown
     compiled = compiled.replace(/<div\b[^>]*class=["'][^"']*bank-qr-col[^"']*["'][\s\S]*?<\/div>/gi, '');

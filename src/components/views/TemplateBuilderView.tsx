@@ -163,10 +163,13 @@ function generatePresetPreviewHtml(preset: GalleryTemplatePreset): string {
     /src=["']\$\{(?:company|document)\.(?:payment_qr_url|payment_qr_code|payment_qr|qr_code_url)\}["']/gi,
     'src="/sample-payment-qr.png"'
   );
-  html = html.replace(
-    /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
-    '$1/sample-payment-qr.png$2'
-  );
+  html = html.replace(/<img\b[^>]*>/gi, (imgTag) => {
+    if (!/(?:payment-qr|payment_qr|Scan to Pay)/i.test(imgTag)) return imgTag;
+    if (/\bsrc=["'][^"']*["']/i.test(imgTag)) {
+      return imgTag.replace(/\bsrc=(["'])[^"']*\1/i, 'src="/sample-payment-qr.png"');
+    }
+    return imgTag.replace(/^<img\b/i, '<img src="/sample-payment-qr.png"');
+  });
   for (const [token, val] of Object.entries(GALLERY_SAMPLE_DATA)) {
     html = html.replaceAll(token, val);
   }
@@ -1859,10 +1862,13 @@ export function TemplateBuilderView({
                   /src=["']\$\{(?:payment_qr_code|payment_qr)\}["']/gi,
                   'src="/sample-payment-qr.png"'
                 );
-                processedHtml = processedHtml.replace(
-                  /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?\bsrc=["'])(?:[^"']*?)?(["'])/gi,
-                  '$1/sample-payment-qr.png$2'
-                );
+                processedHtml = processedHtml.replace(/<img\b[^>]*>/gi, (imgTag) => {
+                  if (!/(?:payment-qr|payment_qr|Scan to Pay)/i.test(imgTag)) return imgTag;
+                  if (/\bsrc=["'][^"']*["']/i.test(imgTag)) {
+                    return imgTag.replace(/\bsrc=(["'])[^"']*\1/i, 'src="/sample-payment-qr.png"');
+                  }
+                  return imgTag.replace(/^<img\b/i, '<img src="/sample-payment-qr.png"');
+                });
                 processedHtml = processedHtml.replace(
                   /(<img\b[^>]*?(?:payment-qr|payment_qr|Scan to Pay)[^>]*?)(?:\s*\/?>)/gi,
                   '$1 onerror="this.onerror=null;this.src=\'/sample-payment-qr.png\';" />'
