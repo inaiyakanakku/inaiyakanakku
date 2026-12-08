@@ -37,6 +37,7 @@ import {
   ArrowDown,
   Trash2,
   Edit,
+  ExternalLink,
   Sparkles,
   Store,
 } from 'lucide-react';
@@ -85,6 +86,9 @@ import {
 interface Invoice {
   id: string;
   invoice_number: string;
+  customer_id?: string;
+  customer_public_id?: string;
+  customer_org_record_id?: string;
   customer_name: string;
   customer_legal_name?: string;
   customer_phone?: string;
@@ -1858,6 +1862,11 @@ export function InvoicesView({
           .slice(0, 2)
           .join('')
           .toUpperCase();
+        const customerTargetId =
+          inv.customer_org_record_id || inv.customer_public_id || inv.customer_id;
+        const customerHref = customerTargetId
+          ? `#/customers/${encodeURIComponent(String(customerTargetId))}`
+          : null;
 
         return (
           <td
@@ -1867,15 +1876,29 @@ export function InvoicesView({
             onMouseLeave={() => setHoveredCustomerInvoiceId(null)}
           >
             <div>
-              <div
-                className="font-semibold text-foreground cursor-pointer hover:underline"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openInvoiceDetail(inv);
-                }}
-              >
-                {inv.customer_name}
-              </div>
+              {customerHref ? (
+                <a
+                  href={customerHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  title="Open customer details in new tab"
+                  className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary hover:underline transition-colors group/custlink"
+                >
+                  <span>{inv.customer_name}</span>
+                  <ExternalLink className="h-3 w-3 opacity-0 group-hover/custlink:opacity-80 transition-opacity shrink-0" />
+                </a>
+              ) : (
+                <div
+                  className="font-semibold text-foreground cursor-pointer hover:underline"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    openInvoiceDetail(inv);
+                  }}
+                >
+                  {inv.customer_name}
+                </div>
+              )}
               <div className="text-[10px] text-muted-foreground font-mono">
                 {inv.customer_phone || '+918973645044'}
               </div>
@@ -1887,9 +1910,23 @@ export function InvoicesView({
                   {customerInitials}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold text-xs text-foreground truncate">
-                    {inv.customer_name}
-                  </div>
+                  {customerHref ? (
+                    <a
+                      href={customerHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Open customer details in new tab"
+                      className="inline-flex items-center gap-1 font-bold text-xs text-foreground hover:text-primary hover:underline truncate max-w-full"
+                    >
+                      <span className="truncate">{inv.customer_name}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                    </a>
+                  ) : (
+                    <div className="font-bold text-xs text-foreground truncate">
+                      {inv.customer_name}
+                    </div>
+                  )}
                   <div className="text-[11px] text-muted-foreground font-mono flex items-center gap-1.5 mt-0.5">
                     <span>{inv.customer_phone || '8973645044'}</span>
                     <a
@@ -2786,9 +2823,23 @@ export function InvoicesView({
                     <span className="font-mono text-xs font-bold text-blue-600">
                       {inv.invoice_number}
                     </span>
-                    <h4 className="font-bold text-sm text-foreground truncate max-w-[180px]">
-                      {inv.customer_name}
-                    </h4>
+                    {(inv.customer_org_record_id || inv.customer_public_id || inv.customer_id) ? (
+                      <a
+                        href={`#/customers/${encodeURIComponent(String(inv.customer_org_record_id || inv.customer_public_id || inv.customer_id))}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        title="Open customer details in new tab"
+                        className="flex items-center gap-1 font-bold text-sm text-foreground hover:text-primary hover:underline truncate max-w-[180px]"
+                      >
+                        <span className="truncate">{inv.customer_name}</span>
+                        <ExternalLink className="h-3 w-3 shrink-0 opacity-70" />
+                      </a>
+                    ) : (
+                      <h4 className="font-bold text-sm text-foreground truncate max-w-[180px]">
+                        {inv.customer_name}
+                      </h4>
+                    )}
                   </div>
                 </div>
                 <span

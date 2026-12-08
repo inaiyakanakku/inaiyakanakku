@@ -128,17 +128,33 @@ export function CustomersView({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // Full-page Create/Edit Mode (NO POPUPS)
-  const isHashCreate = typeof window !== 'undefined' && (
-    window.location.hash === '#/customers/new' ||
-    window.location.hash === '#/customers/create' ||
-    window.location.hash.startsWith('#/customers/new?') ||
-    window.location.hash.startsWith('#/customers/edit/')
-  );
-  const hashEditId = typeof window !== 'undefined' && window.location.hash.startsWith('#/customers/edit/')
-    ? window.location.hash.replace(/^#\/customers\/edit\//, '').split('?')[0].trim()
+  const routeParts =
+    typeof window !== 'undefined'
+      ? (
+          (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+          (window.location.pathname !== '/' && window.location.pathname !== '/index.html'
+            ? window.location.pathname.replace(/^\/+/, '').trim()
+            : '')
+        )
+          .split('?')[0]
+          .split('/')
+          .filter(Boolean)
+      : [];
+  const isRouteCustomer =
+    routeParts[0]?.toLowerCase() === 'customers' || routeParts[0]?.toLowerCase() === 'customer';
+  const isHashCreate =
+    isRouteCustomer && (routeParts[1] === 'new' || routeParts[1] === 'create');
+  const isHashEdit =
+    isRouteCustomer &&
+    ((routeParts[1] === 'edit' && Boolean(routeParts[2])) ||
+      (Boolean(routeParts[1]) && routeParts[2] === 'edit'));
+  const hashEditId = isHashEdit
+    ? routeParts[1] === 'edit'
+      ? routeParts[2]
+      : routeParts[1]
     : null;
-  const [isCreating, setIsCreating] = useState(initialCreate || isHashCreate || !!initialCustomerId);
-  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(initialCustomerId || hashEditId);
+  const [isCreating, setIsCreating] = useState(Boolean(initialCreate || isHashCreate || isHashEdit));
+  const [editingCustomerId, setEditingCustomerId] = useState<string | null>(hashEditId || null);
 
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
@@ -232,7 +248,12 @@ export function CustomersView({
           if (found) {
             setDrawerCustomer(found);
           } else {
-            fetch(`/api/v1/customers/${id}`, { headers: { Authorization: `Bearer ${token}` } })
+            fetch(`/api/v1/customers/${id}`, {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                ...(companyId ? { 'X-Company-Id': companyId } : {}),
+              },
+            })
               .then((r) => r.json())
               .then((d) => { if (d.data) setDrawerCustomer(d.data); })
               .catch(() => { });
@@ -565,7 +586,10 @@ useEffect(() => {
     }
   } else if (token) {
     fetch(`/api/v1/customers/${editingCustomerId}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(companyId ? { 'X-Company-Id': companyId } : {}),
+      },
     })
       .then((r) => r.json())
       .then((d) => {

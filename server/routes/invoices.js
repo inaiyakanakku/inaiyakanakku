@@ -71,6 +71,8 @@ export function createInvoicesRouter(db, authenticate) {
       let query = `
         SELECT 
           inv.*,
+          c.public_id::text as customer_public_id,
+          c.org_record_id::text as customer_org_record_id,
           COALESCE(c.display_name, inv.customer_name) as customer_name,
           COALESCE(c.legal_name, '') as customer_legal_name,
           COALESCE(c.phone, '') as customer_phone,
@@ -130,6 +132,8 @@ export function createInvoicesRouter(db, authenticate) {
       const result = await db.query(
         `SELECT 
           inv.*,
+          c.public_id::text as customer_public_id,
+          c.org_record_id::text as customer_org_record_id,
           COALESCE(c.display_name, inv.customer_name) as customer_display_name,
           COALESCE(c.phone, '') as customer_phone,
           COALESCE(c.email, '') as customer_email,

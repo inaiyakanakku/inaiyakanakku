@@ -15,6 +15,7 @@ import {
   Calendar,
   CreditCard,
   Edit,
+  ExternalLink,
   Send,
   Sparkles,
   ChevronRight,
@@ -50,6 +51,8 @@ export interface InvoiceDetail {
   id: string;
   invoice_number: string;
   customer_id?: string;
+  customer_public_id?: string;
+  customer_org_record_id?: string;
   customer_name: string;
   customer_gstin?: string;
   customer_email?: string;
@@ -1032,7 +1035,22 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </Badge>
             </div>
             <p className="text-xs text-muted-foreground">
-              Billed to <strong className="text-foreground">{invoice.customer_name}</strong> &bull; Place of Supply:{' '}
+              Billed to{' '}
+              {(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id) ? (
+                <a
+                  href={`#/customers/${encodeURIComponent(String(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Open customer details in new tab"
+                  className="inline-flex items-center gap-1 font-bold text-foreground hover:text-primary hover:underline transition-colors"
+                >
+                  <span>{invoice.customer_name}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                </a>
+              ) : (
+                <strong className="text-foreground">{invoice.customer_name}</strong>
+              )}{' '}
+              &bull; Place of Supply:{' '}
               <span className="text-foreground/90">{invoice.place_of_supply || '33-Tamil Nadu'}</span>
             </p>
           </div>
@@ -1197,7 +1215,22 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               <div className="grid grid-cols-2 gap-3 text-xs">
                 <div>
                   <span className="text-muted-foreground">Customer Legal Name</span>
-                  <div className="font-semibold text-foreground text-sm mt-0.5">{invoice.customer_name}</div>
+                  {(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id) ? (
+                    <div className="mt-0.5">
+                      <a
+                        href={`#/customers/${encodeURIComponent(String(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id))}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Open customer details in new tab"
+                        className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-primary hover:underline text-sm transition-colors"
+                      >
+                        <span>{invoice.customer_name}</span>
+                        <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-75" />
+                      </a>
+                    </div>
+                  ) : (
+                    <div className="font-semibold text-foreground text-sm mt-0.5">{invoice.customer_name}</div>
+                  )}
                 </div>
                 <div>
                   <span className="text-muted-foreground">Customer GSTIN</span>
@@ -1699,7 +1732,22 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <div className="grid grid-cols-2 gap-4 text-xs bg-slate-50 p-4 rounded-lg">
                   <div>
                     <span className="text-slate-400 font-semibold uppercase">Billed Customer:</span>
-                    <div className="font-bold text-sm text-slate-900 mt-0.5">{invoice.customer_name}</div>
+                    {(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id) ? (
+                      <div className="mt-0.5">
+                        <a
+                          href={`#/customers/${encodeURIComponent(String(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id))}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title="Open customer details in new tab"
+                          className="inline-flex items-center gap-1 font-bold text-sm text-slate-900 hover:text-primary hover:underline transition-colors"
+                        >
+                          <span>{invoice.customer_name}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0 opacity-75" />
+                        </a>
+                      </div>
+                    ) : (
+                      <div className="font-bold text-sm text-slate-900 mt-0.5">{invoice.customer_name}</div>
+                    )}
                     {invoice.customer_gstin && (
                       <div className="text-slate-600 mt-0.5">GSTIN: {invoice.customer_gstin}</div>
                     )}

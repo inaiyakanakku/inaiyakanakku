@@ -226,6 +226,12 @@ describe('Mobile Offline Sync Idempotency & Chained Replay', () => {
       (r: any) => r.customer_name === 'Chained Offline Buyer'
     );
     expect(invRows.length).toBe(1);
+    expect(invRows[0].customer_public_id).toBe(cust.data.public_id);
+    expect(invRows[0].customer_org_record_id).toBe(cust.data.org_record_id);
+
+    const custViaOrgId = await api(`/customers/${invRows[0].customer_org_record_id}`, { token, companyId });
+    expect(custViaOrgId.status).toBe(200);
+    expect(custViaOrgId.data.display_name).toBe('Chained Offline Buyer');
 
     const payKey = 'mob_q_pay_offline_001';
     const payPayload = {

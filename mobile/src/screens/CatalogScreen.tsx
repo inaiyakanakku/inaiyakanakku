@@ -27,6 +27,11 @@ interface CatalogScreenProps {
   company: MobileCompany;
   initialTab?: 'customers' | 'products';
   openAddRequest?: { tab: 'customers' | 'products'; seq: number };
+  openCustomerRequest?: {
+    customerId?: string | null;
+    customerName?: string | null;
+    seq: number;
+  };
   refreshSignal?: number;
   onDataChanged?: () => void;
 }
@@ -35,6 +40,7 @@ export function CatalogScreen({
   company,
   initialTab = 'customers',
   openAddRequest,
+  openCustomerRequest,
   refreshSignal = 0,
   onDataChanged,
 }: CatalogScreenProps) {
@@ -75,6 +81,85 @@ export function CatalogScreen({
       setProductFormOpen(true);
     }
   }, [openAddRequest?.seq]);
+
+  useEffect(() => {
+    if (!openCustomerRequest?.seq) return;
+    let cancelled = false;
+    setTab('customers');
+    setCustomerFormOpen(false);
+    setProductFormOpen(false);
+    setEditingRecord(null);
+
+    const resolveAndOpen = async () => {
+      const targetId = openCustomerRequest.customerId ? String(openCustomerRequest.customerId) : '';
+      const targetName = (openCustomerRequest.customerName || '').trim().toLowerCase();
+
+      const findInList = (list: any[]) => {
+        if (targetId) {
+          const byId = list.find(
+            (c) =>
+              String(c.id) === targetId ||
+              String(c.public_id || '') === targetId ||
+              String(c.org_record_id || '') === targetId
+          );
+          if (byId) return byId;
+        }
+        if (targetName) {
+          return list.find((c) => {
+            const label = String(c.display_name || c.legal_name || c.name || '').trim().toLowerCase();
+            return label === targetName;
+          });
+        }
+        return null;
+      };
+
+      let found = findInList(items);
+      if (!found) {
+        try {
+          const res = await cachedFetchList(company.id, 'customers', '/customers?limit=200', 'customer');
+          found = findInList(res.items);
+        } catch {
+          // fallback below
+        }
+      }
+
+      if (!found && targetId && !isTempOfflineId(targetId)) {
+        try {
+          found = await apiRequest(`/customers/${targetId}`);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (cancelled) return;
+      if (found) {
+        setDetailItem(found);
+        if (!isTempOfflineId(found.id)) {
+          setDetailLoading(true);
+          try {
+            const full = await apiRequest(`/customers/${found.id}`);
+            if (!cancelled && full) setDetailItem(full);
+          } catch {
+            // keep summary match
+          } finally {
+            if (!cancelled) setDetailLoading(false);
+          }
+        } else {
+          setDetailLoading(false);
+        }
+      } else {
+        Alert.alert(
+          'Customer Not Found',
+          'Could not locate this customer profile. Check the Customers list or sync pending offline records.'
+        );
+      }
+    };
+
+    void resolveAndOpen();
+    return () => {
+      cancelled = true;
+    };
+  }, [openCustomerRequest?.seq, company.id]);
 
   const loadList = useCallback(async () => {
     setListError(null);

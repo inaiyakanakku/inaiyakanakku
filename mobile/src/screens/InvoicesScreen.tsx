@@ -19,6 +19,7 @@ import {
   Ban,
   CreditCard,
   Download,
+  ExternalLink,
   Eye,
   FileText,
   Plus,
@@ -57,6 +58,7 @@ interface InvoicesScreenProps {
   refreshSignal?: number;
   onClearOpenInvoice?: () => void;
   onGoCatalog?: (sub: 'customers' | 'products', openAdd?: boolean) => void;
+  onOpenCustomer?: (customerId?: string | null, customerName?: string | null) => void;
   onDataChanged?: () => void;
 }
 
@@ -122,6 +124,7 @@ export function InvoicesScreen({
   refreshSignal = 0,
   onClearOpenInvoice,
   onGoCatalog,
+  onOpenCustomer,
   onDataChanged,
 }: InvoicesScreenProps) {
   const { colors } = useAppTheme();
@@ -1083,9 +1086,32 @@ export function InvoicesScreen({
                       </View>
                     )}
                   </View>
-                  <Text style={[styles.custName, { color: colors.text }]}>
-                    {item.customer_name}
-                  </Text>
+                  {onOpenCustomer ? (
+                    <TouchableOpacity
+                      onPress={() =>
+                        onOpenCustomer(
+                          item.customer_org_record_id || item.customer_public_id || item.customer_id,
+                          item.customer_name
+                        )
+                      }
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 2 }}
+                      hitSlop={{ top: 4, bottom: 4, left: 2, right: 6 }}
+                    >
+                      <Text
+                        style={[
+                          styles.custName,
+                          { color: colors.text, textDecorationLine: 'underline', marginTop: 0 },
+                        ]}
+                      >
+                        {item.customer_name}
+                      </Text>
+                      <ExternalLink size={12} color={colors.primary} />
+                    </TouchableOpacity>
+                  ) : (
+                    <Text style={[styles.custName, { color: colors.text }]}>
+                      {item.customer_name}
+                    </Text>
+                  )}
                   <Text style={[styles.dateText, { color: colors.muted }]}>
                     Issued {formatShortDate(item.issue_date)}
                     {Number(item.balance_due || 0) > 0
@@ -1148,9 +1174,34 @@ export function InvoicesScreen({
               <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
                 <View style={styles.detailTop}>
                   <View style={{ flex: 1, paddingRight: 8 }}>
-                    <Text style={[styles.detailSub, { color: colors.text }]}>
-                      {detailInvoice.customer_name}
-                    </Text>
+                    {onOpenCustomer ? (
+                      <TouchableOpacity
+                        onPress={() => {
+                          const targetCustId =
+                            detailInvoice.customer_org_record_id ||
+                            detailInvoice.customer_public_id ||
+                            detailInvoice.customer_id;
+                          const targetCustName = detailInvoice.customer_name;
+                          setDetailInvoice(null);
+                          onOpenCustomer(targetCustId, targetCustName);
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start' }}
+                      >
+                        <Text
+                          style={[
+                            styles.detailSub,
+                            { color: colors.primary, textDecorationLine: 'underline' },
+                          ]}
+                        >
+                          {detailInvoice.customer_name}
+                        </Text>
+                        <ExternalLink size={14} color={colors.primary} />
+                      </TouchableOpacity>
+                    ) : (
+                      <Text style={[styles.detailSub, { color: colors.text }]}>
+                        {detailInvoice.customer_name}
+                      </Text>
+                    )}
                     {detailInvoice.customer_phone ? (
                       <Text style={[styles.metaSmall, { color: colors.muted }]}>
                         {detailInvoice.customer_phone}

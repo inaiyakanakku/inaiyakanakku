@@ -7698,4 +7698,16 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Added `sanitizeDisplayName()`, `parseSenderIdentity()`, and `formatEmailAddress()` helpers to strip env wrappers/quotes/escaped newlines, extract inner bare email addresses cleanly, fall back safely when invalid/empty, and format addresses strictly as `Name <email@example.com>` or `email@example.com` across `resolvePlatformEmailConfig()`, `resolveEmailConfig()`, `sendEmail()` (Resend, Brevo, Nodemailer SMTP), and `PUT /api/v1/communications/email-settings`.
   - Added regression coverage in [`email_delivery_tracking.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/email_delivery_tracking.test.ts).
 
+---
+
+## 117. Invoice-to-Customer Direct Navigation (`src/`, `mobile/`, `server/`)
+- **Backend Invoice Payload Enrichment ([`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js))**:
+  - Updated `GET /api/v1/invoices` and `GET /api/v1/invoices/:id` to emit `customer_public_id` and `customer_org_record_id` alongside `customer_name` via `LEFT JOIN customers`.
+- **Web App (`target="_blank"` New Tab Customer Links)**:
+  - Fixed initial state inside [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx) so deep links like `#/customers/<id>` open straight to the **Customer Detail** view (`drawerCustomer` with Edit/Archive controls) rather than flashing create/edit mode, and forwarded `X-Company-Id` headers on direct customer fetches.
+  - Turned customer names in [`InvoicesView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoicesView.tsx) (table cell, hover popover card, and quick-view header) and [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx) (header banner, details tab, and document preview card) into `target="_blank" rel="noopener noreferrer"` links pointing to `#/customers/<org_record_id | public_id | id>`.
+- **Mobile App (`mobile/`)**:
+  - Added `onOpenCustomer` wiring in [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/App.tsx), [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx), and [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx) so tapping the customer name on an invoice row or detail view switches directly to the Customers tab and opens that customer's detail modal (online or from offline cache) with immediate **Edit** access.
+
+
 

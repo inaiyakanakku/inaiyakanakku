@@ -70,6 +70,11 @@ export default function App() {
     tab: 'customers' | 'products';
     seq: number;
   }>({ tab: 'customers', seq: 0 });
+  const [catalogOpenCustomerReq, setCatalogOpenCustomerReq] = useState<{
+    customerId?: string | null;
+    customerName?: string | null;
+    seq: number;
+  }>({ seq: 0 });
 
   const colors = useMemo(
     () => buildThemeColors(themePreset, displayMode),
@@ -295,6 +300,12 @@ export default function App() {
     setTab('catalog');
   };
 
+  const navigateToCustomerDetail = (customerId?: string | null, customerName?: string | null) => {
+    setCatalogInitialTab('customers');
+    setCatalogOpenCustomerReq((prev) => ({ customerId, customerName, seq: prev.seq + 1 }));
+    setTab('catalog');
+  };
+
   return (
     <ThemeContext.Provider value={themeContextValue}>
       <SafeAreaProvider>
@@ -356,6 +367,7 @@ export default function App() {
               refreshSignal={refreshSignal}
               onClearOpenInvoice={() => setOpenInvoiceId(null)}
               onGoCatalog={navigateToCatalog}
+              onOpenCustomer={navigateToCustomerDetail}
               onDataChanged={bumpRefresh}
             />
           )}
@@ -372,6 +384,7 @@ export default function App() {
               company={activeCompany}
               initialTab={catalogInitialTab}
               openAddRequest={catalogOpenAddReq}
+              openCustomerRequest={catalogOpenCustomerReq}
               refreshSignal={refreshSignal}
               onDataChanged={bumpRefresh}
             />
@@ -419,6 +432,12 @@ export default function App() {
     if (openAdd) {
       setCatalogOpenAddReq((prev) => ({ tab: sub, seq: prev.seq + 1 }));
     }
+    setTab('catalog');
+  };
+
+  const navigateToCustomerDetail = (customerId?: string | null, customerName?: string | null) => {
+    setCatalogInitialTab('customers');
+    setCatalogOpenCustomerReq((prev) => ({ customerId, customerName, seq: prev.seq + 1 }));
     setTab('catalog');
   };
 
