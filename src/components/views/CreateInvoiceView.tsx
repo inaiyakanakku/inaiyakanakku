@@ -1816,9 +1816,9 @@ export function CreateInvoiceView({
     .sort((a, b) => Number(b.billing_frequency || 0) - Number(a.billing_frequency || 0));
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-6 animate-in fade-in duration-200">
-      {/* 1. Full-page Top Action Header */}
-      <header className="sticky top-0 z-30 bg-card border-b border-border px-4 py-2 flex items-center justify-between shadow-2xs">
+    <div className="-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background text-foreground">
+      {/* 1. Fixed Full-page Top Action Header */}
+      <header className="shrink-0 z-30 bg-card border-b border-border px-4 md:px-6 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
         <div className="flex items-center gap-3">
           <button
             type="button"
@@ -1904,6 +1904,8 @@ export function CreateInvoiceView({
         </div>
       </header>
 
+      {/* Scrollable Invoice Content (clips cleanly beneath fixed header) */}
+      <div className="flex-1 min-h-0 overflow-y-auto pt-2 pb-8 [scrollbar-gutter:stable]">
       {/* Error alert */}
       {errorMessage && (
         <div className="max-w-6xl mx-auto mt-4 px-4">
@@ -2258,7 +2260,7 @@ export function CreateInvoiceView({
         {/* Section 2: Products & Services Line Items Table */}
         <div ref={itemsSectionRef} className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
           {/* Sticky Header & Product Search / Stage / Add Bar */}
-          <div className="sticky top-[52px] z-20 bg-card/95 backdrop-blur-xs -mx-3.5 -mt-3.5 px-3.5 pt-3 pb-2.5 border-b border-border/60 rounded-t-xl space-y-2.5">
+          <div className="sticky top-0 z-20 bg-card -mx-3.5 -mt-3.5 px-3.5 pt-3 pb-2.5 border-b border-border/60 rounded-t-xl space-y-2.5 shadow-2xs">
             <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-border/40">
               <div className="flex items-center gap-2">
                 <ShoppingBag className="h-4 w-4 text-blue-600" />
@@ -3326,6 +3328,7 @@ export function CreateInvoiceView({
             </Button>
           </div>
         </div>
+      </div>
       </div>
 
       {/* Floating Quick View Popover on top (uses QUICK_VIEW layout option, clean label-value rows) */}
