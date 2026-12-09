@@ -7793,6 +7793,13 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Updated `handleUpdateCustomer()` (`PATCH /api/v1/customers/:id`) to backfill a generated `CUST-XXX` code if an edited record still has an empty/null `customer_code`.
   - Added regression tests in [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts).
 
+---
+
+## 127. Fixed Header & Inner Scroll Container in Customer & Product Detail/Form Views (`CustomersView`, `ProductsView`)
+- **Root Cause**: Full-page detail and create/edit views inside [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx) and [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) used `<div className="sticky top-0 z-30 ...">` inside `<main>` (`p-4 md:p-6` with outer scrolling), causing scrolled body cards to show above/behind the top bar during scroll.
+- **Fix**: Converted both views' full-page Detail and Create/Edit headers to match [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx)'s edge-to-edge fixed-header layout (`-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background`) with an opaque `<header className="shrink-0 z-30 bg-card border-b border-border ...">` above an isolated `flex-1 min-h-0 overflow-y-auto` scroll container so body content clips cleanly underneath the fixed header.
+
+
 
 
 

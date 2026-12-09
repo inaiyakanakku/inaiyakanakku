@@ -1016,8 +1016,8 @@ export function ProductsView({
   // -------------------------------------------------------------
   if (drawerProduct && !isCreating) {
     return (
-      <div className="min-h-screen bg-background pb-20 animate-in fade-in duration-150">
-        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+      <div className="-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background animate-in fade-in duration-150">
+        <header className="shrink-0 z-30 bg-card border-b border-border px-4 md:px-6 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <button
@@ -1081,9 +1081,10 @@ export function ProductsView({
               </Button>
             </div>
           </div>
-        </div>
+        </header>
 
-        {/* Content Body */}
+        {/* Scrollable Content Body (clips cleanly beneath fixed header) */}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-20 [scrollbar-gutter:stable]">
         <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
           {/* Top Hero Banner */}
           <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
@@ -1222,6 +1223,7 @@ export function ProductsView({
               </div>
             </div>
           </div>
+          </div>
         </div>
       </div>
     );
@@ -1232,9 +1234,9 @@ export function ProductsView({
   // -------------------------------------------------------------
   if (isCreating) {
     return (
-      <div className="min-h-screen bg-background pb-20">
-        {/* Sticky Top Header Bar */}
-        <div className="sticky top-0 z-30 bg-card border-b border-border px-4 py-3 shadow-2xs">
+      <div className="-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background">
+        {/* Fixed Top Header Bar */}
+        <header className="shrink-0 z-30 bg-card border-b border-border px-4 md:px-6 py-3 shadow-2xs">
           <div className="max-w-5xl mx-auto flex items-center justify-between">
             <div className="flex items-center gap-3">
               <button
@@ -1287,9 +1289,10 @@ export function ProductsView({
               </Button>
             </div>
           </div>
-        </div>
+        </header>
 
-        {/* Full Page Body */}
+        {/* Scrollable Full Page Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto pb-20 [scrollbar-gutter:stable]">
         <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
           {errorMessage && (
             <div className="flex items-center gap-2 bg-rose-50 border border-rose-200 text-rose-600 text-xs px-4 py-3 rounded-xl animate-in fade-in">
@@ -1563,6 +1566,7 @@ export function ProductsView({
               </Button>
             </div>
           </form>
+          </div>
         </div>
       </div>
     );
