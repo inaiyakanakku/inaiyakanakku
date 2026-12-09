@@ -273,4 +273,82 @@ describe('Customer Default Discount Percentage (V052)', () => {
     expect(convRes.status).toBe(200);
     expect(Number(convRes.data.invoice.grand_total)).toBe(563);
   });
+
+  it('auto-generates unique sequential CUST-XXX codes on customer create when omitted and backfills null codes on edit', async () => {
+    const auto1 = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Auto Code Buyer 1',
+        phone: '9876500101',
+        customerCode: '',
+      },
+    });
+    expect(auto1.status).toBe(201);
+    expect(auto1.data.customer_code).toMatch(/^CUST-\d{3,}$/);
+
+    const auto2 = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Auto Code Buyer 2',
+        phone: '9876500102',
+      },
+    });
+    expect(auto2.status).toBe(201);
+    expect(auto2.data.customer_code).toMatch(/^CUST-\d{3,}$/);
+    expect(auto2.data.customer_code).not.toBe(auto1.data.customer_code);
+
+    // Manual customer code stays intact and jumps sequence cleanly without collisions
+    const manualRes = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Manual High Code Buyer',
+        phone: '9876500103',
+        customerCode: 'CUST-090',
+      },
+    });
+    expect(manualRes.status).toBe(201);
+    expect(manualRes.data.customer_code).toBe('CUST-090');
+
+    const auto3 = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Auto Code Buyer 3',
+        phone: '9876500104',
+      },
+    });
+    expect(auto3.status).toBe(201);
+    expect(auto3.data.customer_code).toBe('CUST-091');
+
+    // Duplicate manual code returns 409 DUPLICATE_CODE
+    const dupManual = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        displayName: 'Dup Code Buyer',
+        phone: '9876500105',
+        customerCode: 'CUST-090',
+      },
+    });
+    expect(dupManual.status).toBe(409);
+
+    // Simulate legacy null customer_code row and verify PATCH backfills a unique code automatically
+    await db.query(`UPDATE customers SET customer_code = NULL WHERE id = $1;`, [auto1.data.id]);
+    const patchRes = await api(`/customers/${auto1.data.id}`, {
+      method: 'PATCH',
+      token,
+      companyId,
+      body: { displayName: 'Auto Code Buyer 1 Updated' },
+    });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.data.customer_code).toMatch(/^CUST-\d{3,}$/);
+  });
 });

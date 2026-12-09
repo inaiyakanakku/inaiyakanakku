@@ -7784,6 +7784,16 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Added `/download/android` temporary redirect in [`vercel.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/vercel.json) pointing to the public `latest-android` APK release URL (`inaiya-kanakku.apk`).
   - Updated [`mobile/.gitignore`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/.gitignore) to exclude `credentials.json`, `credentials/`, and `*.keystore`, uploaded the 4 release keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) directly to GitHub Actions on `inaiyakanakku/inaiyakanakku`, removed leftover `mobile/eas.json` and `extra.eas` from [`app.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json), and updated [`PLAY_STORE_CHECKLIST.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/MD/PLAY_STORE_CHECKLIST.md).
 
+---
+
+## 126. Auto-Generate Sequential `CUST-XXX` Customer Code When Omitted (`customers.js`)
+- **Root Cause**: Although [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx#L1343) showed placeholder `"Auto-generated if empty (e.g. CUST-001)"` and quick-create flows ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx), mobile [`QuickForms.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/components/QuickForms.tsx)) omit `customerCode`, `handleCreateCustomer()` in [`customers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customers.js) inserted `NULL` whenever `customerCode` was blank, leaving the Code column empty (`—`).
+- **Fix**:
+  - Added `generateUniqueCustomerCode(companyId)` in [`customers.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customers.js) to allocate sequential zero-padded `CUST-001`, `CUST-002`, ... values above the highest existing `CUST-<N>` number for that company (with concurrency retry on unique conflict, while preserving `409 DUPLICATE_CODE` for conflicting manual codes).
+  - Updated `handleUpdateCustomer()` (`PATCH /api/v1/customers/:id`) to backfill a generated `CUST-XXX` code if an edited record still has an empty/null `customer_code`.
+  - Added regression tests in [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts).
+
+
 
 
 
