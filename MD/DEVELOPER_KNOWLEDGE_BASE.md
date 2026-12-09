@@ -7775,6 +7775,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Created [`productUnits.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/productUnits.ts) exporting `PRODUCT_UNIT_OPTIONS` (30 common retail/wholesale/service measures including `PCS`, `NOS`, `BOX`, `PAC`, `SET`, `DOZ`, `PRS`, `BAG`, `CTN`, `BND`, `ROL`, `STR`, `TAB`, `UNT`, `KG`, `G`, `MG`, `QTL`, `TON`, `LTR`, `ML`, `BTL`, `CAN`, `JAR`, `TIN`, `MTR`, `FT`, `SQF`, `SQM`, `HRS`), `resolveMeasurementTypeFromUnit()`, and `buildSelectUnitOptions()`.
   - Wired [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) to use the shared unit catalog, expanded `PRODUCT_UNITS` in mobile [`QuickForms.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/components/QuickForms.tsx), and updated [`products.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/products.js) (`inferMeasurementType()`) so both creates and edits keep `measurement_type` in sync (`product_line_item_update.test.ts`).
 
+---
+
+## 125. GitHub Actions Android Release Build Pipeline (Zero `expo.dev` Dependency)
+- **Setup**:
+  - Added [`withAndroidReleaseSigning.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/plugins/withAndroidReleaseSigning.js) Expo config plugin in [`app.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json) to configure `signingConfigs.release`, bind `buildTypes.release` signing when `ANDROID_KEYSTORE_FILE` is set, and inject CI `ANDROID_VERSION_CODE` dynamically during `expo prebuild`.
+  - Added [`.github/workflows/android-build.yml`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.github/workflows/android-build.yml) supporting manual `workflow_dispatch` (`apk`, `aab`, or `both`), pushes to `main` touching `mobile/**`, and `mobile-v*` tags on `ubuntu-latest` (Node 22, JDK 17, Android SDK, Gradle cache), uploading signed artifacts to both Workflow Artifacts and GitHub Releases (`latest-android` or tag release).
+  - Updated [`mobile/.gitignore`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/.gitignore) to exclude `credentials.json`, `credentials/`, and `*.keystore`, and uploaded the 4 release keystore secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`) directly to GitHub Actions on `inaiyakanakku/inaiyakanakku`.
+
+
 
 
 
