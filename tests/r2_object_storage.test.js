@@ -219,4 +219,80 @@ describe('Cloudflare R2 Object Storage Integration', () => {
     expect(inlined).toContain('src="data:image/png;base64,');
     expect(inlined).toContain('src="https://untrusted.example.com/pixel.png"');
   });
+
+  it('migrates pre-existing inline Postgres assets (logo, product, customer, signature, template) to R2 idempotently', async () => {
+    delete process.env.R2_BUCKET;
+    delete process.env.R2_ENDPOINT;
+    delete process.env.R2_ACCESS_KEY_ID;
+    delete process.env.R2_SECRET_ACCESS_KEY;
+
+    // Seed existing inline assets directly in DB while R2 is still unconfigured
+    await request(app, 'PUT', `/api/v1/companies/${companyId}/logo`, {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { logoData: SAMPLE_PNG_DATA_URI },
+    });
+    const prod = await request(app, 'POST', '/api/v1/products', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: { name: 'Legacy Inline Product', sellingPrice: 90, unitOfMeasure: 'BOX', imageUrl: SAMPLE_PNG_DATA_URI },
+    });
+    const cust = await request(app, 'POST', '/api/v1/customers', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: { displayName: 'Legacy Inline Buyer', phone: '9876540000', imageUrl: SAMPLE_PNG_DATA_URI },
+    });
+    await request(app, 'POST', '/api/v1/signatures', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: { title: 'Legacy Sig', signerName: 'Sundar', imageData: SAMPLE_PNG_DATA_URI },
+    });
+
+    // Enable R2 credentials
+    process.env.R2_BUCKET = 'inaiya-kanakku';
+    process.env.R2_ENDPOINT = 'https://acct123.r2.cloudflarestorage.com';
+    process.env.R2_PUBLIC_URL = 'https://pub-demo123.r2.dev';
+    process.env.R2_ACCESS_KEY_ID = 'AKIA_TEST';
+    process.env.R2_SECRET_ACCESS_KEY = 'SECRET_TEST';
+
+    const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Dry-run must count pending rows without mutating or calling fetch
+    const dryRes = await request(app, 'POST', `/api/v1/companies/${companyId}/storage/migrate-r2`, {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { dryRun: true, limit: 100 },
+    });
+    expect(dryRes.status).toBe(200);
+    expect(dryRes.body.data.dryRun).toBe(true);
+    expect(dryRes.body.data.pendingBefore).toBeGreaterThanOrEqual(4);
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // 2. Live migration offloads all pending inline rows and rewrites DB URLs
+    const liveRes = await request(app, 'POST', `/api/v1/companies/${companyId}/storage/migrate-r2`, {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { dryRun: false, limit: 100 },
+    });
+    expect(liveRes.status).toBe(200);
+    expect(liveRes.body.data.migrated).toBeGreaterThanOrEqual(4);
+    expect(liveRes.body.data.remaining).toBe(0);
+    expect(liveRes.body.data.failed).toBe(0);
+
+    const fetchedProd = await request(app, 'GET', `/api/v1/products/${prod.body.data.id}`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+    });
+    expect(fetchedProd.status).toBe(200);
+    expect(fetchedProd.body.data.image_url || fetchedProd.body.data.imageUrl).toMatch(/^https:\/\/pub-demo123\.r2\.dev\/tenants\/.+\/products\/.+\.png$/);
+
+    const fetchedCust = await request(app, 'GET', `/api/v1/customers/${cust.body.data.id}`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+    });
+    expect(fetchedCust.status).toBe(200);
+    expect(fetchedCust.body.data.image_url).toMatch(/^https:\/\/pub-demo123\.r2\.dev\/tenants\/.+\/customers\/.+\.png$/);
+
+    // 3. Re-running migration is idempotent (0 pending remaining)
+    const secondRun = await request(app, 'POST', `/api/v1/companies/${companyId}/storage/migrate-r2`, {
+      headers: { Authorization: `Bearer ${token}` },
+      body: { dryRun: false, limit: 100 },
+    });
+    expect(secondRun.status).toBe(200);
+    expect(secondRun.body.data.pendingBefore).toBe(0);
+    expect(secondRun.body.data.migrated).toBe(0);
+  });
 });

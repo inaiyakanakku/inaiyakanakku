@@ -8,6 +8,7 @@ import { validateGSTIN } from '../lib/gst.js';
 import { validateUpiId } from '../lib/upiHelper.js';
 import { checkPlanQuota } from '../services/subscriptionService.js';
 import { resolveAssetUrlForStorage, deleteManagedR2Asset } from '../services/objectStorage.js';
+import { migrateDatabaseAssetsToR2 } from '../services/r2MigrationService.js';
 
 export function createCompaniesRouter(db, authenticate) {
   const router = express.Router();
@@ -1426,6 +1427,35 @@ export function createCompaniesRouter(db, authenticate) {
 
   router.put('/:companyId/settings', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateSettings);
   router.patch('/:companyId/settings', authenticate, ensureCompanyAccess, requirePermission('company:manage'), handleUpdateSettings);
+
+  // 14. POST /api/v1/companies/:companyId/storage/migrate-r2 - Offload existing inline assets to Cloudflare R2
+  router.post('/:companyId/storage/migrate-r2', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
+    try {
+      const { dryRun = false, limit = 50 } = req.body || {};
+      const parsedLimit = Math.max(0, Math.min(500, Number(limit) || 50));
+      const report = await migrateDatabaseAssetsToR2(db, {
+        companyId: req.params.companyId,
+        dryRun: Boolean(dryRun),
+        limit: parsedLimit,
+      });
+      await recordAudit(db, {
+        companyId: req.params.companyId,
+        actorUserId: req.user.id,
+        action: dryRun ? 'STORAGE_R2_MIGRATION_DRY_RUN' : 'STORAGE_R2_MIGRATION',
+        targetType: 'company',
+        targetId: req.params.companyId,
+        details: { migrated: report.migrated, remaining: report.remaining, bytesOffloaded: report.bytesOffloaded },
+        ipAddress: req.ip,
+      });
+      return res.status(200).json({ data: report });
+    } catch (err) {
+      if (err.code === 'R2_NOT_CONFIGURED') {
+        return res.status(400).json({ error: { code: err.code, message: err.message } });
+      }
+      console.error('[CompaniesRoute] R2 migration error:', err);
+      return res.status(500).json({ error: { code: 'R2_MIGRATION_ERROR', message: 'Failed to migrate company assets to R2.' } });
+    }
+  });
 
   return router;
 }
