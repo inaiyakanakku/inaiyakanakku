@@ -44,16 +44,11 @@ Hosted via Vercel SPA routing ([vercel.json](file:///Users/sundarracer/Documents
 
 ## 4. App Versioning & Production `.aab` Build Commands
 
-Configured in [app.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json) (`package: "com.inaiyakanakku.app"`, `version: "1.0.0"`, `android.versionCode: 1`, plus `expo-build-properties` with R8 minification/resource shrinking, `useLegacyPackaging: true`, and `buildArchs: ["arm64-v8a"]` for compact ~15–20 MB APKs) and [eas.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/eas.json) (`production.autoIncrement: true`):
+Configured in [app.json](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/app.json) (`package: "com.inaiyakanakku.app"`, `version: "1.0.0"`, `android.versionCode: 1`, [withAndroidReleaseSigning.js](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/plugins/withAndroidReleaseSigning.js) for CI keystore signing & dynamic `ANDROID_VERSION_CODE`, plus `expo-build-properties` with R8 minification/resource shrinking, `useLegacyPackaging: true`, and `buildArchs: ["arm64-v8a"]` for compact ~15–20 MB APKs):
 
 > Note: If you want the Play Store `.aab` to also cover legacy 32-bit ARM devices, add `"armeabi-v7a"` to `android.buildArchs` in `mobile/app.json` (Play Store serves per-device splits from `.aab` so users still only download one architecture).
 
-1. **Build Play Store App Bundle (`.aab`)**:
-   ```bash
-   cd mobile && npx eas-cli build --platform android --profile production
-   ```
-2. **First Release**: Download the `.aab` from Expo Dashboard and upload it manually in Play Console under **Testing → Internal testing** or **Closed testing** (12 testers for 14 days if using a personal Google Play Developer account; direct Production allowed for verified Organization accounts).
-3. **Future Automated Submissions**: After the first manual `.aab` upload, configure a Google Play Service Account JSON key in `eas.json` and run:
-   ```bash
-   cd mobile && npx eas-cli submit --platform android --profile production
-   ```
+1. **Build Play Store App Bundle (`.aab`) & `.apk` via GitHub Actions**:
+   - Trigger automatically by pushing to `main` (touching `mobile/**`), pushing a `mobile-v*` tag, or manually via **GitHub Actions → Build Android App (APK & AAB) → Run workflow** (`both` or `aab`).
+   - Configured in [android-build.yml](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.github/workflows/android-build.yml) (with signing secrets stored in `inaiyakanakku/inaiyakanakku` GitHub Secrets).
+2. **Release Upload**: Download `inaiya-kanakku.aab` from the GitHub Actions run artifacts (or GitHub Release `latest-android`) and upload it in Google Play Console under **Testing → Internal testing** or **Closed testing** (12 testers for 14 days if using a personal Google Play Developer account; direct Production allowed for verified Organization accounts).

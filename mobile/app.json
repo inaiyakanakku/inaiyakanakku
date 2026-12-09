@@ -25,11 +25,6 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "extra": {
-      "eas": {
-        "projectId": "8b17151b-469c-4676-9cfa-8b097ed63b48"
-      }
-    },
     "plugins": [
       "expo-web-browser",
       [
