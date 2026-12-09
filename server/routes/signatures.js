@@ -1,5 +1,6 @@
 import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
+import { resolveAssetUrlForStorage, deleteManagedR2Asset } from '../services/objectStorage.js';
 
 export function createSignaturesRouter(db, authenticate) {
   const router = express.Router();
@@ -60,6 +61,11 @@ export function createSignaturesRouter(db, authenticate) {
         await db.query(`UPDATE signature_assets SET is_default = false WHERE company_id = $1`, [companyId]);
       }
 
+      const resolvedSigImg = await resolveAssetUrlForStorage(imageData.trim(), {
+        companyId,
+        folder: 'signatures',
+      });
+
       const insRes = await db.query(
         `INSERT INTO signature_assets (
            company_id, user_id, title, signer_name, signer_designation, image_data, is_default
@@ -71,7 +77,7 @@ export function createSignaturesRouter(db, authenticate) {
           title.trim(),
           signerName.trim(),
           signerDesignation.trim(),
-          imageData.trim(),
+          resolvedSigImg.url,
           isDefault,
         ]
       );
@@ -89,9 +95,12 @@ export function createSignaturesRouter(db, authenticate) {
       const { id } = req.params;
 
       const delRes = await db.query(
-        `DELETE FROM signature_assets WHERE id = $1 AND company_id = $2 RETURNING id, title`,
+        `DELETE FROM signature_assets WHERE id = $1 AND company_id = $2 RETURNING id, title, image_data`,
         [id, companyId]
       );
+      if (delRes.rows[0]?.image_data) {
+        deleteManagedR2Asset(delRes.rows[0].image_data).catch(() => {});
+      }
 
       if (delRes.rows.length === 0) {
         return res.status(404).json({

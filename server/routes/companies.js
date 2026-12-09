@@ -7,6 +7,7 @@ import { recordAudit } from '../middleware/audit.js';
 import { validateGSTIN } from '../lib/gst.js';
 import { validateUpiId } from '../lib/upiHelper.js';
 import { checkPlanQuota } from '../services/subscriptionService.js';
+import { resolveAssetUrlForStorage, deleteManagedR2Asset } from '../services/objectStorage.js';
 
 export function createCompaniesRouter(db, authenticate) {
   const router = express.Router();
@@ -391,6 +392,18 @@ export function createCompaniesRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: 'Valid logo image data is required.' } });
       }
 
+      const prevLogoRes = await db.query(
+        `SELECT logo_file_id FROM company_profiles WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+      const prevLogoUrl = prevLogoRes.rows[0]?.logo_file_id || null;
+
+      const resolvedLogo = await resolveAssetUrlForStorage(logoData, {
+        companyId: req.params.companyId,
+        folder: 'logos',
+      });
+      const finalLogoUrl = resolvedLogo.url;
+
       const result = await db.query(
         `INSERT INTO company_profiles (company_id, logo_file_id, updated_at)
          VALUES ($1, $2, now())
@@ -398,8 +411,12 @@ export function createCompaniesRouter(db, authenticate) {
            logo_file_id = EXCLUDED.logo_file_id,
            updated_at = now()
          RETURNING *;`,
-        [req.params.companyId, logoData]
+        [req.params.companyId, finalLogoUrl]
       );
+
+      if (prevLogoUrl && prevLogoUrl !== finalLogoUrl) {
+        deleteManagedR2Asset(prevLogoUrl).catch(() => {});
+      }
 
       if (logoSettings) {
         await db.query(
@@ -418,14 +435,14 @@ export function createCompaniesRouter(db, authenticate) {
         action: 'COMPANY_LOGO_UPDATE',
         targetType: 'company_profile',
         targetId: req.params.companyId,
-        details: { hasLogo: true },
+        details: { hasLogo: true, storage: resolvedLogo.storage },
         ipAddress: req.ip
       });
 
       return res.status(200).json({
         data: {
-          logoUrl: logoData,
-          logoFileId: logoData,
+          logoUrl: finalLogoUrl,
+          logoFileId: finalLogoUrl,
           updatedAt: result.rows[0]?.updated_at,
           settings: logoSettings || null
         }
@@ -442,10 +459,20 @@ export function createCompaniesRouter(db, authenticate) {
   // 4c. DELETE /api/v1/companies/:companyId/logo (Remove company logo)
   router.delete('/:companyId/logo', authenticate, ensureCompanyAccess, requirePermission('company:manage'), async (req, res) => {
     try {
+      const prevLogoRes = await db.query(
+        `SELECT logo_file_id FROM company_profiles WHERE company_id = $1;`,
+        [req.params.companyId]
+      );
+      const prevLogoUrl = prevLogoRes.rows[0]?.logo_file_id || null;
+
       await db.query(
         `UPDATE company_profiles SET logo_file_id = NULL, updated_at = now() WHERE company_id = $1;`,
         [req.params.companyId]
       );
+
+      if (prevLogoUrl) {
+        deleteManagedR2Asset(prevLogoUrl).catch(() => {});
+      }
 
       await db.query(
         `DELETE FROM company_settings WHERE company_id = $1 AND setting_key = 'company_logo_settings';`,

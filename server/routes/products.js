@@ -4,6 +4,7 @@ import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
+import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
 
 const WEIGHT_UNIT_SET = new Set([
   'KG', 'KGS', 'KILOGRAM', 'KILOGRAMS',
@@ -236,8 +237,8 @@ export function createProductsRouter(db, authenticate) {
     const unitRaw = String(rawBody.unitOfMeasure || rawBody.unit || '').trim().toUpperCase();
     const measurementType = rawBody.measurementType || inferMeasurementType(unitRaw);
 
-    const targetImageUrl = imageUrl || image_url || null;
-    const targetBarcodeImageUrl = barcodeImageUrl || barcode_image_url || null;
+    const rawImageUrl = imageUrl || image_url || null;
+    const rawBarcodeImageUrl = barcodeImageUrl || barcode_image_url || null;
 
     if (!name || name.length < 2) {
       return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Product name must be at least 2 characters.' } });
@@ -248,6 +249,12 @@ export function createProductsRouter(db, authenticate) {
     }
 
     const companyId = req.company.id;
+    const [resolvedProdImg, resolvedBarcodeImg] = await Promise.all([
+      resolveAssetUrlForStorage(rawImageUrl, { companyId, folder: 'products' }),
+      resolveAssetUrlForStorage(rawBarcodeImageUrl, { companyId, folder: 'barcodes' }),
+    ]);
+    const targetImageUrl = resolvedProdImg.url;
+    const targetBarcodeImageUrl = resolvedBarcodeImg.url;
 
     try {
       await db.exec('BEGIN;');
@@ -441,8 +448,18 @@ export function createProductsRouter(db, authenticate) {
     let targetCategory = categoryId !== undefined ? categoryId : category_id !== undefined ? category_id : undefined;
     const targetCategoryName = typeof category === 'string' ? category.trim() : '';
     const targetStatus = saleStatus || sale_status || status;
-    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url !== undefined ? image_url : undefined;
-    const targetBarcodeImageUrl = barcodeImageUrl !== undefined ? barcodeImageUrl : barcode_image_url !== undefined ? barcode_image_url : undefined;
+    const rawUpdateImageUrl = imageUrl !== undefined ? imageUrl : image_url !== undefined ? image_url : undefined;
+    const rawUpdateBarcodeUrl = barcodeImageUrl !== undefined ? barcodeImageUrl : barcode_image_url !== undefined ? barcode_image_url : undefined;
+    const [resolvedUpdateImg, resolvedUpdateBarcode] = await Promise.all([
+      rawUpdateImageUrl !== undefined
+        ? resolveAssetUrlForStorage(rawUpdateImageUrl, { companyId, folder: 'products' })
+        : Promise.resolve({ url: undefined }),
+      rawUpdateBarcodeUrl !== undefined
+        ? resolveAssetUrlForStorage(rawUpdateBarcodeUrl, { companyId, folder: 'barcodes' })
+        : Promise.resolve({ url: undefined }),
+    ]);
+    const targetImageUrl = resolvedUpdateImg.url;
+    const targetBarcodeImageUrl = resolvedUpdateBarcode.url;
     const rawInclusive = isTaxInclusive !== undefined ? isTaxInclusive : is_tax_inclusive !== undefined ? is_tax_inclusive : priceInclusive;
     const targetIsTaxInclusive = rawInclusive !== undefined ? Boolean(rawInclusive) : null;
     const hasSku = sku !== undefined;

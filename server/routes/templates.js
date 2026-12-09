@@ -19,8 +19,13 @@ import {
   formatLineDiscount,
   generateServerWatermarkHtml,
 } from '../services/documentEngine.js';
+import {
+  resolveAssetUrlForStorage,
+  getObjectFromR2,
+  isAllowedR2PublicUrl,
+} from '../services/objectStorage.js';
 
-// Extracts large Base64 data URIs from template HTML and replaces them with clean server asset URLs (/api/v1/templates/images/:id)
+// Extracts large Base64 data URIs from template HTML and replaces them with R2 URLs (when configured) or server asset URLs (/api/v1/templates/images/:id)
 async function sanitizeTemplateHtmlImages(html, companyId, db) {
   if (!html || typeof html !== 'string' || !html.includes('data:image/')) {
     return html;
@@ -40,6 +45,16 @@ async function sanitizeTemplateHtmlImages(html, companyId, db) {
     const filename = `${id}.${mimeType.split('/')[1] || 'png'}`;
 
     try {
+      const resolved = await resolveAssetUrlForStorage(fullDataUri.trim(), {
+        companyId,
+        folder: 'templates',
+        fallbackMime: mimeType,
+        preferredId: id,
+      });
+      if (resolved.storage === 'r2') {
+        sanitized = sanitized.replaceAll(fullDataUri, resolved.url);
+        continue;
+      }
       await db.query(
         `INSERT INTO template_image_assets (id, company_id, original_filename, mime_type, byte_size, image_data)
          VALUES ($1, $2, $3, $4, $5, $6);`,
@@ -71,6 +86,11 @@ export function createTemplatesRouter(db, authenticate) {
       }
 
       const { mime_type, image_data } = result.rows[0];
+      if (isAllowedR2PublicUrl(image_data)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        return res.redirect(302, image_data);
+      }
       let rawBase64 = image_data;
       if (rawBase64.includes(';base64,')) {
         rawBase64 = rawBase64.split(';base64,')[1];
@@ -81,6 +101,27 @@ export function createTemplatesRouter(db, authenticate) {
       res.setHeader('Content-Length', buffer.length);
       res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       return res.end(buffer);
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // 0a-2. Public GET /api/v1/templates/r2/* (Signed R2 proxy fallback when R2_PUBLIC_URL is not configured)
+  router.get('/r2/*', async (req, res, next) => {
+    try {
+      const objectKey = decodeURIComponent(req.params[0] || '').replace(/^\/+/, '');
+      if (!objectKey || objectKey.includes('..')) {
+        return res.status(400).json({ error: { code: 'INVALID_KEY', message: 'Invalid storage object key.' } });
+      }
+      const obj = await getObjectFromR2(objectKey);
+      if (!obj) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Object not found.' } });
+      }
+      res.setHeader('Content-Type', obj.contentType || 'application/octet-stream');
+      res.setHeader('Content-Length', obj.buffer.length);
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      return res.end(obj.buffer);
     } catch (err) {
       next(err);
     }
@@ -139,21 +180,29 @@ export function createTemplatesRouter(db, authenticate) {
       const id = `img_${crypto.randomBytes(8).toString('hex')}`;
       const finalFileName = original_filename || filename || `${id}.${resolvedMime.split('/')[1] || 'png'}`;
 
+      const resolvedUpload = await resolveAssetUrlForStorage(rawData.trim(), {
+        companyId,
+        folder: 'templates',
+        fallbackMime: resolvedMime,
+        preferredId: id,
+      });
+      const storedValue = resolvedUpload.storage === 'r2' ? resolvedUpload.url : rawData.trim();
+      const responseUrl = resolvedUpload.storage === 'r2' ? resolvedUpload.url : `/api/v1/templates/images/${id}`;
+
       await db.query(
         `INSERT INTO template_image_assets (id, company_id, original_filename, mime_type, byte_size, image_data)
          VALUES ($1, $2, $3, $4, $5, $6);`,
-        [id, companyId, finalFileName, resolvedMime, byteSize, rawData.trim()]
+        [id, companyId, finalFileName, resolvedMime, byteSize, storedValue]
       );
-
-      const relativeUrl = `/api/v1/templates/images/${id}`;
 
       return res.status(201).json({
         data: {
           id,
-          url: relativeUrl,
+          url: responseUrl,
           original_filename: finalFileName,
           mime_type: resolvedMime,
           byte_size: byteSize,
+          storage: resolvedUpload.storage,
         },
       });
     } catch (err) {

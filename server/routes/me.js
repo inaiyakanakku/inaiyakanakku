@@ -1,5 +1,6 @@
 import express from 'express';
 import { recordAudit } from '../middleware/audit.js';
+import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
 
 export function createMeRouter(db, authenticate) {
   const router = express.Router();
@@ -146,7 +147,13 @@ export function createMeRouter(db, authenticate) {
   const handleUpdateProfile = async (req, res) => {
     const { displayName, imageUrl, image_url } = req.body || {};
     const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
-    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+    const resolvedAvatar = hasImageUpdate
+      ? await resolveAssetUrlForStorage(imageUrl !== undefined ? imageUrl : image_url, {
+          companyId: req.company?.id || req.user.id,
+          folder: 'avatars',
+        })
+      : { url: undefined };
+    const targetImageUrl = resolvedAvatar.url;
 
     if (!displayName && !hasImageUpdate) {
       return res.status(400).json({

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { generateToken, hashToken } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { sendEmail, resolveAppBaseUrl, escapeHtml } from '../services/emailService.js';
+import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
 import {
   getOidcConfig,
   getGoogleOidcConfig,
@@ -451,7 +452,13 @@ export function createAuthRouter(db, authenticate, options = {}) {
   router.patch('/profile', authenticate, async (req, res) => {
     const { displayName, imageUrl, image_url } = req.body || {};
     const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
-    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+    const resolvedAvatar = hasImageUpdate
+      ? await resolveAssetUrlForStorage(imageUrl !== undefined ? imageUrl : image_url, {
+          companyId: req.company?.id || req.user.id,
+          folder: 'avatars',
+        })
+      : { url: undefined };
+    const targetImageUrl = resolvedAvatar.url;
 
     if (!displayName && !hasImageUpdate) {
       return res.status(400).json({

@@ -6,6 +6,7 @@ import {
   serializeRecord,
 } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
 
 export function createAccountsRouter(db, authenticate) {
   const router = express.Router();
@@ -85,7 +86,11 @@ export function createAccountsRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_ACCOUNT', message: 'Account code and name are required.' } });
       }
 
-      const targetImageUrl = imageUrl || image_url || null;
+      const resolvedAccountImg = await resolveAssetUrlForStorage(imageUrl || image_url || null, {
+        companyId,
+        folder: 'accounts',
+      });
+      const targetImageUrl = resolvedAccountImg.url;
 
       const publicId = generatePublicId();
       const orgRecordId = await allocateOrgRecordId(companyId, 'accounts', db);
@@ -141,7 +146,13 @@ export function createAccountsRouter(db, authenticate) {
       }
 
       const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
-      const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+      const resolvedAccountImg = hasImageUpdate
+        ? await resolveAssetUrlForStorage(imageUrl !== undefined ? imageUrl : image_url, {
+            companyId,
+            folder: 'accounts',
+          })
+        : { url: undefined };
+      const targetImageUrl = resolvedAccountImg.url;
 
       const result = await db.query(
         `UPDATE accounts

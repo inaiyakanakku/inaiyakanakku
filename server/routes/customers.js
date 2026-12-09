@@ -5,6 +5,7 @@ import { lookupPincode } from '../services/pincodeService.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
+import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
 
 export function createCustomersRouter(db, authenticate) {
   const router = express.Router();
@@ -241,7 +242,12 @@ export function createCustomersRouter(db, authenticate) {
       });
     }
 
-    const targetImageUrl = imageUrl || image_url || null;
+    const rawTargetImageUrl = imageUrl || image_url || null;
+    const resolvedTargetImage = await resolveAssetUrlForStorage(rawTargetImageUrl, {
+      companyId: req.company.id,
+      folder: 'customers',
+    });
+    const targetImageUrl = resolvedTargetImage.url;
 
     if (!displayName || displayName.trim().length < 2) {
       return res.status(400).json({
@@ -429,7 +435,14 @@ export function createCustomersRouter(db, authenticate) {
     }
 
     const hasImageUpdate = imageUrl !== undefined || image_url !== undefined;
-    const targetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+    const rawTargetImageUrl = imageUrl !== undefined ? imageUrl : image_url;
+    const resolvedTargetImage = hasImageUpdate
+      ? await resolveAssetUrlForStorage(rawTargetImageUrl, {
+          companyId: req.company.id,
+          folder: 'customers',
+        })
+      : { url: undefined };
+    const targetImageUrl = resolvedTargetImage.url;
 
     let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : undefined;
 

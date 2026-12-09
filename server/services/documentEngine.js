@@ -10,6 +10,11 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { buildUpiUri } from '../lib/upiHelper.js';
 import { renderHtmlWithPooledPuppeteer } from './pdfWorkerPool.js';
+import {
+  isAllowedR2PublicUrl,
+  fetchR2AssetAsDataUri,
+  getObjectFromR2,
+} from './objectStorage.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -2297,12 +2302,46 @@ export async function inlineHtmlAssetsForPdf(html, db = null) {
       );
       for (const row of res.rows || []) {
         if (!row?.image_data) continue;
-        const dataUri = String(row.image_data).startsWith('data:')
-          ? row.image_data
-          : `data:${row.mime_type || 'image/png'};base64,${row.image_data}`;
-        assetCache.set(`/api/v1/templates/images/${row.id}`, dataUri);
+        let dataUri = null;
+        if (isAllowedR2PublicUrl(row.image_data)) {
+          dataUri = await fetchR2AssetAsDataUri(row.image_data);
+        } else if (!/^https?:\/\//i.test(String(row.image_data))) {
+          dataUri = String(row.image_data).startsWith('data:')
+            ? row.image_data
+            : `data:${row.mime_type || 'image/png'};base64,${row.image_data}`;
+        }
+        if (dataUri) {
+          assetCache.set(`/api/v1/templates/images/${row.id}`, dataUri);
+        }
       }
     } catch (_) { }
+  }
+
+  // 1b. Resolve direct /api/v1/templates/r2/* proxy references
+  const r2ProxyRegex = /\/api\/v1\/templates\/r2\/([a-zA-Z0-9_%./-]+)/g;
+  const r2Keys = [...new Set([...out.matchAll(r2ProxyRegex)].map((m) => m[1]))];
+  for (const rawKey of r2Keys) {
+    try {
+      const decodedKey = decodeURIComponent(rawKey);
+      const obj = await getObjectFromR2(decodedKey);
+      if (obj?.buffer) {
+        assetCache.set(`/api/v1/templates/r2/${rawKey}`, `data:${obj.contentType || 'image/png'};base64,${obj.buffer.toString('base64')}`);
+      }
+    } catch (_) { }
+  }
+
+  // 1c. Resolve direct R2_PUBLIC_URL HTTPS image references cleanly
+  const httpAssetRegex = /(https?:\/\/[^"')\s>]+)/gi;
+  const candidateUrls = [...new Set([...out.matchAll(httpAssetRegex)].map((m) => m[1]))].filter((u) =>
+    isAllowedR2PublicUrl(u)
+  );
+  if (candidateUrls.length > 0) {
+    const fetchedPairs = await Promise.all(
+      candidateUrls.map(async (u) => [u, await fetchR2AssetAsDataUri(u)])
+    );
+    for (const [u, uri] of fetchedPairs) {
+      if (uri) assetCache.set(u, uri);
+    }
   }
 
   for (const [assetUrl, dataUri] of assetCache.entries()) {
