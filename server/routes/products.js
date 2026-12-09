@@ -5,6 +5,24 @@ import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeReco
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 
+const WEIGHT_UNIT_SET = new Set([
+  'KG', 'KGS', 'KILOGRAM', 'KILOGRAMS',
+  'G', 'GM', 'GMS', 'GRAM', 'GRAMS',
+  'MG', 'QTL', 'QUINTAL', 'TON', 'TONS', 'MT',
+]);
+const VOLUME_UNIT_SET = new Set([
+  'L', 'LTR', 'LTRS', 'LITRE', 'LITRES', 'LITER', 'LITERS',
+  'ML', 'MILLILITRE', 'MILLILITRES', 'KL',
+  'BTL', 'BOTTLE', 'CAN', 'JAR', 'TIN',
+]);
+
+function inferMeasurementType(rawUnit) {
+  const code = String(rawUnit || '').trim().toUpperCase();
+  if (WEIGHT_UNIT_SET.has(code)) return 'WEIGHT';
+  if (VOLUME_UNIT_SET.has(code)) return 'VOLUME';
+  return 'QUANTITY';
+}
+
 export function createProductsRouter(db, authenticate) {
   const router = express.Router();
 
@@ -215,12 +233,8 @@ export function createProductsRouter(db, authenticate) {
     const isTaxInclusive = Boolean(
       rawBody.isTaxInclusive ?? rawBody.is_tax_inclusive ?? rawBody.priceInclusive ?? pricingProfile?.isTaxInclusive
     );
-    const unitRaw = String(rawBody.unitOfMeasure || rawBody.unit || '').toUpperCase();
-    const measurementType = rawBody.measurementType || (
-      ['KG', 'G', 'GRAM', 'KILOGRAM'].includes(unitRaw) ? 'WEIGHT' :
-      ['L', 'ML', 'LITRE', 'MILLILITRE'].includes(unitRaw) ? 'VOLUME' :
-      'QUANTITY'
-    );
+    const unitRaw = String(rawBody.unitOfMeasure || rawBody.unit || '').trim().toUpperCase();
+    const measurementType = rawBody.measurementType || inferMeasurementType(unitRaw);
 
     const targetImageUrl = imageUrl || image_url || null;
     const targetBarcodeImageUrl = barcodeImageUrl || barcode_image_url || null;
@@ -410,6 +424,7 @@ export function createProductsRouter(db, authenticate) {
       priceInclusive,
       unitOfMeasure,
       unit,
+      measurementType,
       category,
       categoryId,
       category_id,
@@ -485,6 +500,12 @@ export function createProductsRouter(db, authenticate) {
         }
       }
 
+      const newUnit = (unitOfMeasure || unit || '').trim() || null;
+      const targetMeasurementType =
+        measurementType && ['WEIGHT', 'VOLUME', 'QUANTITY'].includes(String(measurementType))
+          ? String(measurementType)
+          : (newUnit ? inferMeasurementType(newUnit) : (currentProd.measurement_type || 'QUANTITY'));
+
       const updateProd = await db.query(
         `UPDATE products
          SET name = $1,
@@ -497,8 +518,9 @@ export function createProductsRouter(db, authenticate) {
              image_url = CASE WHEN $11::boolean THEN $12 ELSE image_url END,
              barcode_image_url = CASE WHEN $13::boolean THEN $14 ELSE barcode_image_url END,
              is_tax_inclusive = COALESCE($15, is_tax_inclusive),
+             measurement_type = COALESCE($16, measurement_type),
              updated_at = now()
-         WHERE id = $16 AND company_id = $17
+         WHERE id = $17 AND company_id = $18
          RETURNING *;`,
         [
           targetName,
@@ -516,6 +538,7 @@ export function createProductsRouter(db, authenticate) {
           targetBarcodeImageUrl !== undefined,
           targetBarcodeImageUrl || null,
           targetIsTaxInclusive,
+          newUnit || measurementType ? targetMeasurementType : null,
           currentProd.id,
           companyId,
         ]
@@ -529,7 +552,6 @@ export function createProductsRouter(db, authenticate) {
       // Upsert pricing profile so price/unit persist even when profile row did not previously exist
       const rawPrice = sellingPrice !== undefined ? Number(sellingPrice) : unitPrice !== undefined ? Number(unitPrice) : null;
       const newPrice = rawPrice !== null && Number.isFinite(rawPrice) ? rawPrice : null;
-      const newUnit = (unitOfMeasure || unit || '').trim() || null;
 
       if (newPrice !== null || newUnit !== null) {
         await db.query(
@@ -539,6 +561,8 @@ export function createProductsRouter(db, authenticate) {
            ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())
            ON CONFLICT (company_id, product_id)
            DO UPDATE SET
+             measurement_type = EXCLUDED.measurement_type,
+             selling_mode = EXCLUDED.selling_mode,
              unit_rate = COALESCE(EXCLUDED.unit_rate, product_pricing_profiles.unit_rate),
              per_kg_rate = COALESCE(EXCLUDED.per_kg_rate, product_pricing_profiles.per_kg_rate),
              unit_label = COALESCE(EXCLUDED.unit_label, product_pricing_profiles.unit_label),
@@ -546,10 +570,10 @@ export function createProductsRouter(db, authenticate) {
           [
             companyId,
             currentProd.id,
-            currentProd.measurement_type || 'QUANTITY',
-            currentProd.measurement_type === 'WEIGHT'
+            targetMeasurementType,
+            targetMeasurementType === 'WEIGHT'
               ? 'PACK_AND_WEIGHT'
-              : currentProd.measurement_type === 'VOLUME'
+              : targetMeasurementType === 'VOLUME'
               ? 'EXPLICIT_SIZES'
               : 'UNIT_RATE',
             newPrice,

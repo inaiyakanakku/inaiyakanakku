@@ -47,6 +47,7 @@ import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { DatePicker } from '@/components/ui/date-picker';
 import { getCurrencySymbol } from '@/lib/utils';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
+import { buildSelectUnitOptions, resolveMeasurementTypeFromUnit } from '@/lib/productUnits';
 import {
   formatSequenceNumber,
   readCachedInvoiceSequence,
@@ -1244,7 +1245,7 @@ export function CreateInvoiceView({
       const taxNum = parseFloat(newItemForm.taxPercent) || 0;
       const purchaseNum = parseFloat(newItemForm.purchasePrice) || 0;
       const unitVal = newItemForm.unit || 'BOX';
-      const unitType = ['KG', 'G', 'GRAM'].includes(unitVal.toUpperCase()) ? 'WEIGHT' : ['L', 'ML'].includes(unitVal.toUpperCase()) ? 'VOLUME' : 'QUANTITY';
+      const unitType = resolveMeasurementTypeFromUnit(unitVal);
 
       const res = await fetch('/api/v1/products', {
         method: 'POST',
@@ -1549,6 +1550,7 @@ export function CreateInvoiceView({
             isTaxInclusive: isRegisteredGst ? Boolean(editProductForm.isTaxInclusive) : false,
             unitOfMeasure: newUnit,
             unit: newUnit,
+            measurementType: resolveMeasurementTypeFromUnit(newUnit),
             hsnSac: newHsn,
             hsnCode: newHsn,
             sku: newSku || null,
@@ -3832,10 +3834,11 @@ export function CreateInvoiceView({
                       onChange={(e) => setNewItemForm({ ...newItemForm, unit: e.target.value })}
                       className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                     >
-                      <option value="BOX">BOX</option>
-                      <option value="PAC">PAC (Packet)</option>
-                      <option value="KG">KG (Kilogram)</option>
-                      <option value="NOS">NOS (Pieces)</option>
+                      {buildSelectUnitOptions(newItemForm.unit).map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                   </div>
@@ -4014,16 +4017,11 @@ export function CreateInvoiceView({
                       onChange={(e) => setEditProductForm({ ...editProductForm, unit: e.target.value })}
                       className="w-full h-9 pl-2.5 pr-8 appearance-none rounded-lg border border-border bg-muted/50 text-xs text-foreground focus:bg-background focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
                     >
-                      <option value="BOX">BOX</option>
-                      <option value="PAC">PAC (Packet)</option>
-                      <option value="KG">KG (Kilogram)</option>
-                      <option value="NOS">NOS (Pieces)</option>
-                      <option value="GM">GM (Gram)</option>
-                      <option value="LTR">LTR (Litre)</option>
-                      {editProductForm.unit &&
-                        !['BOX', 'PAC', 'KG', 'NOS', 'GM', 'LTR'].includes(editProductForm.unit) && (
-                          <option value={editProductForm.unit}>{editProductForm.unit}</option>
-                        )}
+                      {buildSelectUnitOptions(editProductForm.unit).map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                   </div>

@@ -7767,6 +7767,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Extracted exported pure helper [`filterProductsList()`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) using null-safe `String(... ?? '').toLowerCase()` across `name`, `sku`, `hsn_sac`, and `category_name`, and guarded `drawerProduct.sale_status` cleanly.
   - Added regression coverage in [`product_line_item_update.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/product_line_item_update.test.ts).
 
+---
+
+## 124. Comprehensive Product Measures Catalog (`src/lib/productUnits.ts`, Web, Mobile, & API)
+- **Root Cause**: Unit dropdowns differed across product creation forms — [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) exposed only 4 units on `+ New Product` (`BOX`, `PAC`, `KG`, `NOS`) and 6 on edit, [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) exposed 7 (missing `SET`, `ML`, `DOZ`, `NOS`, `PRS`, `MTR`, `SQF`, etc.), and `handleProductUpdate()` in [`products.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/products.js) did not update `measurement_type` when unit changed.
+- **Fix**:
+  - Created [`productUnits.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/productUnits.ts) exporting `PRODUCT_UNIT_OPTIONS` (30 common retail/wholesale/service measures including `PCS`, `NOS`, `BOX`, `PAC`, `SET`, `DOZ`, `PRS`, `BAG`, `CTN`, `BND`, `ROL`, `STR`, `TAB`, `UNT`, `KG`, `G`, `MG`, `QTL`, `TON`, `LTR`, `ML`, `BTL`, `CAN`, `JAR`, `TIN`, `MTR`, `FT`, `SQF`, `SQM`, `HRS`), `resolveMeasurementTypeFromUnit()`, and `buildSelectUnitOptions()`.
+  - Wired [`ProductsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ProductsView.tsx) and [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) to use the shared unit catalog, expanded `PRODUCT_UNITS` in mobile [`QuickForms.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/components/QuickForms.tsx), and updated [`products.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/products.js) (`inferMeasurementType()`) so both creates and edits keep `measurement_type` in sync (`product_line_item_update.test.ts`).
+
+
 
 
 

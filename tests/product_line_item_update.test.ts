@@ -211,4 +211,50 @@ describe('Line-item Product Catalog Update (PUT /api/v1/products/:id)', () => {
     expect(filterProductsList(items, 'millets').map((p) => p.id)).toEqual(['1']);
     expect(filterProductsList(items, 'missing')).toEqual([]);
   });
+
+  it('supports PCS, G, SET, ML, MTR, SQF, HRS and updates measurement_type cleanly via API', async () => {
+    const {
+      PRODUCT_UNIT_OPTIONS,
+      resolveMeasurementTypeFromUnit,
+      buildSelectUnitOptions,
+    } = await import('../src/lib/productUnits');
+
+    const values = PRODUCT_UNIT_OPTIONS.map((u) => u.value);
+    expect(values).toEqual(expect.arrayContaining(['PCS', 'G', 'SET', 'DOZ', 'PRS', 'BAG', 'ML', 'BTL', 'MTR', 'SQF', 'HRS']));
+    expect(resolveMeasurementTypeFromUnit('PCS')).toBe('QUANTITY');
+    expect(resolveMeasurementTypeFromUnit('SET')).toBe('QUANTITY');
+    expect(resolveMeasurementTypeFromUnit('G')).toBe('WEIGHT');
+    expect(resolveMeasurementTypeFromUnit('GM')).toBe('WEIGHT');
+    expect(resolveMeasurementTypeFromUnit('ML')).toBe('VOLUME');
+    expect(resolveMeasurementTypeFromUnit('SQF')).toBe('QUANTITY');
+    expect(buildSelectUnitOptions('GM').some((u) => u.value === 'GM')).toBe(true);
+
+    const created = await api('/products', {
+      method: 'POST',
+      token,
+      companyId,
+      body: {
+        name: 'Gift Combo Hamper',
+        sellingPrice: 350,
+        unitOfMeasure: 'SET',
+        pricingProfile: { sellingMode: 'UNIT_RATE', unitRate: 350, unitLabel: 'SET' },
+      },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data.measurement_type).toBe('QUANTITY');
+
+    const updated = await api(`/products/${created.data.id}`, {
+      method: 'PUT',
+      token,
+      companyId,
+      body: {
+        name: 'Loose Millet Pouch',
+        sellingPrice: 80,
+        unitOfMeasure: 'G',
+      },
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.data.unit_label).toBe('G');
+    expect(updated.data.measurement_type).toBe('WEIGHT');
+  });
 });

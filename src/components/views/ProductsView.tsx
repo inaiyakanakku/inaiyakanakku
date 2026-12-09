@@ -53,6 +53,7 @@ import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { buildSelectUnitOptions, resolveMeasurementTypeFromUnit } from '@/lib/productUnits';
 
 export interface ProductCategory {
   id: string;
@@ -541,12 +542,7 @@ export function ProductsView({
 
     try {
       const sellingPriceNum = parseFloat(itemSellingPrice) || 0;
-      const unitType: 'WEIGHT' | 'VOLUME' | 'QUANTITY' =
-        itemUnit === 'KG' || itemUnit === 'G'
-          ? 'WEIGHT'
-          : itemUnit === 'LTR' || itemUnit === 'ML'
-            ? 'VOLUME'
-            : 'QUANTITY';
+      const unitType = resolveMeasurementTypeFromUnit(itemUnit);
 
       const skuGen = itemBarcode.trim() || `SKU-${Date.now().toString().slice(-6)}`;
 
@@ -582,6 +578,7 @@ export function ProductsView({
           isTaxInclusive: isRegisteredGst ? priceInclusive : false,
           sellingPrice: sellingPriceNum,
           unitOfMeasure: itemUnit,
+          measurementType: unitType,
           imageUrl: itemImageUrl || null,
           barcodeImageUrl: itemBarcodeImageUrl || null,
         };
@@ -1411,13 +1408,11 @@ export function ProductsView({
                       onChange={(e) => setItemUnit(e.target.value)}
                       className="w-full h-9 rounded-lg border border-input bg-background px-3 text-xs font-medium text-foreground cursor-pointer"
                     >
-                      <option value="BOX">BOX (Box of items)</option>
-                      <option value="PAC">PAC (Packs / Pouches)</option>
-                      <option value="KG">KG (Kilograms)</option>
-                      <option value="G">G (Grams)</option>
-                      <option value="PCS">PCS (Pieces)</option>
-                      <option value="LTR">LTR (Litres)</option>
-                      <option value="BTL">BTL (Bottles)</option>
+                      {buildSelectUnitOptions(itemUnit).map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </div>
