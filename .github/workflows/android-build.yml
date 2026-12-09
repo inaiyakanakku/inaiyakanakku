@@ -6,12 +6,12 @@ on:
       build_type:
         description: 'Output artifact type'
         required: true
-        default: 'apk'
+        default: 'both'
         type: choice
         options:
+          - both
           - apk
           - aab
-          - both
   push:
     branches:
       - main
@@ -96,14 +96,19 @@ jobs:
         id: target
         shell: bash
         run: |
-          BUILD_TYPE="${{ github.event.inputs.build_type || 'apk' }}"
+          BUILD_TYPE="${{ github.event.inputs.build_type || 'both' }}"
           if [[ "${{ github.ref }}" == refs/tags/mobile-v* ]]; then
             BUILD_TYPE="both"
           fi
+          case "$BUILD_TYPE" in
+            apk) GRADLE_TASKS="assembleRelease" ;;
+            aab) GRADLE_TASKS="bundleRelease" ;;
+            *) GRADLE_TASKS="assembleRelease bundleRelease" ;;
+          esac
           echo "build_type=$BUILD_TYPE" >> "$GITHUB_OUTPUT"
+          echo "gradle_tasks=$GRADLE_TASKS" >> "$GITHUB_OUTPUT"
 
-      - name: Build signed APK
-        if: steps.target.outputs.build_type == 'apk' || steps.target.outputs.build_type == 'both'
+      - name: Build signed Android APK & Play Store AAB
         working-directory: mobile/android
         env:
           ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
@@ -111,34 +116,25 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew ${{ steps.target.outputs.gradle_tasks }} --no-daemon
           mkdir -p "${RUNNER_TEMP}/artifacts"
-          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
-          if [ -z "$APK_PATH" ]; then
-            echo "::error::No release APK found."
-            exit 1
+          if [[ "${{ steps.target.outputs.build_type }}" == "apk" || "${{ steps.target.outputs.build_type }}" == "both" ]]; then
+            APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
+            if [ -z "$APK_PATH" ]; then
+              echo "::error::No release APK found."
+              exit 1
+            fi
+            cp "$APK_PATH" "${RUNNER_TEMP}/artifacts/inaiya-kanakku.apk"
           fi
-          cp "$APK_PATH" "${RUNNER_TEMP}/artifacts/inaiya-kanakku.apk"
-          ls -lh "${RUNNER_TEMP}/artifacts/inaiya-kanakku.apk"
-
-      - name: Build signed Play Store AAB
-        if: steps.target.outputs.build_type == 'aab' || steps.target.outputs.build_type == 'both'
-        working-directory: mobile/android
-        env:
-          ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/release.jks
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          ./gradlew bundleRelease --no-daemon
-          mkdir -p "${RUNNER_TEMP}/artifacts"
-          AAB_PATH="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
-          if [ -z "$AAB_PATH" ]; then
-            echo "::error::No release AAB found."
-            exit 1
+          if [[ "${{ steps.target.outputs.build_type }}" == "aab" || "${{ steps.target.outputs.build_type }}" == "both" ]]; then
+            AAB_PATH="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
+            if [ -z "$AAB_PATH" ]; then
+              echo "::error::No release AAB found."
+              exit 1
+            fi
+            cp "$AAB_PATH" "${RUNNER_TEMP}/artifacts/inaiya-kanakku.aab"
           fi
-          cp "$AAB_PATH" "${RUNNER_TEMP}/artifacts/inaiya-kanakku.aab"
-          ls -lh "${RUNNER_TEMP}/artifacts/inaiya-kanakku.aab"
+          ls -lh "${RUNNER_TEMP}/artifacts/"
 
       - name: Upload workflow build artifact
         uses: actions/upload-artifact@v4
@@ -164,6 +160,35 @@ jobs:
           else
             gh release create "$TAG" "${RUNNER_TEMP}/artifacts/"* --title "$TITLE" --notes "Signed release build from commit ${GITHUB_SHA} (versionCode ${{ github.run_number }})."
           fi
+
+      - name: Upload to Supabase Storage (if configured)
+        shell: bash
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SUPABASE_STORAGE_BUCKET: ${{ secrets.SUPABASE_STORAGE_BUCKET }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_SERVICE_ROLE_KEY" ]; then
+            echo "SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY not set; skipping Supabase Storage mirror."
+            exit 0
+          fi
+          BUCKET="${SUPABASE_STORAGE_BUCKET:-app-releases}"
+          BASE_URL="${SUPABASE_URL%/}/storage/v1/object/${BUCKET}"
+          for file in "${RUNNER_TEMP}/artifacts/"*; do
+            [ -f "$file" ] || continue
+            fname="$(basename "$file")"
+            ctype="application/octet-stream"
+            if [[ "$fname" == *.apk ]]; then
+              ctype="application/vnd.android.package-archive"
+            fi
+            echo "Uploading ${fname} to Supabase bucket '${BUCKET}'..."
+            curl --fail-with-body -sS -X POST "${BASE_URL}/${fname}" \
+              -H "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
+              -H "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
+              -H "Content-Type: ${ctype}" \
+              -H "x-upsert: true" \
+              --data-binary "@${file}"
+          done
 
       - name: Clean up temporary keystore
         if: always()

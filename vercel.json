@@ -2,6 +2,13 @@
   "version": 2,
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "redirects": [
+    {
+      "source": "/download/android",
+      "destination": "https://github.com/inaiyakanakku/inaiyakanakku/releases/download/latest-android/inaiya-kanakku.apk",
+      "permanent": false
+    }
+  ],
   "rewrites": [
     {
       "source": "/api/(.*)",
