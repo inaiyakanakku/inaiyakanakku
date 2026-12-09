@@ -12,6 +12,11 @@ on:
           - both
           - apk
           - aab
+      version_code_offset:
+        description: 'Optional numeric offset added to github.run_number for Play Store versionCode'
+        required: false
+        default: ''
+        type: string
   push:
     branches:
       - main
@@ -84,6 +89,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
+          ANDROID_VERSION_CODE_OFFSET: ${{ github.event.inputs.version_code_offset || vars.ANDROID_VERSION_CODE_OFFSET || '0' }}
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Verify Gradle signing configuration

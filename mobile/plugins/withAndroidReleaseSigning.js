@@ -8,8 +8,10 @@ const { withAppBuildGradle } = require('@expo/config-plugins');
 function withAndroidReleaseSigning(config) {
   if (process.env.ANDROID_VERSION_CODE && config.android) {
     const parsedCode = parseInt(process.env.ANDROID_VERSION_CODE, 10);
+    const parsedOffset = parseInt(process.env.ANDROID_VERSION_CODE_OFFSET || '0', 10);
+    const offset = Number.isFinite(parsedOffset) && parsedOffset > 0 ? parsedOffset : 0;
     if (Number.isFinite(parsedCode) && parsedCode > 0) {
-      config.android.versionCode = parsedCode;
+      config.android.versionCode = parsedCode + offset;
     }
   }
 
