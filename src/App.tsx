@@ -3403,7 +3403,7 @@ export default function App() {
               {userMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setUserMenuOpen(false)} />
-                  <div className="absolute right-0 top-11 w-56 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="absolute right-0 top-11 w-64 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
                     <div className="px-3 py-2 border-b border-border flex items-center gap-2.5">
                       {user?.imageUrl || (user as any)?.image_url ? (
                         <img
@@ -3444,24 +3444,24 @@ export default function App() {
                         navigateToTab('subscription');
                         setUserMenuOpen(false);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left whitespace-nowrap cursor-pointer"
                     >
-                      <span className="flex items-center gap-2">
-                        <Crown className="h-3.5 w-3.5 text-amber-500" />
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Crown className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                         <span>Subscription</span>
                       </span>
-                      <span
-                        className={cn(
-                          'text-[10px] font-bold px-1.5 py-0.5 rounded',
-                          (subscriptionSnapshot?.subscription?.planId || 'starter') === 'starter'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        )}
-                      >
-                        {(subscriptionSnapshot?.subscription?.planId || 'starter') === 'starter'
-                          ? 'Free · Upgrade'
-                          : subscriptionSnapshot?.plan?.name || 'Active'}
-                      </span>
+                      {(subscriptionSnapshot?.subscription?.planId || 'starter') === 'starter' ? (
+                        <span className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+                          <span className="text-[11px] font-medium text-muted-foreground">Free</span>
+                          <span className="rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-semibold leading-none">
+                            Upgrade
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 text-[10px] font-semibold leading-none">
+                          {subscriptionSnapshot?.plan?.name || 'Active'}
+                        </span>
+                      )}
                     </button>
                     {(subscriptionSnapshot?.isCouponAdmin || user?.email?.toLowerCase() === 'inaiyakanakku@gmail.com') && (
                       <button
@@ -3471,14 +3471,14 @@ export default function App() {
                           navigateToTab('subscription');
                           setUserMenuOpen(false);
                         }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left whitespace-nowrap cursor-pointer"
                       >
                         <span className="flex items-center gap-2">
-                          <Ticket className="h-3.5 w-3.5 text-primary" />
+                          <Ticket className="h-3.5 w-3.5 text-primary shrink-0" />
                           <span>Coupon Studio</span>
                         </span>
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary">
-                          Promo
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-semibold leading-none">
+                          Admin
                         </span>
                       </button>
                     )}
@@ -4386,6 +4386,7 @@ export default function App() {
                 companyId={activeCompany.id}
                 userEmail={user?.email}
                 initialSection={subscriptionInitialSection}
+                initialSnapshot={subscriptionSnapshot}
                 onBackToOverview={() => navigateToTab('overview')}
                 onSubscriptionChanged={(nextSnap) => setSubscriptionSnapshot(nextSnap)}
                 showToast={showToast}

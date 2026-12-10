@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -132,6 +132,7 @@ interface SubscriptionViewProps {
   companyId?: string;
   userEmail?: string;
   initialSection?: SubscriptionSubSection;
+  initialSnapshot?: SubscriptionSnapshot | null;
   onBackToOverview?: () => void;
   onSubscriptionChanged?: (snapshot: SubscriptionSnapshot) => void;
   showToast?: (msg: string, isError?: boolean) => void;
@@ -180,16 +181,26 @@ export function SubscriptionView({
   companyId,
   userEmail,
   initialSection = 'plans',
+  initialSnapshot = null,
   onBackToOverview,
   onSubscriptionChanged,
   showToast,
 }: SubscriptionViewProps) {
   const [section, setSection] = useState<SubscriptionSubSection>(initialSection);
   const [plans, setPlans] = useState<SaasPlan[]>([]);
-  const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(initialSnapshot);
+  const [loading, setLoading] = useState(!initialSnapshot);
   const [busyAction, setBusyAction] = useState<string | null>(null);
-  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('ANNUAL');
+  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>(
+    initialSnapshot?.subscription?.billingCycle || 'ANNUAL'
+  );
+
+  // Store callback props in refs so parent inline arrow re-renders never re-trigger data fetches
+  const onSubscriptionChangedRef = useRef(onSubscriptionChanged);
+  onSubscriptionChangedRef.current = onSubscriptionChanged;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const hasInitialSnapshotRef = useRef(Boolean(initialSnapshot));
 
   // Checkout state
   const [checkoutPlanId, setCheckoutPlanId] = useState<string>('growth');
@@ -230,7 +241,9 @@ export function SubscriptionView({
   }, [initialSection]);
 
   const loadBilling = useCallback(async () => {
-    setLoading(true);
+    if (!hasInitialSnapshotRef.current) {
+      setLoading(true);
+    }
     try {
       const [plansRes, subRes] = await Promise.all([
         fetch('/api/v1/billing/plans'),
@@ -243,17 +256,17 @@ export function SubscriptionView({
       }
       if (subRes.ok && subJson.data) {
         setSnapshot(subJson.data);
-        onSubscriptionChanged?.(subJson.data);
+        onSubscriptionChangedRef.current?.(subJson.data);
         if (subJson.data.subscription?.billingCycle) {
           setBillingCycle(subJson.data.subscription.billingCycle);
         }
       }
     } catch {
-      showToast?.('Failed to load subscription & usage details.', true);
+      showToastRef.current?.('Failed to load subscription & usage details.', true);
     } finally {
       setLoading(false);
     }
-  }, [authHeaders, onSubscriptionChanged, showToast]);
+  }, [authHeaders]);
 
   useEffect(() => {
     void loadBilling();
@@ -274,11 +287,11 @@ export function SubscriptionView({
         setCouponStats(json.data.stats || { total: 0, active: 0, expired: 0, revoked: 0 });
       }
     } catch {
-      showToast?.('Failed to load coupon list.', true);
+      showToastRef.current?.('Failed to load coupon list.', true);
     } finally {
       setLoadingCoupons(false);
     }
-  }, [authHeaders, isCouponAdmin, showToast]);
+  }, [authHeaders, isCouponAdmin]);
 
   useEffect(() => {
     if (section === 'coupons' && isCouponAdmin) {
@@ -318,13 +331,13 @@ export function SubscriptionView({
           const fbJson = await fallbackRes.json().catch(() => ({}));
           if (fallbackRes.ok && fbJson.data) setCheckoutPreview(fbJson.data);
         } else {
-          showToast?.(err?.message || 'Failed to load checkout.', true);
+          showToastRef.current?.(err?.message || 'Failed to load checkout.', true);
         }
       } finally {
         setLoadingPreview(false);
       }
     },
-    [authHeaders, showToast]
+    [authHeaders]
   );
 
   useEffect(() => {
