@@ -2,6 +2,7 @@ import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
+import { checkPlanQuota } from '../services/subscriptionService.js';
 
 const RESERVED_WORDS = new Set([
   'select', 'from', 'where', 'delete', 'update', 'insert', 'table', 'drop', 'alter',
@@ -140,6 +141,20 @@ export function createCustomModulesRouter(db, authenticate) {
     }
 
     try {
+      const quota = await checkPlanQuota(db, companyId, req.user?.id || null, 'custom_modules');
+      if (!quota.allowed) {
+        return res.status(402).json({
+          error: {
+            code: quota.code,
+            message: quota.message,
+            limit: quota.limit,
+            current: quota.current,
+            planId: quota.planId,
+            planName: quota.planName,
+          },
+        });
+      }
+
       const orgRecordId = await allocateOrgRecordId(companyId, 'custom_modules', db);
       const publicId = generatePublicId();
 

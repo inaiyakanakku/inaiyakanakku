@@ -1,12 +1,55 @@
 import express from 'express';
 import crypto from 'crypto';
+import QRCode from 'qrcode';
 import { withTransaction } from '../db/connection.js';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
+import { buildUpiUri } from '../lib/upiHelper.js';
 import {
-  listSaasPlans,
+  COUPON_ADMIN_EMAIL,
+  DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+  DEFAULT_SUBSCRIPTION_UPI_ID,
+  calculatePlanPricing,
+  generateCouponCode,
   getCompanySubscriptionAndUsage,
+  isCouponAdminEmail,
+  listSaasPlans,
+  normalizeCouponCode,
+  validateCouponForCheckout,
 } from '../services/subscriptionService.js';
+
+function requireCouponAdmin(req, res, next) {
+  if (!isCouponAdminEmail(req.user?.email)) {
+    return res.status(403).json({
+      error: {
+        code: 'COUPON_ADMIN_ONLY',
+        message: `Only ${COUPON_ADMIN_EMAIL} is authorized to manage promo coupons.`,
+      },
+    });
+  }
+  return next();
+}
+
+function serializeCouponRow(c) {
+  return {
+    id: c.id,
+    code: c.code,
+    discountPercent: Number(c.discount_percent || 0),
+    maxUses: Number(c.max_uses || 1),
+    redeemedCount: Number(c.redeemed_count || 0),
+    status: c.status,
+    applicablePlanId: c.applicable_plan_id || null,
+    applicableCycle: c.applicable_cycle || null,
+    note: c.note || '',
+    createdByEmail: c.created_by_email,
+    expiresAt: c.expires_at || null,
+    redeemedByCompanyId: c.redeemed_by_company_id || null,
+    redeemedByEmail: c.redeemed_by_email || null,
+    redeemedAt: c.redeemed_at || null,
+    subscriptionInvoiceId: c.subscription_invoice_id || null,
+    createdAt: c.created_at,
+  };
+}
 
 export function createBillingRouter(db, authenticate) {
   const router = express.Router();
@@ -33,7 +76,12 @@ export function createBillingRouter(db, authenticate) {
     }
 
     try {
-      const data = await getCompanySubscriptionAndUsage(db, req.company.id, req.user?.id || null);
+      const data = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user?.id || null,
+        req.user?.email || null
+      );
       return res.status(200).json({ data });
     } catch (err) {
       console.error('[BillingRoute] Failed to fetch subscription:', err);
@@ -43,7 +91,290 @@ export function createBillingRouter(db, authenticate) {
     }
   });
 
-  // POST /api/v1/billing/start-trial — Start 14-day free trial of Growth Business
+  // POST /api/v1/billing/checkout-preview — Compute plan pricing, validate optional coupon & generate UPI QR
+  router.post('/checkout-preview', authenticate, async (req, res) => {
+    if (!req.company) {
+      return res.status(400).json({
+        error: { code: 'NO_COMPANY_CONTEXT', message: 'Active company context required.' },
+      });
+    }
+
+    const planId = String(req.body?.planId || '').trim().toLowerCase();
+    const billingCycle = String(req.body?.billingCycle || 'ANNUAL').trim().toUpperCase() === 'MONTHLY'
+      ? 'MONTHLY'
+      : 'ANNUAL';
+    const rawCoupon = req.body?.couponCode ? String(req.body.couponCode).trim() : '';
+
+    if (!['starter', 'growth', 'enterprise'].includes(planId)) {
+      return res.status(400).json({
+        error: { code: 'INVALID_PLAN', message: 'Selected planId is invalid.' },
+      });
+    }
+
+    try {
+      const planRes = await db.query(`SELECT * FROM saas_plans WHERE id = $1 AND is_active = true;`, [planId]);
+      if (planRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'PLAN_NOT_FOUND', message: 'Subscription plan not found.' },
+        });
+      }
+      const planRow = planRes.rows[0];
+      let pricing = {
+        ...calculatePlanPricing(planRow, billingCycle),
+        couponCode: null,
+        discountPercent: 0,
+        discountAmountInr: 0,
+        finalAmountInr: calculatePlanPricing(planRow, billingCycle).baseAmountInr,
+      };
+      let couponMeta = null;
+
+      if (rawCoupon) {
+        const validated = await validateCouponForCheckout(db, {
+          code: rawCoupon,
+          planRow,
+          billingCycle,
+          forUpdate: false,
+        });
+        pricing = validated.pricing;
+        couponMeta = {
+          code: validated.coupon.code,
+          discountPercent: validated.pricing.discountPercent,
+          note: validated.coupon.note || '',
+        };
+      }
+
+      let upiUri = null;
+      let upiQrDataUrl = null;
+      if (pricing.finalAmountInr > 0) {
+        upiUri = buildUpiUri({
+          upiId: DEFAULT_SUBSCRIPTION_UPI_ID,
+          payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+          amount: pricing.finalAmountInr,
+          transactionNote: `${planRow.name} (${billingCycle})`,
+        });
+        upiQrDataUrl = await QRCode.toDataURL(upiUri, {
+          width: 240,
+          margin: 1,
+          errorCorrectionLevel: 'M',
+        });
+      }
+
+      return res.status(200).json({
+        data: {
+          plan: {
+            id: planRow.id,
+            name: planRow.name,
+            tagline: planRow.tagline,
+          },
+          pricing,
+          coupon: couponMeta,
+          payment: {
+            upiId: DEFAULT_SUBSCRIPTION_UPI_ID,
+            payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+            upiUri,
+            upiQrDataUrl,
+          },
+        },
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code, message: err.message } });
+      }
+      console.error('[BillingRoute] Checkout preview error:', err);
+      return res.status(500).json({
+        error: { code: 'PREVIEW_ERROR', message: 'Failed to calculate checkout summary.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/coupons/validate — Alias for coupon validation inside checkout
+  router.post('/coupons/validate', authenticate, async (req, res) => {
+    const planId = String(req.body?.planId || '').trim().toLowerCase();
+    const billingCycle = String(req.body?.billingCycle || 'ANNUAL').trim().toUpperCase() === 'MONTHLY'
+      ? 'MONTHLY'
+      : 'ANNUAL';
+    const couponCode = String(req.body?.couponCode || req.body?.code || '').trim();
+
+    if (!['starter', 'growth', 'enterprise'].includes(planId)) {
+      return res.status(400).json({
+        error: { code: 'INVALID_PLAN', message: 'Selected planId is invalid.' },
+      });
+    }
+
+    try {
+      const planRes = await db.query(`SELECT * FROM saas_plans WHERE id = $1 AND is_active = true;`, [planId]);
+      if (planRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'PLAN_NOT_FOUND', message: 'Subscription plan not found.' },
+        });
+      }
+      const validated = await validateCouponForCheckout(db, {
+        code: couponCode,
+        planRow: planRes.rows[0],
+        billingCycle,
+        forUpdate: false,
+      });
+      return res.status(200).json({
+        data: {
+          valid: true,
+          coupon: serializeCouponRow(validated.coupon),
+          pricing: validated.pricing,
+        },
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code, message: err.message } });
+      }
+      console.error('[BillingRoute] Coupon validation failed:', err);
+      return res.status(500).json({
+        error: { code: 'COUPON_VALIDATE_ERROR', message: 'Failed to validate coupon code.' },
+      });
+    }
+  });
+
+  // GET /api/v1/billing/coupons — Admin-only list of generated coupons (inaiyakanakku@gmail.com)
+  router.get('/coupons', authenticate, requireCouponAdmin, async (req, res) => {
+    try {
+      const result = await db.query(
+        `SELECT * FROM saas_coupons ORDER BY created_at DESC LIMIT 200;`
+      );
+      const coupons = result.rows.map(serializeCouponRow);
+      const stats = coupons.reduce(
+        (acc, c) => {
+          acc.total += 1;
+          if (c.status === 'ACTIVE') acc.active += 1;
+          else if (c.status === 'EXPIRED') acc.expired += 1;
+          else if (c.status === 'REVOKED') acc.revoked += 1;
+          return acc;
+        },
+        { total: 0, active: 0, expired: 0, revoked: 0 }
+      );
+      return res.status(200).json({ data: { coupons, stats } });
+    } catch (err) {
+      console.error('[BillingRoute] List coupons error:', err);
+      return res.status(500).json({
+        error: { code: 'FETCH_ERROR', message: 'Failed to list promo coupons.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/coupons — Admin-only single-use coupon generator (10% to 100%)
+  router.post('/coupons', authenticate, requireCouponAdmin, async (req, res) => {
+    const discountPercent = Math.round(Number(req.body?.discountPercent ?? 0));
+    if (!Number.isFinite(discountPercent) || discountPercent < 10 || discountPercent > 100) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_DISCOUNT_PERCENT',
+          message: 'Discount percentage must be between 10% and 100%.',
+        },
+      });
+    }
+
+    const customRawCode = req.body?.code ? normalizeCouponCode(req.body.code) : '';
+    if (customRawCode && !/^[A-Z0-9-]{4,24}$/.test(customRawCode)) {
+      return res.status(400).json({
+        error: {
+          code: 'INVALID_COUPON_CODE',
+          message: 'Coupon code must be 4-24 characters using only A-Z, 0-9, and hyphens.',
+        },
+      });
+    }
+
+    const finalCode = customRawCode || generateCouponCode(discountPercent);
+    const maxUses = Math.max(1, Math.min(100, Number(req.body?.maxUses) || 1));
+    const rawPlan = req.body?.applicablePlanId ? String(req.body.applicablePlanId).trim().toLowerCase() : null;
+    const applicablePlanId = rawPlan && ['growth', 'enterprise'].includes(rawPlan) ? rawPlan : null;
+    const rawCycle = req.body?.applicableCycle ? String(req.body.applicableCycle).trim().toUpperCase() : null;
+    const applicableCycle = rawCycle && ['MONTHLY', 'ANNUAL'].includes(rawCycle) ? rawCycle : null;
+    const note = String(req.body?.note || '').trim().slice(0, 200);
+
+    let expiresAt = null;
+    if (req.body?.expiresAt) {
+      const parsed = new Date(req.body.expiresAt);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+        return res.status(400).json({
+          error: { code: 'INVALID_EXPIRY', message: 'Expiry date must be a valid future timestamp.' },
+        });
+      }
+      expiresAt = parsed.toISOString();
+    } else if (req.body?.expiresInDays && Number(req.body.expiresInDays) > 0) {
+      const days = Math.min(3650, Number(req.body.expiresInDays));
+      expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    }
+
+    try {
+      const dup = await db.query(`SELECT id FROM saas_coupons WHERE UPPER(code) = $1;`, [finalCode]);
+      if (dup.rows.length > 0) {
+        return res.status(409).json({
+          error: { code: 'COUPON_EXISTS', message: `Coupon code "${finalCode}" already exists.` },
+        });
+      }
+
+      const ins = await db.query(
+        `INSERT INTO saas_coupons (
+           code, discount_percent, max_uses, applicable_plan_id, applicable_cycle,
+           note, created_by_user_id, created_by_email, expires_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+         RETURNING *;`,
+        [
+          finalCode,
+          discountPercent,
+          maxUses,
+          applicablePlanId,
+          applicableCycle,
+          note,
+          req.user.id,
+          req.user.email,
+          expiresAt,
+        ]
+      );
+
+      if (req.company?.id) {
+        await recordAudit(db, {
+          companyId: req.company.id,
+          actorUserId: req.user.id,
+          action: 'COUPON_CREATED',
+          targetType: 'saas_coupon',
+          targetId: ins.rows[0].id,
+          details: { code: finalCode, discountPercent, maxUses, applicablePlanId, applicableCycle },
+          ipAddress: req.ip,
+        });
+      }
+
+      return res.status(201).json({ data: serializeCouponRow(ins.rows[0]) });
+    } catch (err) {
+      console.error('[BillingRoute] Create coupon error:', err);
+      return res.status(500).json({
+        error: { code: 'COUPON_CREATE_ERROR', message: 'Failed to generate promo coupon.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/coupons/:id/revoke — Revoke an unused coupon (inaiyakanakku@gmail.com)
+  router.post('/coupons/:id/revoke', authenticate, requireCouponAdmin, async (req, res) => {
+    try {
+      const upd = await db.query(
+        `UPDATE saas_coupons
+         SET status = 'REVOKED', updated_at = now()
+         WHERE id = $1 AND status = 'ACTIVE'
+         RETURNING *;`,
+        [req.params.id]
+      );
+      if (upd.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'COUPON_NOT_ACTIVE', message: 'Active coupon not found or already used/expired.' },
+        });
+      }
+      return res.status(200).json({ data: serializeCouponRow(upd.rows[0]) });
+    } catch (err) {
+      console.error('[BillingRoute] Revoke coupon error:', err);
+      return res.status(500).json({
+        error: { code: 'COUPON_REVOKE_ERROR', message: 'Failed to revoke coupon.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/start-trial — Start 14-day free trial of Growth
   router.post('/start-trial', authenticate, requirePermission('company:manage'), async (req, res) => {
     if (!req.company) {
       return res.status(400).json({
@@ -98,7 +429,12 @@ export function createBillingRouter(db, authenticate) {
         });
       });
 
-      const data = await getCompanySubscriptionAndUsage(db, req.company.id, req.user.id);
+      const data = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user.id,
+        req.user.email
+      );
       return res.status(200).json({ data });
     } catch (err) {
       console.error('[BillingRoute] Trial activation failed:', err);
@@ -108,7 +444,7 @@ export function createBillingRouter(db, authenticate) {
     }
   });
 
-  // POST /api/v1/billing/upgrade — Idempotent plan upgrade / switch
+  // POST /api/v1/billing/upgrade — Idempotent plan upgrade/downgrade with atomic single-use coupon redemption
   router.post('/upgrade', authenticate, requirePermission('company:manage'), async (req, res) => {
     if (!req.company) {
       return res.status(400).json({
@@ -121,6 +457,8 @@ export function createBillingRouter(db, authenticate) {
       ? 'MONTHLY'
       : 'ANNUAL';
     const idempotencyKey = String(req.body?.idempotencyKey || req.headers['idempotency-key'] || '').trim() || null;
+    const rawCouponCode = req.body?.couponCode ? normalizeCouponCode(req.body.couponCode) : '';
+    const rawPaymentMethod = String(req.body?.paymentMethod || 'UPI').trim().toUpperCase();
 
     if (!['starter', 'growth', 'enterprise'].includes(planId)) {
       return res.status(400).json({
@@ -135,7 +473,12 @@ export function createBillingRouter(db, authenticate) {
           [idempotencyKey, req.company.id]
         );
         if (dupRes.rows.length > 0) {
-          const data = await getCompanySubscriptionAndUsage(db, req.company.id, req.user.id);
+          const data = await getCompanySubscriptionAndUsage(
+            db,
+            req.company.id,
+            req.user.id,
+            req.user.email
+          );
           return res.status(200).json({ data, idempotentReplay: true });
         }
       }
@@ -147,14 +490,55 @@ export function createBillingRouter(db, authenticate) {
         });
       }
       const targetPlan = planRes.rows[0];
-      const unitMonthly = billingCycle === 'MONTHLY'
-        ? Number(targetPlan.monthly_price_inr || 0)
-        : Number(targetPlan.annual_price_inr || 0);
-      const amountInr = billingCycle === 'ANNUAL' ? unitMonthly * 12 : unitMonthly;
+      const basePricing = calculatePlanPricing(targetPlan, billingCycle);
       const periodInterval = billingCycle === 'ANNUAL' ? '1 year' : '1 month';
-      const paymentReference = String(req.body?.paymentReference || `SUB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`).trim();
 
       await withTransaction(db, async (tx) => {
+        let finalAmountInr = basePricing.baseAmountInr;
+        let discountPercent = 0;
+        let discountAmountInr = 0;
+        let redeemedCoupon = null;
+
+        if (rawCouponCode) {
+          const validated = await validateCouponForCheckout(tx, {
+            code: rawCouponCode,
+            planRow: targetPlan,
+            billingCycle,
+            forUpdate: true,
+          });
+          redeemedCoupon = validated.coupon;
+          finalAmountInr = validated.pricing.finalAmountInr;
+          discountPercent = validated.pricing.discountPercent;
+          discountAmountInr = validated.pricing.discountAmountInr;
+        }
+
+        const effectiveMethod =
+          planId === 'starter'
+            ? 'FREE_DOWNGRADE'
+            : finalAmountInr === 0 && redeemedCoupon
+            ? 'COUPON_100'
+            : rawPaymentMethod === 'TEST_CONFIRMATION'
+            ? 'TEST_CONFIRMATION'
+            : 'UPI';
+
+        const suppliedRef = String(req.body?.paymentReference || '').trim();
+        if (finalAmountInr > 0 && effectiveMethod === 'UPI' && suppliedRef && suppliedRef.length < 4) {
+          const err = new Error('Please enter a valid UPI UTR / transaction reference (min 4 characters).');
+          err.code = 'INVALID_PAYMENT_REFERENCE';
+          err.statusCode = 400;
+          throw err;
+        }
+
+        const paymentReference = suppliedRef || (
+          effectiveMethod === 'COUPON_100'
+            ? `CPN-${redeemedCoupon.code}`
+            : effectiveMethod === 'FREE_DOWNGRADE'
+            ? `FREE-${crypto.randomBytes(3).toString('hex').toUpperCase()}`
+            : effectiveMethod === 'TEST_CONFIRMATION'
+            ? `TEST-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+            : `UPI-${crypto.randomBytes(4).toString('hex').toUpperCase()}`
+        );
+
         await tx.query(
           `INSERT INTO company_subscriptions (
              company_id, plan_id, status, billing_cycle,
@@ -162,7 +546,7 @@ export function createBillingRouter(db, authenticate) {
            )
            VALUES (
              $1, $2, 'ACTIVE', $3,
-             now(), now() + $4::interval, false, 'MANUAL', now()
+             now(), now() + $4::interval, false, $5, now()
            )
            ON CONFLICT (company_id) DO UPDATE SET
              plan_id = EXCLUDED.plan_id,
@@ -171,21 +555,60 @@ export function createBillingRouter(db, authenticate) {
              current_period_start = now(),
              current_period_end = now() + $4::interval,
              cancel_at_period_end = false,
+             payment_provider = EXCLUDED.payment_provider,
              updated_at = now();`,
-          [req.company.id, planId, billingCycle, periodInterval]
+          [req.company.id, planId, billingCycle, periodInterval, effectiveMethod]
         );
 
-        await tx.query(
+        const invIns = await tx.query(
           `INSERT INTO subscription_invoices (
-             company_id, plan_id, amount_inr, currency, billing_cycle, status,
+             company_id, plan_id, amount_inr, base_amount_inr, discount_percent, discount_amount_inr,
+             coupon_code, payment_method, currency, billing_cycle, status,
              payment_reference, idempotency_key, period_start, period_end
            )
            VALUES (
-             $1, $2, $3, 'INR', $4, 'PAID',
-             $5, $6, now(), now() + $7::interval
-           );`,
-          [req.company.id, planId, amountInr, billingCycle, paymentReference, idempotencyKey, periodInterval]
+             $1, $2, $3, $4, $5, $6,
+             $7, $8, 'INR', $9, 'PAID',
+             $10, $11, now(), now() + $12::interval
+           )
+           RETURNING id;`,
+          [
+            req.company.id,
+            planId,
+            finalAmountInr,
+            basePricing.baseAmountInr,
+            discountPercent,
+            discountAmountInr,
+            redeemedCoupon ? redeemedCoupon.code : null,
+            effectiveMethod,
+            billingCycle,
+            paymentReference,
+            idempotencyKey,
+            periodInterval,
+          ]
         );
+
+        if (redeemedCoupon) {
+          await tx.query(
+            `UPDATE saas_coupons
+             SET redeemed_count = redeemed_count + 1,
+                 status = CASE WHEN redeemed_count + 1 >= max_uses THEN 'EXPIRED' ELSE 'ACTIVE' END,
+                 redeemed_by_company_id = $2,
+                 redeemed_by_user_id = $3,
+                 redeemed_by_email = $4,
+                 redeemed_at = now(),
+                 subscription_invoice_id = $5,
+                 updated_at = now()
+             WHERE id = $1;`,
+            [
+              redeemedCoupon.id,
+              req.company.id,
+              req.user.id,
+              req.user.email || null,
+              invIns.rows[0].id,
+            ]
+          );
+        }
 
         await recordAudit(tx, {
           companyId: req.company.id,
@@ -193,14 +616,32 @@ export function createBillingRouter(db, authenticate) {
           action: 'SUBSCRIPTION_PLAN_CHANGED',
           targetType: 'company_subscription',
           targetId: req.company.id,
-          details: { planId, billingCycle, amountInr, paymentReference },
+          details: {
+            planId,
+            billingCycle,
+            baseAmountInr: basePricing.baseAmountInr,
+            discountPercent,
+            discountAmountInr,
+            amountInr: finalAmountInr,
+            couponCode: redeemedCoupon?.code || null,
+            paymentMethod: effectiveMethod,
+            paymentReference,
+          },
           ipAddress: req.ip,
         });
       });
 
-      const data = await getCompanySubscriptionAndUsage(db, req.company.id, req.user.id);
+      const data = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user.id,
+        req.user.email
+      );
       return res.status(200).json({ data });
     } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code, message: err.message } });
+      }
       console.error('[BillingRoute] Plan upgrade failed:', err);
       return res.status(500).json({
         error: { code: 'UPGRADE_ERROR', message: 'Failed to update subscription plan.' },
@@ -208,7 +649,7 @@ export function createBillingRouter(db, authenticate) {
     }
   });
 
-  // POST /api/v1/billing/cancel — Cancel auto-renewal at period end (or revert to Starter)
+  // POST /api/v1/billing/cancel — Cancel auto-renewal at period end (or revert to Free)
   router.post('/cancel', authenticate, requirePermission('company:manage'), async (req, res) => {
     if (!req.company) {
       return res.status(400).json({
@@ -235,7 +676,12 @@ export function createBillingRouter(db, authenticate) {
         });
       });
 
-      const data = await getCompanySubscriptionAndUsage(db, req.company.id, req.user.id);
+      const data = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user.id,
+        req.user.email
+      );
       return res.status(200).json({ data });
     } catch (err) {
       console.error('[BillingRoute] Cancel failed:', err);

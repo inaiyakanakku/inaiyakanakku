@@ -76,6 +76,8 @@ import {
   Star,
   Menu,
   Copy,
+  Crown,
+  Ticket,
 } from 'lucide-react';
 
 import { cn, getCurrencySymbol } from '@/lib/utils';
@@ -138,6 +140,7 @@ import {
 } from '@/components/views/PublicLegalView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
+import { SubscriptionView, type SubscriptionSnapshot, type SubscriptionSubSection } from '@/components/views/SubscriptionView';
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
@@ -270,7 +273,8 @@ export type AppTab =
   | 'accounts'
   | 'orders'
   | 'workflows'
-  | 'communications';
+  | 'communications'
+  | 'subscription';
 
 export type SettingsSubTab =
   | 'company_details'
@@ -405,7 +409,11 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   'settings/auto_reminders': { tab: 'settings', subTab: 'auto_reminders' },
   'settings/banks': { tab: 'settings', subTab: 'banks' },
   'settings/wallet': { tab: 'settings', subTab: 'wallet' },
-  'settings/billing': { tab: 'settings', subTab: 'billing' },
+  'settings/billing': { tab: 'subscription' },
+  billing: { tab: 'subscription' },
+  subscription: { tab: 'subscription' },
+  subscriptions: { tab: 'subscription' },
+  coupons: { tab: 'subscription' },
   'settings/ai': { tab: 'settings', subTab: 'ai' },
   'settings/payment-gateway': { tab: 'settings', subTab: 'payment_gateway' },
   'settings/payment_gateway': { tab: 'settings', subTab: 'payment_gateway' },
@@ -455,6 +463,7 @@ export const TAB_TO_ROUTE: Record<AppTab, string> = {
   orders: '#/orders',
   workflows: '#/workflows',
   communications: '#/communications',
+  subscription: '#/subscription',
   'module-builder': '#/custom-modules',
   'custom-records': '#/custom-records',
   'template-builder': '#/settings/templates',
@@ -618,6 +627,9 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
       ? 'data_import'
       : normalizedSub;
     const cleanSub = mappedSub as SettingsSubTab;
+    if ((cleanSub as any) === 'billing' || (cleanSub as any) === 'subscription') {
+      return { tab: 'subscription', subTab: 'profile' };
+    }
     if (cleanSub === 'templates' || (cleanSub as any) === 'template_builder') {
       if (parts[2] === 'create' || parts[2] === 'new') {
         return { tab: 'settings', subTab: 'templates', isCreate: true };
@@ -982,6 +994,8 @@ export default function App() {
     return localStorage.getItem('app-sidebar-hover-color') || '#4f46e5';
   });
   const [showSidebarCustomizer, setShowSidebarCustomizer] = useState<boolean>(false);
+  const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<SubscriptionSnapshot | null>(null);
+  const [subscriptionInitialSection, setSubscriptionInitialSection] = useState<SubscriptionSubSection>('plans');
   const [loading, setLoading] = useState(false);
 
   // Sync hover style with active style whenever active style is updated
@@ -1529,6 +1543,31 @@ export default function App() {
     loadNotifications(token);
     loadSequences(token);
   }, [currentTab, token, user?.id, activeCompany?.id]);
+
+  // Keep active subscription summary & plan tier hydrated for Profile Popover & feature gates
+  useEffect(() => {
+    if (!token || !activeCompany?.id) {
+      setSubscriptionSnapshot(null);
+      return;
+    }
+    let cancelled = false;
+    fetch('/api/v1/billing/subscription', {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Company-Id': activeCompany.id,
+      },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!cancelled && json?.data) {
+          setSubscriptionSnapshot(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [token, activeCompany?.id]);
 
   // Keep sequences synced when updated from DocumentSettingsModal
   useEffect(() => {
@@ -3398,6 +3437,51 @@ export default function App() {
                       <Palette className="h-3.5 w-3.5 text-primary" />
                       <span>Themes &amp; Appearance</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubscriptionInitialSection('plans');
+                        navigateToTab('subscription');
+                        setUserMenuOpen(false);
+                      }}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Crown className="h-3.5 w-3.5 text-amber-500" />
+                        <span>Subscription</span>
+                      </span>
+                      <span
+                        className={cn(
+                          'text-[10px] font-bold px-1.5 py-0.5 rounded',
+                          (subscriptionSnapshot?.subscription?.planId || 'starter') === 'starter'
+                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                        )}
+                      >
+                        {(subscriptionSnapshot?.subscription?.planId || 'starter') === 'starter'
+                          ? 'Free · Upgrade'
+                          : subscriptionSnapshot?.plan?.name || 'Active'}
+                      </span>
+                    </button>
+                    {(subscriptionSnapshot?.isCouponAdmin || user?.email?.toLowerCase() === 'inaiyakanakku@gmail.com') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSubscriptionInitialSection('coupons');
+                          navigateToTab('subscription');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Ticket className="h-3.5 w-3.5 text-primary" />
+                          <span>Coupon Studio</span>
+                        </span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary">
+                          Promo
+                        </span>
+                      </button>
+                    )}
                     <div className="h-px bg-border my-1" />
                     <button
                       type="button"
@@ -4255,12 +4339,34 @@ export default function App() {
 
             {/* Phase 9: Workflow Automation Engine */}
             {currentTab === 'workflows' && activeCompany && token && (
-              <WorkflowsView
-                token={token}
-                companyId={activeCompany.id}
-                initialCreate={initialCreateTab === 'workflows'}
-                createTrigger={createActionTrigger}
-              />
+              <div className="space-y-4">
+                {(subscriptionSnapshot?.subscription?.planId || 'starter') !== 'enterprise' && (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs">
+                      <Crown className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                      <span>
+                        <strong className="text-foreground">Workflow Automation</strong> unlocks full automated triggers &amp; alerts on the <strong className="text-foreground">Enterprise</strong> plan (preview mode on {subscriptionSnapshot?.plan?.name || 'Free'}).
+                      </span>
+                    </div>
+                    <Button
+                      size="sm"
+                      className="h-7 text-xs font-semibold btn-save"
+                      onClick={() => {
+                        setSubscriptionInitialSection('plans');
+                        navigateToTab('subscription');
+                      }}
+                    >
+                      Upgrade to Enterprise
+                    </Button>
+                  </div>
+                )}
+                <WorkflowsView
+                  token={token}
+                  companyId={activeCompany.id}
+                  initialCreate={initialCreateTab === 'workflows'}
+                  createTrigger={createActionTrigger}
+                />
+              </div>
             )}
 
             {/* Phase 9: Communications & Messaging Hub */}
@@ -4270,6 +4376,19 @@ export default function App() {
                 companyId={activeCompany.id}
                 initialCreate={initialCreateTab === 'communications'}
                 createTrigger={createActionTrigger}
+              />
+            )}
+
+            {/* Subscription Plans, Checkout & Promo Coupon Studio */}
+            {currentTab === 'subscription' && activeCompany && token && (
+              <SubscriptionView
+                token={token}
+                companyId={activeCompany.id}
+                userEmail={user?.email}
+                initialSection={subscriptionInitialSection}
+                onBackToOverview={() => navigateToTab('overview')}
+                onSubscriptionChanged={(nextSnap) => setSubscriptionSnapshot(nextSnap)}
+                showToast={showToast}
               />
             )}
           </ErrorBoundary>

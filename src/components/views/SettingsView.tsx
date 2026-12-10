@@ -75,7 +75,6 @@ import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
 import { ModuleBuilderView } from './ModuleBuilderView';
 import { TemplateBuilderView } from './TemplateBuilderView';
 import { EmailSettingsSection } from './settings/EmailSettingsSection';
-import { PlanBillingSection } from './settings/PlanBillingSection';
 import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
@@ -1693,12 +1692,6 @@ export function SettingsView({
     {
       group: 'General Settings',
       items: [
-        {
-          id: 'billing',
-          label: 'Plan & Billing',
-          icon: CreditCard,
-          keywords: 'plan billing subscription saas upgrade trial quota usage invoices',
-        },
         {
           id: 'appearance',
           label: 'Appearance & Themes',
@@ -4594,14 +4587,6 @@ export function SettingsView({
                 {currentSection === 'email_smtp' && activeCompany && token && (
                   <EmailSettingsSection
                     activeCompany={activeCompany}
-                    token={token}
-                    showToast={showToast}
-                  />
-                )}
-
-                {/* TAB: SAAS PLAN & BILLING */}
-                {currentSection === 'billing' && token && (
-                  <PlanBillingSection
                     token={token}
                     showToast={showToast}
                   />

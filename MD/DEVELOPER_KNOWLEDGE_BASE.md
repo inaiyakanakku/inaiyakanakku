@@ -7832,6 +7832,20 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **IDE Settings ([`.vscode/settings.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.vscode/settings.json))**: Wired Tailwind CSS IntelliSense v4 entry ([`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css)), `tailwindCSS.classFunctions` (`cn`, `clsx`, `twMerge`, `cva`), `eslint.useFlatConfig: true`, Prettier default formatter (`formatOnSave: false`), and watcher/Todo-Tree exclusions for faster indexing.
 - **React Hook Order Fix ([`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**: First ESLint run caught two `useEffect` hooks invoked after an early `if (!isOpen || !invoice) return null;` guard (`react-hooks/rules-of-hooks`). Wrapped `InvoicePreviewModal` around `InvoicePreviewModalContent` so hooks only execute when open and always run in consistent order.
 
+---
+
+## 132. 3-Tier SaaS Subscriptions, Profile Popover Navigation, Checkout & Single-Use Coupons (`V054`, `SubscriptionView.tsx`)
+- **3-Tier Plans & Limits (`V054__saas_plans_v2_and_coupons.sql`)**:
+  - Updated `saas_plans` (`Free` `starter`: ₹0 · 50 invoices/mo · **5** custom modules · 2 users · 1 company; `Growth` `growth`: ₹299/mo · ₹249/mo yearly [₹2,988/yr] · unlimited invoices · **20** custom modules · 5 users · 3 companies + POS, inventory batches & GSTR exports; `Enterprise` `enterprise`: ₹799/mo · ₹649/mo yearly [₹7,788/yr] · **40** custom modules · unlimited invoices/users/companies + Workflows, Org Customization Transfer & OIDC SSO).
+  - Enforced `custom_modules` plan quota in [`customModules.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customModules.js) (`checkPlanQuota(..., 'custom_modules')`).
+- **Checkout, Coupon Validation & Atomic Single-Use Expiry ([`billing.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/billing.js), [`subscriptionService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/subscriptionService.js))**:
+  - Added `saas_coupons` table + `POST /api/v1/billing/checkout-preview` (computes discounted total + generates dynamic NPCI UPI QR) + `POST /api/v1/billing/coupons/validate`.
+  - `POST /api/v1/billing/upgrade` locks the coupon row `FOR UPDATE` inside `withTransaction`, activates plan (`UPI`, `TEST_CONFIRMATION`, `COUPON_100` for ₹0 totals, or `FREE_DOWNGRADE`), records discount metadata on `subscription_invoices`, and immediately marks single-use coupons **`EXPIRED`** on redemption.
+  - Coupon generation/listing/revocation (`10%–100%` discount) is restricted server-side (`COUPON_ADMIN_ONLY`) strictly to `inaiyakanakku@gmail.com`.
+- **UI & Navigation ([`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx))**:
+  - Removed `Plan & Billing` from Settings and added **`Subscription`** (with active plan badge) + admin-only **`Coupon Studio`** shortcut into the top-right Profile/Sign-Out popover (`#subscription`, with legacy `#settings/billing` redirecting to `#subscription`).
+  - Built dedicated Plans & Usage view (highlights active plan, upgrade/downgrade modals, comparison matrix, printable receipts), 2-column Checkout view with live Apply Coupon & UPI QR/UTR confirmation, and the Coupon Generator Studio. Verified by [`subscription_and_coupons.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/subscription_and_coupons.test.js).
+
 
 
 
