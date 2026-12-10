@@ -1,0 +1,37 @@
+{
+  "eslint.useFlatConfig": true,
+  "eslint.workingDirectories": [
+    {
+      "mode": "auto"
+    }
+  ],
+  "tailwindCSS.experimental.configFile": "src/index.css",
+  "tailwindCSS.classFunctions": [
+    "cn",
+    "clsx",
+    "twMerge",
+    "cva"
+  ],
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "editor.formatOnSave": false,
+  "files.watcherExclude": {
+    "**/node_modules/**": true,
+    "**/dist/**": true,
+    "**/data/**": true,
+    "**/mobile/.expo/**": true,
+    "**/mobile/android/**": true
+  },
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/dist": true,
+    "**/data": true,
+    "**/mobile/.expo": true,
+    "**/mobile/android": true
+  },
+  "todo-tree.filtering.excludeGlobs": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/mobile/.expo/**",
+    "**/mobile/android/**"
+  ]
+}

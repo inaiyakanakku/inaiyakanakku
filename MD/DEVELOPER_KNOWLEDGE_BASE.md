@@ -7825,6 +7825,13 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Test Isolation ([`connection.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/connection.js))**: Skipped auto-loading `.env` under Vitest (`VITEST === 'true'` or `NODE_ENV === 'test'`) so isolated PGlite tests never mutate live R2 or PostgreSQL.
 - **Backfill Extension ([`r2MigrationService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/r2MigrationService.js))**: Added deduplicated `template_content_files` and `template_version_files` migration stages (extracting any remaining inline `data:image/` strings into R2 before bundling JSON), verified on live DB (`19` templates + `195` versions = `4,380,006` bytes migrated, `0` failed, `0` remaining).
 
+---
+
+## 131. ESLint Flat Config, IDE Tooling Tuning & `InvoicePreviewModal` Hook Order Fix
+- **ESLint Flat Config ([`eslint.config.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/eslint.config.js)) & [`package.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/package.json)**: Configured ESLint v10 + `typescript-eslint` + `eslint-plugin-react-hooks` + `eslint-plugin-react-refresh` + `globals` across frontend (`src/`), React Native (`mobile/`), Node backend (`server/`, `api/`, `scripts/`, `tests/`, `mobile/plugins/`), and `extension/src/` with `npm run lint`, ignoring generated outputs (`**/dist/**`, `**/node_modules/**`, `mobile/.expo/`, `mobile/android/`, `data/`).
+- **IDE Settings ([`.vscode/settings.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.vscode/settings.json))**: Wired Tailwind CSS IntelliSense v4 entry ([`src/index.css`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/index.css)), `tailwindCSS.classFunctions` (`cn`, `clsx`, `twMerge`, `cva`), `eslint.useFlatConfig: true`, Prettier default formatter (`formatOnSave: false`), and watcher/Todo-Tree exclusions for faster indexing.
+- **React Hook Order Fix ([`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx))**: First ESLint run caught two `useEffect` hooks invoked after an early `if (!isOpen || !invoice) return null;` guard (`react-hooks/rules-of-hooks`). Wrapped `InvoicePreviewModal` around `InvoicePreviewModalContent` so hooks only execute when open and always run in consistent order.
+
 
 
 

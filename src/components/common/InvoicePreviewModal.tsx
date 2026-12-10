@@ -70,7 +70,12 @@ export interface InvoicePreviewModalProps {
   isGstRegistered?: boolean;
 }
 
-export function InvoicePreviewModal({
+export function InvoicePreviewModal(props: InvoicePreviewModalProps) {
+  if (!props.isOpen || !props.invoice) return null;
+  return <InvoicePreviewModalContent {...props} />;
+}
+
+function InvoicePreviewModalContent({
   isOpen,
   onClose,
   invoice: initialInvoice,
@@ -256,8 +261,6 @@ export function InvoicePreviewModal({
       };
     }
   }, [isOpen, initialInvoice, token, companyId, moduleKey]);
-
-  if (!isOpen || !invoice) return null;
 
   const toggleCopy = (copyType: string) => {
     setSelectedCopies((prev) => {
