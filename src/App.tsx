@@ -35,7 +35,6 @@ import {
   Cpu,
   Boxes,
   Printer,
-  Palette,
   Sparkles,
   RotateCcw,
   Type,
@@ -3424,18 +3423,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => { navigateToTab('settings', 'profile'); setUserMenuOpen(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left"
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
                     >
                       <Building2 className="h-3.5 w-3.5 text-muted-foreground" />
                       <span>Company Profile</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToTab('settings', 'appearance'); setUserMenuOpen(false); }}
-                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left"
-                    >
-                      <Palette className="h-3.5 w-3.5 text-primary" />
-                      <span>Themes &amp; Appearance</span>
                     </button>
                     <button
                       type="button"
