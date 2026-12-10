@@ -19,11 +19,13 @@ const DEFAULT_STARTER_PLAN = {
   max_companies: 1,
   max_team_users: 2,
   max_custom_modules: 5,
+  max_emails_per_day: 50,
   features_json: [
     'Up to 50 GST invoices / month',
     'Up to 5 Custom Modules',
     '1 Company workspace',
     'Up to 2 team members',
+    'Up to 50 outbound emails / day',
     'Quotations, Credit Notes & Dynamic UPI QR',
   ],
   allowed_features: [
@@ -72,10 +74,17 @@ export function calculatePlanPricing(planRow, billingCycle = 'ANNUAL') {
   };
 }
 
+function resolveDefaultEmailLimit(planId) {
+  if (planId === 'enterprise') return 2000;
+  if (planId === 'growth') return 1000;
+  return 50;
+}
+
 function formatPlan(row) {
   const p = row || DEFAULT_STARTER_PLAN;
+  const planId = p.sp_plan_id || p.plan_id || p.id;
   return {
-    id: p.sp_plan_id || p.plan_id || p.id,
+    id: planId,
     name: p.name,
     tagline: p.tagline,
     monthlyPriceInr: Number(p.monthly_price_inr || 0),
@@ -85,6 +94,12 @@ function formatPlan(row) {
       companies: p.max_companies == null ? null : Number(p.max_companies),
       teamUsers: p.max_team_users == null ? null : Number(p.max_team_users),
       customModules: p.max_custom_modules == null ? null : Number(p.max_custom_modules),
+      emailsPerDay:
+        p.max_emails_per_day === undefined
+          ? resolveDefaultEmailLimit(planId)
+          : p.max_emails_per_day === null
+          ? null
+          : Number(p.max_emails_per_day),
     },
     features: Array.isArray(p.features_json) ? p.features_json : [],
     allowedFeatures: Array.isArray(p.allowed_features) ? p.allowed_features : [],
@@ -204,13 +219,13 @@ export async function validateCouponForCheckout(
 }
 
 export async function getCompanySubscriptionAndUsage(db, companyId, userId = null, userEmail = null) {
-  const [subRes, starterRes, invMonthRes, membersRes, customModsRes, userCompaniesRes, billingHistoryRes] =
+  const [subRes, starterRes, invMonthRes, emailsTodayRes, membersRes, customModsRes, userCompaniesRes, billingHistoryRes] =
     await Promise.all([
       queryRead(
         db,
         `SELECT cs.*, sp.id AS sp_plan_id, sp.name, sp.tagline, sp.monthly_price_inr, sp.annual_price_inr,
                 sp.max_invoices_per_month, sp.max_companies, sp.max_team_users, sp.max_custom_modules,
-                sp.features_json, sp.allowed_features
+                sp.max_emails_per_day, sp.features_json, sp.allowed_features
          FROM company_subscriptions cs
          JOIN saas_plans sp ON sp.id = cs.plan_id
          WHERE cs.company_id = $1;`,
@@ -227,6 +242,17 @@ export async function getCompanySubscriptionAndUsage(db, companyId, userId = nul
            AND created_at >= date_trunc('month', now());`,
         [companyId]
       ),
+      queryRead(
+        db,
+        `SELECT COUNT(*)::int AS c
+         FROM message_dispatches
+         WHERE company_id = $1
+           AND channel = 'EMAIL'
+           AND COALESCE(direction, 'OUTBOUND') = 'OUTBOUND'
+           AND status NOT IN ('FAILED', 'QUEUED')
+           AND created_at >= date_trunc('day', now());`,
+        [companyId]
+      ).catch(() => ({ rows: [{ c: 0 }] })),
       queryRead(
         db,
         `SELECT COUNT(*)::int AS c
@@ -281,6 +307,7 @@ export async function getCompanySubscriptionAndUsage(db, companyId, userId = nul
   const plan = formatPlan(effectivePlanRow);
   const usage = {
     invoicesThisMonth: Number(invMonthRes.rows[0]?.c || 0),
+    emailsToday: Number(emailsTodayRes.rows[0]?.c || 0),
     teamUsers: Number(membersRes.rows[0]?.c || 0),
     customModules: Number(customModsRes.rows[0]?.c || 0),
     companies: Number(userCompaniesRes.rows[0]?.c || 1),
@@ -351,6 +378,11 @@ export async function checkPlanQuota(db, companyId, userId, resourceType) {
         current: usage.customModules,
         limit: plan.limits.customModules,
         label: 'custom modules',
+      },
+      emails: {
+        current: usage.emailsToday,
+        limit: plan.limits.emailsPerDay,
+        label: 'daily outbound emails',
       },
     };
 

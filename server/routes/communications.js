@@ -18,6 +18,7 @@ import {
   recordInboundEmail,
   resolveRecordCustomerId,
 } from '../services/emailService.js';
+import { checkPlanQuota, getCompanySubscriptionAndUsage } from '../services/subscriptionService.js';
 
 const ALL_DISPATCH_STATUSES = [
   'QUEUED',
@@ -874,18 +875,50 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
+  async function buildEmailSettingsResponse(req, cfg) {
+    const baseUrl = resolveAppBaseUrl(req);
+    let dailyEmailUsage = {
+      used: 0,
+      limit: 50,
+      remaining: 50,
+      planId: 'starter',
+      planName: 'Free',
+    };
+    try {
+      const subSnapshot = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user?.id || null,
+        req.user?.email || null
+      );
+      const used = Number(subSnapshot?.usage?.emailsToday || 0);
+      const limit = subSnapshot?.plan?.limits?.emailsPerDay ?? 50;
+      dailyEmailUsage = {
+        used,
+        limit,
+        remaining: limit == null ? null : Math.max(0, limit - used),
+        planId: subSnapshot?.plan?.id || 'starter',
+        planName: subSnapshot?.plan?.name || 'Free',
+      };
+    } catch {
+      // Optional enrichment if subscription tables aren't migrated
+    }
+
+    return {
+      ...sanitizeEmailConfigForClient(cfg),
+      dailyEmailUsage,
+      webhookUrl: `${baseUrl}/api/v1/communications/callback`,
+      openTrackSampleUrl: `${baseUrl}/api/v1/communications/track/open/{token}`,
+      clickTrackSampleUrl: `${baseUrl}/api/v1/communications/track/click/{token}?url=...`,
+    };
+  }
+
   // 3c. GET /api/v1/communications/email-settings - Read sanitized email transport configuration
   router.get('/email-settings', async (req, res) => {
     try {
       const cfg = await resolveEmailConfig(db, req.company.id);
-      const baseUrl = resolveAppBaseUrl(req);
       return res.status(200).json({
-        data: {
-          ...sanitizeEmailConfigForClient(cfg),
-          webhookUrl: `${baseUrl}/api/v1/communications/callback`,
-          openTrackSampleUrl: `${baseUrl}/api/v1/communications/track/open/{token}`,
-          clickTrackSampleUrl: `${baseUrl}/api/v1/communications/track/click/{token}?url=...`,
-        },
+        data: await buildEmailSettingsResponse(req, cfg),
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Email settings fetch error:', err);
@@ -911,6 +944,10 @@ export function createCommunicationsRouter(db, authenticate) {
         mode === 'PLATFORM_DEFAULT'
           ? {
               mode: 'PLATFORM_DEFAULT',
+              fromName:
+                body.fromName !== undefined
+                  ? sanitizeDisplayName(body.fromName)
+                  : sanitizeDisplayName(rawExisting.fromName || ''),
               replyTo:
                 body.replyTo !== undefined
                   ? parseSenderIdentity(body.replyTo).email || String(body.replyTo).trim()
@@ -919,15 +956,26 @@ export function createCommunicationsRouter(db, authenticate) {
               trackClicks: body.trackClicks !== undefined ? Boolean(body.trackClicks) : rawExisting.trackClicks !== false,
             }
           : (() => {
-              const provider = String(body.provider || rawExisting.provider || 'GMAIL_SMTP').trim().toUpperCase();
               const parsedFrom = parseSenderIdentity(
                 body.fromEmail ?? rawExisting.fromEmail ?? '',
                 body.fromName ?? rawExisting.fromName ?? ''
               );
               const cleanedFromEmail = parsedFrom.email || String(body.fromEmail ?? rawExisting.fromEmail ?? '').trim();
+              const inferredProvider =
+                cleanedFromEmail.toLowerCase().endsWith('@gmail.com') ||
+                cleanedFromEmail.toLowerCase().endsWith('@googlemail.com')
+                  ? 'GMAIL_SMTP'
+                  : 'CUSTOM_SMTP';
+              const provider = String(body.provider || rawExisting.provider || inferredProvider)
+                .trim()
+                .toUpperCase();
               const cleanedFromName = parsedFrom.name || sanitizeDisplayName(body.fromName ?? rawExisting.fromName ?? '');
-              const rawReplyTo = body.replyTo ?? cleanedFromEmail ?? rawExisting.replyTo ?? '';
-              const cleanedReplyTo = parseSenderIdentity(rawReplyTo).email || String(rawReplyTo).trim();
+              const rawReplyTo = body.replyTo !== undefined ? body.replyTo : (cleanedFromEmail || rawExisting.replyTo || '');
+              const cleanedReplyTo = parseSenderIdentity(rawReplyTo).email || String(rawReplyTo || '').trim() || cleanedFromEmail;
+              const rawSmtpUser =
+                body.smtpUser !== undefined && String(body.smtpUser).trim()
+                  ? body.smtpUser
+                  : cleanedFromEmail || rawExisting.smtpUser || '';
               return {
                 mode: 'CUSTOM',
                 provider,
@@ -935,7 +983,7 @@ export function createCommunicationsRouter(db, authenticate) {
                 fromEmail: cleanedFromEmail,
                 replyTo: cleanedReplyTo,
                 smtpHost: String(
-                  body.smtpHost !== undefined
+                  body.smtpHost !== undefined && String(body.smtpHost).trim()
                     ? body.smtpHost
                     : provider === 'GMAIL_SMTP'
                     ? 'smtp.gmail.com'
@@ -950,7 +998,7 @@ export function createCommunicationsRouter(db, authenticate) {
                     : provider === 'GMAIL_SMTP'
                     ? true
                     : Boolean(rawExisting.smtpSecure),
-                smtpUser: String(body.smtpUser ?? body.fromEmail ?? rawExisting.smtpUser ?? '').trim(),
+                smtpUser: String(rawSmtpUser).trim(),
                 // Preserve ONLY this tenant's stored credential — never copy platform env secrets
                 smtpPass:
                   body.smtpPass !== undefined && String(body.smtpPass).trim() !== ''
@@ -985,11 +1033,11 @@ export function createCommunicationsRouter(db, authenticate) {
 
       const resolved = await resolveEmailConfig(db, companyId);
       return res.status(200).json({
-        data: sanitizeEmailConfigForClient(resolved),
+        data: await buildEmailSettingsResponse(req, resolved),
         message:
           mode === 'PLATFORM_DEFAULT'
-            ? 'Using Kanakku Pro platform default email delivery.'
-            : 'Custom organization email settings saved successfully.',
+            ? 'Email sender preferences saved.'
+            : 'Inbox connected for From & Reply-To delivery.',
       });
     } catch (err) {
       console.error('[CommunicationsRoute] Email settings update error:', err);
@@ -1007,7 +1055,7 @@ export function createCommunicationsRouter(db, authenticate) {
       );
       const resolved = await resolveEmailConfig(db, companyId);
       return res.status(200).json({
-        data: sanitizeEmailConfigForClient(resolved),
+        data: await buildEmailSettingsResponse(req, resolved),
         message: 'Reverted to Kanakku Pro platform default email delivery.',
       });
     } catch (err) {
@@ -1040,6 +1088,19 @@ export function createCommunicationsRouter(db, authenticate) {
           baseUrl,
           allowSimulatedInTest: false,
         });
+
+        if (result.quotaExceeded) {
+          return res.status(402).json({
+            error: {
+              code: result.quota?.code || 'PLAN_QUOTA_EXCEEDED',
+              message: result.emailError,
+              limit: result.quota?.limit,
+              current: result.quota?.current,
+              planId: result.quota?.planId,
+              planName: result.quota?.planName,
+            },
+          });
+        }
 
         if (!result.emailSent) {
           return res.status(400).json({
@@ -1152,6 +1213,24 @@ export function createCommunicationsRouter(db, authenticate) {
       let emailError = null;
 
       if (channel === 'EMAIL') {
+        const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED');
+        const simFailureFlag = Boolean(req.body.simulateFailure || req.body.status === 'FAILED');
+        if (!queueOnlyFlag && !simFailureFlag) {
+          const emailQuota = await checkPlanQuota(db, companyId, userId, 'emails');
+          if (!emailQuota.allowed) {
+            return res.status(402).json({
+              error: {
+                code: emailQuota.code,
+                message: emailQuota.message,
+                limit: emailQuota.limit,
+                current: emailQuota.current,
+                planId: emailQuota.planId,
+                planName: emailQuota.planName,
+              },
+            });
+          }
+        }
+
         const result = await dispatchTrackedEmail(db, {
           companyId,
           dispatchNumber,
@@ -1169,11 +1248,25 @@ export function createCommunicationsRouter(db, authenticate) {
           customerId,
           idempotencyKey,
           baseUrl,
-          queueOnly: Boolean(req.body.queue || req.body.status === 'QUEUED'),
-          simulateFailure: Boolean(req.body.simulateFailure),
+          queueOnly: queueOnlyFlag,
+          simulateFailure: simFailureFlag,
           forcedStatus: req.body.status && req.body.status !== 'DELIVERED' ? req.body.status : null,
           forcedError: req.body.errorDetails || req.body.errorMessage || null,
         });
+
+        if (result.quotaExceeded) {
+          return res.status(402).json({
+            error: {
+              code: result.quota?.code || 'PLAN_QUOTA_EXCEEDED',
+              message: result.emailError,
+              limit: result.quota?.limit,
+              current: result.quota?.current,
+              planId: result.quota?.planId,
+              planName: result.quota?.planName,
+            },
+          });
+        }
+
         dispatch = result.dispatch;
         emailSent = result.emailSent;
         emailError = result.emailError;

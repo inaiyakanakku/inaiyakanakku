@@ -7846,6 +7846,19 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Removed `Plan & Billing` from Settings and added **`Subscription`** (with active plan badge) + admin-only **`Coupon Studio`** shortcut into the top-right Profile/Sign-Out popover (`#subscription`, with legacy `#settings/billing` redirecting to `#subscription`).
   - Built dedicated Plans & Usage view (highlights active plan, upgrade/downgrade modals, comparison matrix, printable receipts), 2-column Checkout view with live Apply Coupon & UPI QR/UTR confirmation, and the Coupon Generator Studio (using ref-stabilized callbacks + `initialSnapshot` hydration to prevent repeat fetch loops, plus `w-64` single-line `Subscription` badge formatting in the profile popover). Verified by [`subscription_and_coupons.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/subscription_and_coupons.test.js).
 
+---
+
+## 133. Simplified Sender Inbox Settings & Plan Daily Email Quotas (`V055`, `EmailSettingsSection.tsx`)
+- **Database Schema (`V055__plan_email_daily_limits.sql`)**: Added `max_emails_per_day integer` to `saas_plans` and seeded daily outbound email limits per tier: **Free (`starter`) = `50/day`**, **Growth (`growth`) = `1,000/day`**, **Enterprise (`enterprise`) = `2,000/day`**.
+- **Backend Quota Enforcement ([`subscriptionService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/subscriptionService.js), [`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js), [`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js))**:
+  - Added `usage.emailsToday` (counting today's outbound `EMAIL` rows in `message_dispatches` where `status NOT IN ('FAILED', 'QUEUED')`) and `checkPlanQuota(..., 'emails')`.
+  - Enforced the daily allowance in `dispatchTrackedEmail()`, `POST /api/v1/communications/send`, and `POST /api/v1/communications/email-settings/test` (`402 PLAN_QUOTA_EXCEEDED`).
+  - Enhanced `GET`/`PUT`/`DELETE /api/v1/communications/email-settings` to return `dailyEmailUsage`, honor custom `fromName` in `PLATFORM_DEFAULT`, and infer `GMAIL_SMTP` (`smtpUser = fromEmail`) cleanly when a tenant connects their own Gmail/inbox without duplicating SMTP usernames.
+- **UI Simplification ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx))**:
+  - Replaced multi-card mode clutter with a single Sender Inbox form (`Your Email Address` used for both **From** and **Reply-To**, `Sender Display Name`, 2-option delivery switch, 1-field Google App Password prompt with collapsible provider/SMTP details, collapsible Bounce Webhook section, and a live Daily Sending Limit bar).
+  - Added Daily Emails meter + plan comparison row (`50 / day`, `1,000 / day`, `2,000 / day`) in [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx).
+
+
 
 
 

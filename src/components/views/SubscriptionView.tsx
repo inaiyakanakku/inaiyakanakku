@@ -38,6 +38,7 @@ export interface SaasPlan {
     companies: number | null;
     teamUsers: number | null;
     customModules: number | null;
+    emailsPerDay?: number | null;
   };
   features: string[];
   allowedFeatures?: string[];
@@ -78,6 +79,7 @@ export interface SubscriptionSnapshot {
   plan: SaasPlan;
   usage: {
     invoicesThisMonth: number;
+    emailsToday?: number;
     teamUsers: number;
     customModules: number;
     companies: number;
@@ -159,7 +161,8 @@ const COMPARISON_ROWS: Array<{
   { label: 'Inventory, Batches & Barcodes', starter: 'Basic list', growth: 'Full stock & batches', enterprise: 'Multi-warehouse' },
   { label: 'GSTR-1, 3B, HSN & E-Way Exports', starter: 'Preview only', growth: '1-click Export', enterprise: '1-click Export' },
   { label: 'Visual Template Studio & R2 Assets', starter: 'Default template', growth: 'Full Editor', enterprise: 'Multi-format + Versions' },
-  { label: 'Email & WhatsApp Dispatch', starter: '—', growth: 'Included', enterprise: 'Included' },
+  { label: 'Daily Outbound Emails', starter: '50 / day', growth: '1,000 / day', enterprise: '2,000 / day' },
+  { label: 'WhatsApp Dispatch', starter: '—', growth: 'Included', enterprise: 'Included' },
   { label: 'Workflow Automation Engine', starter: '—', growth: '—', enterprise: 'Included' },
   { label: 'Org Customization Transfer', starter: '—', growth: '—', enterprise: 'Included' },
   { label: 'OIDC SSO & Audit Logs', starter: '—', growth: '—', enterprise: 'Included' },
@@ -652,6 +655,7 @@ export function SubscriptionView({
 
   const usageMeters = [
     { label: 'Monthly Invoices', used: usage?.invoicesThisMonth ?? 0, limit: currentPlan?.limits.invoicesPerMonth ?? null },
+    { label: 'Daily Emails', used: usage?.emailsToday ?? 0, limit: currentPlan?.limits.emailsPerDay ?? 50 },
     { label: 'Custom Modules', used: usage?.customModules ?? 0, limit: currentPlan?.limits.customModules ?? 5 },
     { label: 'Team Members', used: usage?.teamUsers ?? 0, limit: currentPlan?.limits.teamUsers ?? null },
     { label: 'Workspaces', used: usage?.companies ?? 1, limit: currentPlan?.limits.companies ?? null },
@@ -815,7 +819,7 @@ export function SubscriptionView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
               {usageMeters.map((m) => {
                 const pct = m.limit ? Math.min(100, Math.round((m.used / m.limit) * 100)) : 0;
                 const atLimit = m.limit !== null && m.used >= m.limit;

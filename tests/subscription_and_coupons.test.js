@@ -332,4 +332,80 @@ describe('SaaS Subscriptions, Module Limits (5/20/40), Checkout & Single-Use Cou
     expect(validateRevoked.status).toBe(400);
     expect(validateRevoked.body.error.code).toBe('COUPON_REVOKED');
   });
+
+  it('7. Enforces daily email limits by plan (50 Free / 1000 Growth / 2000 Enterprise) & configures inbox From/Reply-To', async () => {
+    const plansRes = await request(app, 'GET', '/api/v1/billing/plans');
+    expect(plansRes.status).toBe(200);
+    const byId = Object.fromEntries(plansRes.body.data.map((p) => [p.id, p]));
+    expect(byId.starter.limits.emailsPerDay).toBe(50);
+    expect(byId.growth.limits.emailsPerDay).toBe(1000);
+    expect(byId.enterprise.limits.emailsPerDay).toBe(2000);
+
+    // Downgrade customer back to Free (50/day)
+    await request(app, 'POST', '/api/v1/billing/upgrade', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: { planId: 'starter', billingCycle: 'MONTHLY', paymentMethod: 'FREE_DOWNGRADE' },
+    });
+
+    // Save custom inbox as From + Reply-To without manually repeating smtpUser
+    const inboxRes = await request(app, 'PUT', '/api/v1/communications/email-settings', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: {
+        mode: 'CUSTOM',
+        fromName: 'My Shop Billing',
+        fromEmail: 'myshop@gmail.com',
+        smtpPass: 'app-pass-16-chars',
+      },
+    });
+    expect(inboxRes.status).toBe(200);
+    expect(inboxRes.body.data.mode).toBe('CUSTOM');
+    expect(inboxRes.body.data.provider).toBe('GMAIL_SMTP');
+    expect(inboxRes.body.data.fromEmail).toBe('myshop@gmail.com');
+    expect(inboxRes.body.data.replyTo).toBe('myshop@gmail.com');
+    expect(inboxRes.body.data.smtpUser).toBe('myshop@gmail.com');
+    expect(inboxRes.body.data.dailyEmailUsage.limit).toBe(50);
+
+    // Seed 50 sent outbound emails for today
+    for (let i = 1; i <= 50; i += 1) {
+      await db.query(
+        `INSERT INTO message_dispatches (
+          company_id, dispatch_number, channel, direction, recipient, body_text, status
+        ) VALUES ($1, $2, 'EMAIL', 'OUTBOUND', 'c@example.com', 'hello', 'DELIVERED');`,
+        [customerCompanyId, `SEED-EMAIL-${i}`]
+      );
+    }
+
+    // 51st email today is blocked by Free plan's 50/day cap
+    const blockedEmail = await request(app, 'POST', '/api/v1/communications/send', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: {
+        channel: 'EMAIL',
+        recipient: 'buyer@example.com',
+        subject: 'Invoice #51',
+        bodyText: 'Invoice attached.',
+      },
+    });
+    expect(blockedEmail.status).toBe(402);
+    expect(blockedEmail.body.error.code).toBe('PLAN_QUOTA_EXCEEDED');
+    expect(blockedEmail.body.error.limit).toBe(50);
+
+    // Upgrade to Growth (1,000/day) -> 51st email succeeds
+    const upgGrowth = await request(app, 'POST', '/api/v1/billing/upgrade', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: { planId: 'growth', billingCycle: 'ANNUAL', paymentMethod: 'TEST_CONFIRMATION' },
+    });
+    expect(upgGrowth.status).toBe(200);
+    expect(upgGrowth.body.data.plan.limits.emailsPerDay).toBe(1000);
+
+    const allowedEmail = await request(app, 'POST', '/api/v1/communications/send', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: {
+        channel: 'EMAIL',
+        recipient: 'buyer@example.com',
+        subject: 'Invoice #51',
+        bodyText: 'Invoice attached.',
+      },
+    });
+    expect(allowedEmail.status).toBe(201);
+  });
 });

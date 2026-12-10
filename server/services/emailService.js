@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { CircuitBreaker, fetchWithTimeout, retryWithJitter } from '../lib/resilience.js';
+import { checkPlanQuota } from './subscriptionService.js';
 
 const brevoBreaker = new CircuitBreaker('email-brevo', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
 const resendBreaker = new CircuitBreaker('email-resend', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
@@ -405,6 +406,7 @@ export async function resolveEmailConfig(db, companyId) {
 
   if (mode === 'PLATFORM_DEFAULT') {
     const cleanOrgName = sanitizeDisplayName(orgDisplayName);
+    const customFromName = sanitizeDisplayName(dbSettings.fromName);
     const cleanPlatformName = sanitizeDisplayName(platform.fromName) || DEFAULT_SENDER_NAME;
     const cleanReplyTo =
       parseSenderIdentity(dbSettings.replyTo).email ||
@@ -418,7 +420,7 @@ export async function resolveEmailConfig(db, companyId) {
       platformProvider: platform.provider,
       platformSenderEmail: platform.fromEmail,
       fromEmail: platform.fromEmail,
-      fromName: cleanOrgName ? `${cleanOrgName} via ${cleanPlatformName}` : cleanPlatformName,
+      fromName: customFromName || (cleanOrgName ? `${cleanOrgName} via ${cleanPlatformName}` : cleanPlatformName),
       replyTo: cleanReplyTo,
       smtpHost: platform.smtpHost,
       smtpPort: platform.smtpPort,
@@ -434,7 +436,11 @@ export async function resolveEmailConfig(db, companyId) {
   }
 
   const provider = String(dbSettings.provider || 'GMAIL_SMTP').trim().toUpperCase();
-  const rawSmtpUser = stripEnvWrappers(dbSettings.smtpUser ?? dbSettings.fromEmail ?? '');
+  const rawSmtpUser = stripEnvWrappers(
+    dbSettings.smtpUser && String(dbSettings.smtpUser).trim()
+      ? dbSettings.smtpUser
+      : dbSettings.fromEmail ?? ''
+  );
   const smtpPass = String(dbSettings.smtpPass ?? '').trim();
   const apiKey = stripEnvWrappers(dbSettings.apiKey ?? '');
 
@@ -1245,6 +1251,23 @@ export async function dispatchTrackedEmail(
 ) {
   const trackingToken = providedTrackingToken || crypto.randomBytes(16).toString('hex');
   const emailClean = String(recipient || '').trim();
+
+  // Enforce plan-based daily outbound email limit before creating/sending a dispatch
+  if (!simulateFailure && forcedStatus !== 'FAILED' && !queueOnly && forcedStatus !== 'QUEUED') {
+    const quota = await checkPlanQuota(db, companyId, null, 'emails');
+    if (!quota.allowed) {
+      return {
+        dispatch: null,
+        emailSent: false,
+        emailError: quota.message,
+        quotaExceeded: true,
+        quota,
+        trackingToken,
+        status: 'FAILED',
+        provider: null,
+      };
+    }
+  }
   const ccStr = parseEmailList(cc).join(', ') || null;
   const bccStr = parseEmailList(bcc).join(', ') || null;
   const resolvedCustomerId = await resolveRecordCustomerId(db, {
