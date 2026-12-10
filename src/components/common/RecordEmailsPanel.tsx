@@ -26,6 +26,10 @@ import {
   getEmailStatusBadgeClass,
   isEmailFailedOrBounced,
 } from '@/lib/emailStatus';
+import {
+  RecordRemindersPanel,
+  type ReminderSourceType,
+} from '@/components/common/RecordRemindersPanel';
 
 export type EmailRecordSourceType =
   | 'INVOICE'
@@ -423,13 +427,22 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   });
 
   return (
-    <div
-      className={
-        compact
-          ? 'rounded-xl border border-border bg-card p-3.5 space-y-3'
-          : 'p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4'
-      }
-    >
+    <div className="space-y-4">
+      <RecordRemindersPanel
+        token={token}
+        companyId={companyId}
+        sourceType={sourceType as ReminderSourceType}
+        sourceId={sourceId}
+        recordLabel={recordLabel}
+        compact={compact}
+      />
+      <div
+        className={
+          compact
+            ? 'rounded-xl border border-border bg-card p-3.5 space-y-3'
+            : 'p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4'
+        }
+      >
       {/* Header Row */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
         <div className="flex items-center gap-2 flex-wrap">
@@ -850,6 +863,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
           })}
         </div>
       )}
+      </div>
     </div>
   );
 };

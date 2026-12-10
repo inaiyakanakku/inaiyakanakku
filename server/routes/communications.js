@@ -31,6 +31,13 @@ import {
   getCompanySubscriptionAndUsage,
   isCouponAdminEmail,
 } from '../services/subscriptionService.js';
+import {
+  getRecordFieldsAndValues,
+  renderReminderMessage,
+  resolveRecordActionUrl,
+  syncDueRecordReminders,
+  syncUsageThresholdNotifications,
+} from '../services/notificationService.js';
 
 const ALL_DISPATCH_STATUSES = [
   'QUEUED',
@@ -1981,35 +1988,462 @@ export function createNotificationsRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
 
-  // 1. GET /api/v1/notifications - List user's notifications and unread count
+  // Helper: sync usage thresholds (80/90/95/100%) and due reminders
+  async function syncCompanyAlerts(companyId, userId) {
+    const [usageResult] = await Promise.all([
+      syncUsageThresholdNotifications(db, { companyId, userId }),
+      syncDueRecordReminders(db, { companyId }),
+    ]);
+    return usageResult;
+  }
+
+  // 1. GET /api/v1/notifications - List user's notifications, unread count, and usage threshold summary
   router.get('/', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const userId = req.user?.id;
+      const userId = req.user?.id || null;
+      const categoryFilter = req.query.category ? String(req.query.category).trim().toUpperCase() : null;
 
-      const listRes = await db.query(
-        `SELECT * FROM in_app_notifications
-         WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL)
-         ORDER BY created_at DESC
-         LIMIT 30;`,
-        [companyId, userId]
-      );
+      const usageResult = await syncCompanyAlerts(companyId, userId);
 
-      const unreadRes = await db.query(
-        `SELECT COUNT(*) FROM in_app_notifications
-         WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL) AND is_read = false;`,
-        [companyId, userId]
-      );
+      const listParams = [companyId, userId];
+      let catSql = '';
+      if (categoryFilter && categoryFilter !== 'ALL') {
+        listParams.push(categoryFilter);
+        catSql = ` AND category = $3`;
+      }
+
+      const [listRes, unreadRes, dueRemRes] = await Promise.all([
+        db.query(
+          `SELECT *, COALESCE(action_url, link_url) AS action_url, category AS type
+           FROM in_app_notifications
+           WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL)${catSql}
+           ORDER BY created_at DESC
+           LIMIT 60;`,
+          listParams
+        ),
+        db.query(
+          `SELECT COUNT(*) FROM in_app_notifications
+           WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL) AND is_read = false;`,
+          [companyId, userId]
+        ),
+        db
+          .query(
+            `SELECT COUNT(*) FROM record_reminders
+             WHERE company_id = $1 AND status = 'TRIGGERED';`,
+            [companyId]
+          )
+          .catch(() => ({ rows: [{ count: '0' }] })),
+      ]);
 
       return res.status(200).json({
         data: {
           notifications: listRes.rows,
-          unreadCount: parseInt(unreadRes.rows[0].count),
-        }
+          unreadCount: parseInt(unreadRes.rows[0].count || '0', 10),
+          dueRemindersCount: parseInt(dueRemRes.rows[0].count || '0', 10),
+          usageSummary: usageResult?.usageSummary || [],
+        },
       });
     } catch (err) {
       console.error('[NotificationsRoute] Fetch error:', err);
       return res.status(500).json({ error: { code: 'NOTIFICATIONS_FETCH_ERROR', message: 'Failed to fetch notifications.' } });
+    }
+  });
+
+  // 1b. POST /api/v1/notifications/check-usage - Explicitly evaluate 80/90/95/100% thresholds & due reminders
+  router.post('/check-usage', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const usageResult = await syncUsageThresholdNotifications(db, { companyId, userId });
+      const triggeredReminders = await syncDueRecordReminders(db, { companyId });
+      return res.status(200).json({
+        data: {
+          usageSummary: usageResult.usageSummary,
+          insertedAlerts: usageResult.insertedAlerts,
+          triggeredReminders,
+        },
+      });
+    } catch (err) {
+      console.error('[NotificationsRoute] Check usage error:', err);
+      return res.status(500).json({ error: { code: 'USAGE_CHECK_ERROR', message: 'Failed to evaluate usage alerts.' } });
+    }
+  });
+
+  // 1c. GET /api/v1/notifications/record-fields - Available merge fields & live sample values for a record
+  router.get('/record-fields', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const sourceType = String(req.query.sourceType || 'GENERAL').trim().toUpperCase();
+      const sourceId = req.query.sourceId ? String(req.query.sourceId).trim() : null;
+      const moduleId = req.query.moduleId ? String(req.query.moduleId).trim() : null;
+
+      const data = await getRecordFieldsAndValues(db, { companyId, sourceType, sourceId, moduleId });
+      return res.status(200).json({ data });
+    } catch (err) {
+      console.error('[NotificationsRoute] Record fields error:', err);
+      return res.status(500).json({ error: { code: 'RECORD_FIELDS_ERROR', message: 'Failed to load record fields.' } });
+    }
+  });
+
+  // 1d. GET /api/v1/notifications/records-search - Search records by sourceType for picking a reminder target
+  router.get('/records-search', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const sourceType = String(req.query.sourceType || 'INVOICE').trim().toUpperCase();
+      const q = String(req.query.q || '').trim().toLowerCase();
+      const moduleId = req.query.moduleId ? String(req.query.moduleId).trim() : null;
+      const likeQ = `%${q}%`;
+
+      if (sourceType === 'INVOICE') {
+        const r = await db.query(
+          `SELECT id, invoice_number AS primary_label, customer_name AS secondary_label, grand_total, status
+           FROM invoices
+           WHERE company_id = $1 AND deleted_at IS NULL
+             AND ($2 = '%%' OR LOWER(invoice_number) LIKE $2 OR LOWER(customer_name) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: `${x.primary_label} · ${x.secondary_label} (₹${Number(x.grand_total || 0).toLocaleString('en-IN')})`,
+            status: x.status,
+          })),
+        });
+      }
+      if (sourceType === 'CUSTOMER') {
+        const r = await db.query(
+          `SELECT id, display_name AS primary_label, COALESCE(phone, email, customer_code, '') AS secondary_label
+           FROM customers
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(display_name) LIKE $2 OR LOWER(COALESCE(phone, '')) LIKE $2)
+           ORDER BY display_name ASC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: x.secondary_label ? `${x.primary_label} (${x.secondary_label})` : x.primary_label,
+          })),
+        });
+      }
+      if (sourceType === 'VENDOR') {
+        const r = await db.query(
+          `SELECT id, display_name AS primary_label, COALESCE(phone, email, vendor_code, '') AS secondary_label
+           FROM vendors
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(display_name) LIKE $2)
+           ORDER BY display_name ASC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: x.secondary_label ? `${x.primary_label} (${x.secondary_label})` : x.primary_label,
+          })),
+        });
+      }
+      if (sourceType === 'QUOTATION') {
+        const r = await db.query(
+          `SELECT id, quotation_number AS primary_label, customer_name AS secondary_label, grand_total
+           FROM quotations
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(quotation_number) LIKE $2 OR LOWER(customer_name) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: `${x.primary_label} · ${x.secondary_label}`,
+          })),
+        });
+      }
+      if (sourceType === 'ORDER') {
+        const r = await db.query(
+          `SELECT id, order_number AS primary_label, customer_name AS secondary_label
+           FROM orders
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(order_number) LIKE $2 OR LOWER(customer_name) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: `${x.primary_label} · ${x.secondary_label}`,
+          })),
+        });
+      }
+      if (sourceType === 'PAYMENT') {
+        const r = await db.query(
+          `SELECT id, payment_number AS primary_label, customer_name AS secondary_label, amount
+           FROM payments
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(payment_number) LIKE $2 OR LOWER(customer_name) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: `${x.primary_label} · ${x.secondary_label} (₹${Number(x.amount || 0).toLocaleString('en-IN')})`,
+          })),
+        });
+      }
+      if (sourceType === 'PRODUCT') {
+        const r = await db.query(
+          `SELECT id, name AS primary_label, COALESCE(sku, '') AS secondary_label
+           FROM products
+           WHERE company_id = $1 AND ($2 = '%%' OR LOWER(name) LIKE $2 OR LOWER(COALESCE(sku, '')) LIKE $2)
+           ORDER BY name ASC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: x.secondary_label ? `${x.primary_label} (${x.secondary_label})` : x.primary_label,
+          })),
+        });
+      }
+      if (sourceType === 'CUSTOM_RECORD') {
+        const r = await db.query(
+          `SELECT cr.id, cr.module_id, cr.record_number, cm.label_singular, cr.data
+           FROM custom_records cr
+           LEFT JOIN custom_modules cm ON cm.id = cr.module_id
+           WHERE cr.company_id = $1
+             AND ($2::text IS NULL OR cr.module_id::text = $2)
+             AND ($3 = '%%' OR LOWER(COALESCE(cr.record_number, '')) LIKE $3 OR LOWER(COALESCE(cr.data::text, '')) LIKE $3)
+           ORDER BY cr.created_at DESC LIMIT 20;`,
+          [companyId, moduleId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            moduleId: x.module_id,
+            label: `${x.label_singular || 'Record'} ${x.record_number || x.id.slice(0, 6)}`,
+          })),
+        });
+      }
+
+      return res.status(200).json({ data: [] });
+    } catch (err) {
+      console.error('[NotificationsRoute] Records search error:', err);
+      return res.status(500).json({ error: { code: 'RECORDS_SEARCH_ERROR', message: 'Failed to search records.' } });
+    }
+  });
+
+  // 1e. GET /api/v1/notifications/reminders - List custom record reminders (syncing due alerts first)
+  router.get('/reminders', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      await syncDueRecordReminders(db, { companyId });
+
+      const sourceType = req.query.sourceType ? String(req.query.sourceType).trim().toUpperCase() : null;
+      const sourceId = req.query.sourceId ? String(req.query.sourceId).trim() : null;
+      const statusFilter = req.query.status ? String(req.query.status).trim().toUpperCase() : null;
+
+      const params = [companyId];
+      const conds = ['company_id = $1'];
+      if (sourceType) {
+        params.push(sourceType);
+        conds.push(`source_type = $${params.length}`);
+      }
+      if (sourceId) {
+        params.push(sourceId);
+        conds.push(`source_id = $${params.length}`);
+      }
+      if (statusFilter && statusFilter !== 'ALL') {
+        params.push(statusFilter);
+        conds.push(`status = $${params.length}`);
+      }
+
+      const r = await db.query(
+        `SELECT *,
+                CASE status WHEN 'TRIGGERED' THEN 0 WHEN 'PENDING' THEN 1 WHEN 'COMPLETED' THEN 2 ELSE 3 END AS sort_rank
+         FROM record_reminders
+         WHERE ${conds.join(' AND ')}
+         ORDER BY sort_rank ASC, remind_at ASC, created_at DESC
+         LIMIT 100;`,
+        params
+      );
+      return res.status(200).json({ data: r.rows });
+    } catch (err) {
+      console.error('[NotificationsRoute] List reminders error:', err);
+      return res.status(500).json({ error: { code: 'REMINDERS_FETCH_ERROR', message: 'Failed to fetch reminders.' } });
+    }
+  });
+
+  // 1f. POST /api/v1/notifications/reminders - Create a custom record-linked reminder with interpolated fields
+  router.post('/reminders', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const body = req.body || {};
+
+      const sourceType = String(body.sourceType || 'GENERAL').trim().toUpperCase();
+      const sourceId = body.sourceId ? String(body.sourceId).trim() : null;
+      const moduleId = body.moduleId ? String(body.moduleId).trim() : null;
+      const title = String(body.title || '').trim() || 'Follow-up Reminder';
+      const messageTemplate = String(body.messageTemplate || body.message || '').trim();
+      if (!messageTemplate) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'Reminder message text is required.' },
+        });
+      }
+
+      const remindAtDate = body.remindAt ? new Date(body.remindAt) : new Date();
+      if (Number.isNaN(remindAtDate.getTime())) {
+        return res.status(400).json({
+          error: { code: 'VALIDATION_ERROR', message: 'Invalid reminder date/time.' },
+        });
+      }
+
+      // Resolve authoritative record values from DB, allowing caller-supplied preview fields cleanly
+      const fieldInfo = await getRecordFieldsAndValues(db, {
+        companyId,
+        sourceType,
+        sourceId,
+        moduleId,
+      });
+      const mergedValues = {
+        ...(body.recordFields && typeof body.recordFields === 'object' ? body.recordFields : {}),
+        ...fieldInfo.values,
+      };
+      const recordLabel = String(body.recordLabel || fieldInfo.recordLabel || '').trim() || null;
+      const renderedMessage = renderReminderMessage(messageTemplate, mergedValues);
+
+      const insRes = await db.query(
+        `INSERT INTO record_reminders (
+           company_id, user_id, source_type, source_id, module_id, record_label,
+           title, message_template, rendered_message, remind_at, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')
+         RETURNING *;`,
+        [
+          companyId,
+          userId,
+          sourceType,
+          sourceId,
+          moduleId,
+          recordLabel,
+          title,
+          messageTemplate,
+          renderedMessage,
+          remindAtDate.toISOString(),
+        ]
+      );
+
+      let createdReminder = insRes.rows[0];
+      // Immediately trigger notification if scheduled for now or in the past
+      if (remindAtDate.getTime() <= Date.now()) {
+        await syncDueRecordReminders(db, { companyId });
+        const refreshed = await db.query(
+          `SELECT * FROM record_reminders WHERE id = $1 AND company_id = $2;`,
+          [createdReminder.id, companyId]
+        );
+        if (refreshed.rows[0]) {
+          createdReminder = refreshed.rows[0];
+        }
+      }
+
+      return res.status(201).json({
+        data: createdReminder,
+        actionUrl: resolveRecordActionUrl(sourceType, sourceId, moduleId),
+      });
+    } catch (err) {
+      console.error('[NotificationsRoute] Create reminder error:', err);
+      return res.status(500).json({ error: { code: 'REMINDER_CREATE_ERROR', message: 'Failed to create reminder.' } });
+    }
+  });
+
+  // 1g. PATCH /api/v1/notifications/reminders/:id - Update, complete, dismiss, or snooze a reminder
+  router.patch('/reminders/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const body = req.body || {};
+
+      const curRes = await db.query(
+        `SELECT * FROM record_reminders WHERE id = $1 AND company_id = $2;`,
+        [id, companyId]
+      );
+      if (curRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Reminder not found.' } });
+      }
+      const cur = curRes.rows[0];
+
+      const nextStatus = body.status
+        ? String(body.status).trim().toUpperCase()
+        : body.remindAt
+        ? 'PENDING'
+        : cur.status;
+      if (!['PENDING', 'TRIGGERED', 'COMPLETED', 'DISMISSED'].includes(nextStatus)) {
+        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid reminder status.' } });
+      }
+
+      const nextTitle = body.title !== undefined ? String(body.title).trim() || cur.title : cur.title;
+      const nextTemplate =
+        body.messageTemplate !== undefined
+          ? String(body.messageTemplate).trim() || cur.message_template
+          : cur.message_template;
+      let nextRendered = cur.rendered_message;
+      if (body.messageTemplate !== undefined) {
+        const fieldInfo = await getRecordFieldsAndValues(db, {
+          companyId,
+          sourceType: cur.source_type,
+          sourceId: cur.source_id,
+          moduleId: cur.module_id,
+        });
+        nextRendered = renderReminderMessage(nextTemplate, fieldInfo.values);
+      }
+
+      const nextRemindAt = body.remindAt ? new Date(body.remindAt).toISOString() : cur.remind_at;
+      const completedAt = nextStatus === 'COMPLETED' ? new Date().toISOString() : cur.completed_at;
+
+      const updRes = await db.query(
+        `UPDATE record_reminders
+         SET status = $1,
+             title = $2,
+             message_template = $3,
+             rendered_message = $4,
+             remind_at = $5,
+             completed_at = $6,
+             updated_at = now()
+         WHERE id = $7 AND company_id = $8
+         RETURNING *;`,
+        [nextStatus, nextTitle, nextTemplate, nextRendered, nextRemindAt, completedAt, id, companyId]
+      );
+
+      // Mark linked notification read when completing or dismissing
+      if (nextStatus === 'COMPLETED' || nextStatus === 'DISMISSED') {
+        await db.query(
+          `UPDATE in_app_notifications SET is_read = true WHERE company_id = $1 AND reminder_id = $2;`,
+          [companyId, id]
+        ).catch(() => {});
+      }
+
+      return res.status(200).json({ data: updRes.rows[0] });
+    } catch (err) {
+      console.error('[NotificationsRoute] Update reminder error:', err);
+      return res.status(500).json({ error: { code: 'REMINDER_UPDATE_ERROR', message: 'Failed to update reminder.' } });
+    }
+  });
+
+  // 1h. DELETE /api/v1/notifications/reminders/:id - Delete a reminder
+  router.delete('/reminders/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const delRes = await db.query(
+        `DELETE FROM record_reminders WHERE id = $1 AND company_id = $2 RETURNING id;`,
+        [req.params.id, companyId]
+      );
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Reminder not found.' } });
+      }
+      await db.query(
+        `DELETE FROM in_app_notifications WHERE company_id = $1 AND reminder_id = $2;`,
+        [companyId, req.params.id]
+      ).catch(() => {});
+      return res.status(200).json({ deleted: true, id: req.params.id });
+    } catch (err) {
+      console.error('[NotificationsRoute] Delete reminder error:', err);
+      return res.status(500).json({ error: { code: 'REMINDER_DELETE_ERROR', message: 'Failed to delete reminder.' } });
     }
   });
 

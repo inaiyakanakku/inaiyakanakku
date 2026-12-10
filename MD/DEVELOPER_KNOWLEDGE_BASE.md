@@ -7858,6 +7858,19 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **UI Simplification ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx))**:
   - Simplified Sender Inbox form (`From` + `Reply-To`, `Sender Display Name`, 1-field Google App Password setup), added the **Daily Email Limit & Extra Capacity** section under the page with inline paid add-on request drawer + UPI QR payment + request status list (with approve/reject actions for `inaiyakanakku@gmail.com`), and updated [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx) (`tests/subscription_and_coupons.test.js` 8/8 passing).
 
+---
+
+## 134. Usage Threshold Notifications (80/90/95/100%) & Custom Record Reminders (`V057`)
+- **Database Schema (`V057__notifications_and_record_reminders.sql`)**:
+  - Expanded `in_app_notifications.category` (`REMINDER`, `USAGE_ALERT`), added idempotent partial unique `event_key` + `action_url`, `source_type`, `source_id`, `reminder_id`, and `metadata_json`.
+  - Created `record_reminders` (`source_type`, `source_id`, `module_id`, `record_label`, `title`, `message_template`, `rendered_message`, `remind_at`, `status` `'PENDING' | 'TRIGGERED' | 'COMPLETED' | 'DISMISSED'`).
+- **Notification & Merge-Tag Engine ([`notificationService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/notificationService.js), [`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js))**:
+  - `syncUsageThresholdNotifications()` checks metered quotas (`Daily Emails`, `Monthly Invoices`, `Custom Modules`, `Team Members`, `Workspaces`) at **80%, 90%, 95%, and 100%** and inserts deduplicated `USAGE_ALERT` notifications (hooked into [`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js), [`invoices.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/invoices.js), [`customModules.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/customModules.js), and `GET /api/v1/notifications`).
+  - `syncDueRecordReminders()` promotes due reminders into `TRIGGERED` status and creates `REMINDER` notifications with rendered custom messages.
+  - Added `/api/v1/notifications/record-fields` (including dynamic `custom_fields` on `CUSTOM_RECORD`), `/records-search`, `/reminders` (`GET`, `POST`, `PATCH /:id`, `DELETE /:id`), and `/check-usage`.
+- **UI ([`NotificationsRemindersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/NotificationsRemindersView.tsx), [`RecordRemindersPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/RecordRemindersPanel.tsx), [`RecordEmailsPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/RecordEmailsPanel.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+  - Added **Notifications & Reminders** sidebar route (`#notifications`) and top-bar bell shortcut displaying 80/90/95/100% progress monitors, record reminder creation with clickable `{{field_key}}` chips + cursor insertion + live rendered preview, and embedded **Record Reminders** across all record detail views (`tests/notifications_and_reminders.test.js`).
+
 
 
 

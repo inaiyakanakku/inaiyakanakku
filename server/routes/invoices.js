@@ -6,6 +6,7 @@ import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeReco
 import { allocateDocumentNumber } from '../services/documentSequence.js';
 import { publishOutboxEvent } from '../services/outboxService.js';
 import { checkPlanQuota } from '../services/subscriptionService.js';
+import { syncUsageThresholdNotifications } from '../services/notificationService.js';
 import { recordAudit } from '../middleware/audit.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 
@@ -560,6 +561,8 @@ export function createInvoicesRouter(db, authenticate) {
           }
         }
       }
+
+      await syncUsageThresholdNotifications(db, { companyId, userId: req.user?.id || null }).catch(() => {});
 
       const responsePayload = { data: serializeRecord(createdInvoice) };
       if (idempotencyKey) {

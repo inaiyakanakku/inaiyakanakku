@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { CircuitBreaker, fetchWithTimeout, retryWithJitter } from '../lib/resilience.js';
 import { checkPlanQuota } from './subscriptionService.js';
+import { syncUsageThresholdNotifications } from './notificationService.js';
 
 const brevoBreaker = new CircuitBreaker('email-brevo', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
 const resendBreaker = new CircuitBreaker('email-resend', { failureThreshold: 4, cooldownMs: 30000, halfOpenMaxProbes: 1 });
@@ -1453,6 +1454,9 @@ export async function dispatchTrackedEmail(
       reason: bounceReason || errorDetails,
       rawPayload: { sourceType, sourceId, trackingToken, customerId: resolvedCustomerId },
     });
+    if (status !== 'FAILED' && status !== 'QUEUED') {
+      await syncUsageThresholdNotifications(db, { companyId }).catch(() => {});
+    }
   }
 
   return {

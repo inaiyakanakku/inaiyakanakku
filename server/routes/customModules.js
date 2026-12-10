@@ -3,6 +3,7 @@ import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
 import { checkPlanQuota } from '../services/subscriptionService.js';
+import { syncUsageThresholdNotifications } from '../services/notificationService.js';
 
 const RESERVED_WORDS = new Set([
   'select', 'from', 'where', 'delete', 'update', 'insert', 'table', 'drop', 'alter',
@@ -203,6 +204,8 @@ export function createCustomModulesRouter(db, authenticate) {
         details: { apiName: module.api_name, label: module.label_singular, orgRecordId: module.org_record_id },
         ipAddress: req.ip
       });
+
+      await syncUsageThresholdNotifications(db, { companyId, userId: req.user?.id || null }).catch(() => {});
 
       return res.status(201).json({ data: serializeRecord(module) });
     } catch (err) {

@@ -140,6 +140,7 @@ import {
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { SubscriptionView, type SubscriptionSnapshot, type SubscriptionSubSection } from '@/components/views/SubscriptionView';
+import { NotificationsRemindersView } from '@/components/views/NotificationsRemindersView';
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
@@ -273,6 +274,7 @@ export type AppTab =
   | 'orders'
   | 'workflows'
   | 'communications'
+  | 'notifications'
   | 'subscription';
 
 export type SettingsSubTab =
@@ -347,6 +349,10 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   communication: { tab: 'communications' },
   messages: { tab: 'communications' },
   messaging: { tab: 'communications' },
+  notifications: { tab: 'notifications' },
+  notification: { tab: 'notifications' },
+  reminders: { tab: 'notifications' },
+  reminder: { tab: 'notifications' },
   'custom-modules': { tab: 'module-builder' },
   'module-builder': { tab: 'module-builder' },
   'custom-records': { tab: 'custom-records' },
@@ -462,6 +468,7 @@ export const TAB_TO_ROUTE: Record<AppTab, string> = {
   orders: '#/orders',
   workflows: '#/workflows',
   communications: '#/communications',
+  notifications: '#/notifications',
   subscription: '#/subscription',
   'module-builder': '#/custom-modules',
   'custom-records': '#/custom-records',
@@ -674,6 +681,7 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
     tasks: 'tasks', task: 'tasks',
     workflows: 'workflows', workflow: 'workflows',
     communications: 'communications', communication: 'communications',
+    notifications: 'notifications', notification: 'notifications', reminders: 'notifications', reminder: 'notifications',
     overview: 'overview', dashboard: 'overview',
     reports: 'reports',
     rbac: 'rbac',
@@ -2821,6 +2829,26 @@ export default function App() {
         >
           Communications
         </SidebarItem>
+
+        <SidebarItem
+          icon={<Bell className="h-4 w-4 text-amber-500 dark:text-amber-400" />}
+          active={currentTab === 'notifications'}
+          href={buildPermalink('notifications')}
+          onClick={(e?: React.MouseEvent) => {
+            e?.preventDefault();
+            navigateToTab('notifications');
+            setMobileSidebarOpen(false);
+          }}
+        >
+          <span className="flex items-center justify-between w-full gap-2">
+            <span>Notifications &amp; Reminders</span>
+            {unreadNotificationsCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
+                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
+              </span>
+            )}
+          </span>
+        </SidebarItem>
       </SidebarGroup>
     </>
   );
@@ -3322,8 +3350,9 @@ export default function App() {
                               if (!notif.is_read) {
                                 markNotificationRead(notif.id);
                               }
-                              if (notif.action_url) {
-                                window.location.hash = notif.action_url;
+                              const targetUrl = notif.action_url || notif.link_url;
+                              if (targetUrl) {
+                                window.location.hash = targetUrl;
                               }
                               setNotificationsOpen(false);
                             }}
@@ -3345,7 +3374,7 @@ export default function App() {
                             </div>
                             <div className="text-[10px] text-muted-foreground mt-1.5 flex items-center justify-between">
                               <span>{new Date(notif.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                              <span className="font-mono text-[9px] uppercase tracking-wider">{notif.type || 'SYSTEM'}</span>
+                              <span className="font-mono text-[9px] uppercase tracking-wider">{notif.type || notif.category || 'SYSTEM'}</span>
                             </div>
                           </div>
                         ))
@@ -3354,6 +3383,19 @@ export default function App() {
                           No notifications at this time.
                         </div>
                       )}
+                    </div>
+
+                    <div className="pt-3 mt-2 border-t border-border flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigateToTab('notifications');
+                          setNotificationsOpen(false);
+                        }}
+                        className="w-full py-1.5 px-3 rounded-lg bg-primary/10 hover:bg-primary/15 text-primary text-xs font-semibold transition-colors text-center cursor-pointer"
+                      >
+                        Open Notifications &amp; Add Record Reminder
+                      </button>
                     </div>
                   </div>
                 </>
@@ -4367,6 +4409,16 @@ export default function App() {
                 companyId={activeCompany.id}
                 initialCreate={initialCreateTab === 'communications'}
                 createTrigger={createActionTrigger}
+              />
+            )}
+
+            {/* Notifications & Record Reminders Hub */}
+            {currentTab === 'notifications' && activeCompany && token && (
+              <NotificationsRemindersView
+                token={token}
+                companyId={activeCompany.id}
+                onNotificationsSynced={() => loadNotifications()}
+                showToast={showToast}
               />
             )}
 
