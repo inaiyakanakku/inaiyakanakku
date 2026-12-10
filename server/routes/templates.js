@@ -24,6 +24,11 @@ import {
   getObjectFromR2,
   isAllowedR2PublicUrl,
 } from '../services/objectStorage.js';
+import {
+  saveTemplateContentToR2,
+  hydrateTemplateRecord,
+  hydrateTemplateRecords,
+} from '../services/templateContentStorage.js';
 
 // Extracts large Base64 data URIs from template HTML and replaces them with R2 URLs (when configured) or server asset URLs (/api/v1/templates/images/:id)
 async function sanitizeTemplateHtmlImages(html, companyId, db) {
@@ -229,7 +234,7 @@ export function createTemplatesRouter(db, authenticate) {
       let query = `
         SELECT t.id, t.name, t.description, t.module_api_name, t.document_purpose, t.output_format,
                t.page_size, t.orientation, t.is_active, t.is_default, t.version,
-               t.content_html, t.content_css, t.header_html, t.footer_html, t.sample_data,
+               t.content_html, t.content_css, t.header_html, t.footer_html, t.content_r2_url, t.sample_data,
                t.created_at, t.updated_at,
                u.display_name as creator_name,
                COALESCE(u_upd.display_name, u.display_name, 'Admin') as last_modified_by
@@ -281,42 +286,26 @@ export function createTemplatesRouter(db, authenticate) {
       const hasFilters = Boolean(search && search.trim()) || parseInt(offset, 10) > 0 || (parseInt(limit, 10) || 50) !== 50;
       const cacheKey = `templates:${companyId}:list:${rawModule || 'all'}:${purpose || 'all'}:${format || 'all'}:${status}`;
 
+      const fetchTemplatesList = async () => {
+        const result = await db.query(query, params);
+        const hydratedRows = await hydrateTemplateRecords(result.rows, db);
+        const countRes = await db.query(
+          `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
+          [companyId]
+        );
+        return {
+          data: serializeRecord(hydratedRows),
+          pagination: {
+            total: parseInt(countRes.rows[0].count, 10),
+            limit: parseInt(limit, 10) || 50,
+            offset: parseInt(offset, 10) || 0,
+          },
+        };
+      };
+
       const payload = hasFilters
-        ? await (async () => {
-            const result = await db.query(query, params);
-            const countRes = await db.query(
-              `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
-              [companyId]
-            );
-            return {
-              data: serializeRecord(result.rows),
-              pagination: {
-                total: parseInt(countRes.rows[0].count, 10),
-                limit: parseInt(limit, 10) || 50,
-                offset: parseInt(offset, 10) || 0,
-              },
-            };
-          })()
-        : await cache.getOrSet(
-            cacheKey,
-            120,
-            async () => {
-              const result = await db.query(query, params);
-              const countRes = await db.query(
-                `SELECT COUNT(*) FROM document_templates WHERE company_id = $1 AND deleted_at IS NULL`,
-                [companyId]
-              );
-              return {
-                data: serializeRecord(result.rows),
-                pagination: {
-                  total: parseInt(countRes.rows[0].count, 10),
-                  limit: parseInt(limit, 10) || 50,
-                  offset: parseInt(offset, 10) || 0,
-                },
-              };
-            },
-            { jitterRatio: 0.1 }
-          );
+        ? await fetchTemplatesList()
+        : await cache.getOrSet(cacheKey, 120, fetchTemplatesList, { jitterRatio: 0.1 });
 
       return res.status(200).json(payload);
     } catch (err) {
@@ -393,7 +382,7 @@ export function createTemplatesRouter(db, authenticate) {
         });
       }
 
-      const template = result.rows[0];
+      const template = await hydrateTemplateRecord(result.rows[0], db);
 
       // Fetch versions
       const versionsRes = await db.query(
@@ -479,20 +468,32 @@ export function createTemplatesRouter(db, authenticate) {
         );
       }
 
+      const templateId = crypto.randomUUID();
       const orgRecordId = await allocateOrgRecordId(companyId, 'document_templates', db);
       const publicId = generatePublicId();
+
+      const savedBundle = await saveTemplateContentToR2({
+        companyId,
+        templateId,
+        versionNumber: 1,
+        contentHtml: resolvedContentHtml,
+        contentCss,
+        headerHtml,
+        footerHtml,
+      });
 
       // Insert template
       const insRes = await db.query(
         `INSERT INTO document_templates (
-           company_id, name, description, module_api_name, document_purpose, output_format,
+           id, company_id, name, description, module_api_name, document_purpose, output_format,
            page_size, orientation, locale, is_default, version,
-           content_html, content_css, header_html, footer_html, sample_data,
+           content_html, content_css, header_html, footer_html, content_r2_url, sample_data,
            created_by, updated_by,
            public_id, org_record_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12, $13, $14, $15, $16, $16, $17, $18)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12, $13, $14, $15, $16, $17, $18, $18, $19, $20)
          RETURNING *`,
         [
+          templateId,
           companyId,
           name.trim(),
           description?.trim() || '',
@@ -503,10 +504,11 @@ export function createTemplatesRouter(db, authenticate) {
           orientation,
           locale,
           Boolean(isDefault),
-          resolvedContentHtml,
-          contentCss,
-          headerHtml,
-          footerHtml,
+          savedBundle.dbContentHtml,
+          savedBundle.dbContentCss,
+          savedBundle.dbHeaderHtml,
+          savedBundle.dbFooterHtml,
+          savedBundle.contentR2Url,
           JSON.stringify(sampleData),
           userId,
           publicId,
@@ -514,15 +516,31 @@ export function createTemplatesRouter(db, authenticate) {
         ]
       );
 
-      const template = insRes.rows[0];
+      const template = {
+        ...insRes.rows[0],
+        content_html: savedBundle.markup.content_html,
+        content_css: savedBundle.markup.content_css,
+        header_html: savedBundle.markup.header_html,
+        footer_html: savedBundle.markup.footer_html,
+      };
 
       // Record Version 1 snapshot
       await db.query(
         `INSERT INTO document_template_versions (
            company_id, template_id, version_number, content_html, content_css,
-           header_html, footer_html, change_summary, created_by
-         ) VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8)`,
-        [companyId, template.id, resolvedContentHtml, contentCss, headerHtml, footerHtml, changeSummary, userId]
+           header_html, footer_html, content_r2_url, change_summary, created_by
+         ) VALUES ($1, $2, 1, $3, $4, $5, $6, $7, $8, $9)`,
+        [
+          companyId,
+          template.id,
+          savedBundle.dbContentHtml,
+          savedBundle.dbContentCss,
+          savedBundle.dbHeaderHtml,
+          savedBundle.dbFooterHtml,
+          savedBundle.contentR2Url,
+          changeSummary,
+          userId,
+        ]
       );
 
       await cache.delByPrefix(`templates:${companyId}:`);
@@ -564,7 +582,7 @@ export function createTemplatesRouter(db, authenticate) {
           error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
         });
       }
-      const cur = curRes.rows[0];
+      const cur = await hydrateTemplateRecord(curRes.rows[0], db);
 
       const name = req.body.name;
       const description = req.body.description !== undefined ? req.body.description : req.body.desc;
@@ -605,6 +623,19 @@ export function createTemplatesRouter(db, authenticate) {
 
       const nextVersion = contentChanged ? cur.version + 1 : cur.version;
 
+      let savedBundle = null;
+      if (contentChanged) {
+        savedBundle = await saveTemplateContentToR2({
+          companyId,
+          templateId: cur.id,
+          versionNumber: nextVersion,
+          contentHtml: resolvedContentHtml !== undefined ? resolvedContentHtml : cur.content_html,
+          contentCss: contentCss !== undefined ? contentCss : cur.content_css,
+          headerHtml: headerHtml !== undefined ? headerHtml : cur.header_html,
+          footerHtml: footerHtml !== undefined ? footerHtml : cur.footer_html,
+        });
+      }
+
       if (isDefault) {
         await db.query(
           `UPDATE document_templates SET is_default = false WHERE company_id = $1 AND module_api_name = $2`,
@@ -628,11 +659,12 @@ export function createTemplatesRouter(db, authenticate) {
              content_css = COALESCE($12, content_css),
              header_html = COALESCE($13, header_html),
              footer_html = COALESCE($14, footer_html),
-             sample_data = COALESCE($15, sample_data),
-             version = $16,
-             updated_by = $17,
+             content_r2_url = CASE WHEN $15 THEN $16 ELSE content_r2_url END,
+             sample_data = COALESCE($17, sample_data),
+             version = $18,
+             updated_by = $19,
              updated_at = CURRENT_TIMESTAMP
-         WHERE id = $18 AND company_id = $19
+         WHERE id = $20 AND company_id = $21
          RETURNING *`,
         [
           name ? name.trim() : null,
@@ -645,10 +677,12 @@ export function createTemplatesRouter(db, authenticate) {
           locale !== undefined ? locale : null,
           isDefault !== undefined ? Boolean(isDefault) : null,
           isActive !== undefined ? Boolean(isActive) : null,
-          resolvedContentHtml !== undefined ? resolvedContentHtml : null,
-          contentCss !== undefined ? contentCss : null,
-          headerHtml !== undefined ? headerHtml : null,
-          footerHtml !== undefined ? footerHtml : null,
+          savedBundle ? savedBundle.dbContentHtml : null,
+          savedBundle ? savedBundle.dbContentCss : null,
+          savedBundle ? savedBundle.dbHeaderHtml : null,
+          savedBundle ? savedBundle.dbFooterHtml : null,
+          Boolean(savedBundle),
+          savedBundle ? savedBundle.contentR2Url : null,
           sampleData ? JSON.stringify(sampleData) : null,
           nextVersion,
           userId,
@@ -657,23 +691,32 @@ export function createTemplatesRouter(db, authenticate) {
         ]
       );
 
-      const updated = updatedRes.rows[0];
+      const updated = savedBundle
+        ? {
+            ...updatedRes.rows[0],
+            content_html: savedBundle.markup.content_html,
+            content_css: savedBundle.markup.content_css,
+            header_html: savedBundle.markup.header_html,
+            footer_html: savedBundle.markup.footer_html,
+          }
+        : await hydrateTemplateRecord(updatedRes.rows[0], db);
 
       // If content changed, record immutable version snapshot
       if (contentChanged) {
         await db.query(
           `INSERT INTO document_template_versions (
              company_id, template_id, version_number, content_html, content_css,
-             header_html, footer_html, change_summary, created_by
-           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+             header_html, footer_html, content_r2_url, change_summary, created_by
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
           [
             companyId,
             cur.id,
             nextVersion,
-            updated.content_html,
-            updated.content_css,
-            updated.header_html,
-            updated.footer_html,
+            savedBundle.dbContentHtml,
+            savedBundle.dbContentCss,
+            savedBundle.dbHeaderHtml,
+            savedBundle.dbFooterHtml,
+            savedBundle.contentR2Url,
             changeSummary,
             userId,
           ]
@@ -713,22 +756,34 @@ export function createTemplatesRouter(db, authenticate) {
           error: { code: 'TEMPLATE_NOT_FOUND', message: 'Template not found.' },
         });
       }
-      const src = sourceRes.rows[0];
+      const src = await hydrateTemplateRecord(sourceRes.rows[0], db);
 
+      const copyId = crypto.randomUUID();
       const copyName = `${src.name} (Copy ${Date.now().toString().slice(-4)})`;
       const orgRecordId = await allocateOrgRecordId(companyId, 'document_templates', db);
       const publicId = generatePublicId();
 
+      const savedBundle = await saveTemplateContentToR2({
+        companyId,
+        templateId: copyId,
+        versionNumber: 1,
+        contentHtml: src.content_html,
+        contentCss: src.content_css,
+        headerHtml: src.header_html,
+        footerHtml: src.footer_html,
+      });
+
       const insRes = await db.query(
         `INSERT INTO document_templates (
-           company_id, name, description, module_api_name, document_purpose, output_format,
+           id, company_id, name, description, module_api_name, document_purpose, output_format,
            page_size, orientation, locale, is_default, version,
-           content_html, content_css, header_html, footer_html, sample_data,
+           content_html, content_css, header_html, footer_html, content_r2_url, sample_data,
            created_by, updated_by,
            public_id, org_record_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, false, 1, $10, $11, $12, $13, $14, $15, $15, $16, $17)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, false, 1, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19)
          RETURNING *`,
         [
+          copyId,
           companyId,
           copyName,
           src.description || '',
@@ -738,10 +793,11 @@ export function createTemplatesRouter(db, authenticate) {
           src.page_size,
           src.orientation,
           src.locale,
-          src.content_html,
-          src.content_css,
-          src.header_html,
-          src.footer_html,
+          savedBundle.dbContentHtml,
+          savedBundle.dbContentCss,
+          savedBundle.dbHeaderHtml,
+          savedBundle.dbFooterHtml,
+          savedBundle.contentR2Url,
           JSON.stringify(src.sample_data || {}),
           userId,
           publicId,
@@ -749,14 +805,30 @@ export function createTemplatesRouter(db, authenticate) {
         ]
       );
 
-      const copy = insRes.rows[0];
+      const copy = {
+        ...insRes.rows[0],
+        content_html: savedBundle.markup.content_html,
+        content_css: savedBundle.markup.content_css,
+        header_html: savedBundle.markup.header_html,
+        footer_html: savedBundle.markup.footer_html,
+      };
 
       await db.query(
         `INSERT INTO document_template_versions (
            company_id, template_id, version_number, content_html, content_css,
-           header_html, footer_html, change_summary, created_by
-         ) VALUES ($1, $2, 1, $3, $4, $5, $6, 'Duplicated from template ' || $7, $8)`,
-        [companyId, copy.id, copy.content_html, copy.content_css, copy.header_html, copy.footer_html, src.name, userId]
+           header_html, footer_html, content_r2_url, change_summary, created_by
+         ) VALUES ($1, $2, 1, $3, $4, $5, $6, $7, 'Duplicated from template ' || $8, $9)`,
+        [
+          companyId,
+          copy.id,
+          savedBundle.dbContentHtml,
+          savedBundle.dbContentCss,
+          savedBundle.dbHeaderHtml,
+          savedBundle.dbFooterHtml,
+          savedBundle.contentR2Url,
+          src.name,
+          userId,
+        ]
       );
 
       await cache.delByPrefix(`templates:${companyId}:`);
@@ -1095,6 +1167,10 @@ export function createTemplatesRouter(db, authenticate) {
         } else {
           template = tmplRes.rows[0];
         }
+      }
+
+      if (template && template.content_r2_url) {
+        template = await hydrateTemplateRecord(template, db);
       }
 
       // Fetch company profile for tokens

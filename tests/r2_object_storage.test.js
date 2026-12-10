@@ -295,4 +295,115 @@ describe('Cloudflare R2 Object Storage Integration', () => {
     expect(secondRun.body.data.pendingBefore).toBe(0);
     expect(secondRun.body.data.migrated).toBe(0);
   });
+
+  it('stores template HTML/CSS/header/footer bundles as R2 files while hydrating list, detail, update, duplicate, preview, and document render', async () => {
+    process.env.R2_BUCKET = 'inaiya-kanakku';
+    process.env.R2_ENDPOINT = 'https://acct123.r2.cloudflarestorage.com';
+    process.env.R2_PUBLIC_URL = 'https://pub-demo123.r2.dev';
+    process.env.R2_ACCESS_KEY_ID = 'AKIA_TEST';
+    process.env.R2_SECRET_ACCESS_KEY = 'SECRET_TEST';
+
+    const r2Objects = new Map();
+    const fetchMock = vi.fn(async (url, opts = {}) => {
+      const method = String(opts.method || 'GET').toUpperCase();
+      if (method === 'PUT') {
+        const keyPart = String(url).split(`/${process.env.R2_BUCKET}/`)[1];
+        const publicUrl = `${process.env.R2_PUBLIC_URL}/${keyPart}`;
+        r2Objects.set(publicUrl, Buffer.isBuffer(opts.body) ? opts.body.toString('utf8') : String(opts.body || ''));
+        return new Response(null, { status: 200 });
+      }
+      if (method === 'GET') {
+        const stored = r2Objects.get(String(url));
+        if (stored !== undefined) {
+          return new Response(stored, { status: 200, headers: { 'content-type': 'application/json; charset=utf-8' } });
+        }
+        return new Response('Not Found', { status: 404 });
+      }
+      return new Response(null, { status: 405 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    // 1. Create template -> content saved as R2 JSON file, Postgres columns cleared
+    const createRes = await request(app, 'POST', '/api/v1/templates', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: {
+        name: 'R2 File Invoice V1',
+        moduleApiName: 'invoices',
+        contentHtml: '<div><h1>Invoice ${document.document_number}</h1><p>${customers.customer_name}</p></div>',
+        contentCss: 'h1 { color: #059669; }',
+        headerHtml: '<div>Header R2</div>',
+        footerHtml: '<div>Footer R2</div>',
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const tplId = createRes.body.data.id;
+    expect(createRes.body.data.content_r2_url).toMatch(/^https:\/\/pub-demo123\.r2\.dev\/tenants\/.+\/templates\/content\/.+\/v1_[a-f0-9]{8}\.json$/);
+    expect(createRes.body.data.content_html).toContain('Invoice ${document.document_number}');
+
+    const rawDbRow = await db.query(
+      `SELECT content_html, content_css, header_html, footer_html, content_r2_url FROM document_templates WHERE id = $1 OR public_id = $1`,
+      [tplId]
+    );
+    expect(rawDbRow.rows[0].content_r2_url).toBe(createRes.body.data.content_r2_url);
+    expect(rawDbRow.rows[0].content_html).toBe('');
+    expect(rawDbRow.rows[0].content_css).toBe('');
+    expect(rawDbRow.rows[0].header_html).toBe('');
+    expect(rawDbRow.rows[0].footer_html).toBe('');
+
+    const rawVerRow = await db.query(
+      `SELECT content_html, content_r2_url FROM document_template_versions
+       WHERE template_id = (SELECT id FROM document_templates WHERE id = $1 OR public_id = $1 LIMIT 1)
+         AND version_number = 1`,
+      [tplId]
+    );
+    expect(rawVerRow.rows[0].content_r2_url).toBe(createRes.body.data.content_r2_url);
+    expect(rawVerRow.rows[0].content_html).toBe('');
+
+    // 2. Detail + List + Preview + Document Render all hydrate from R2 seamlessly
+    const detailRes = await request(app, 'GET', `/api/v1/templates/${tplId}`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+    });
+    expect(detailRes.status).toBe(200);
+    expect(detailRes.body.data.content_html).toContain('Invoice ${document.document_number}');
+    expect(detailRes.body.data.content_css).toContain('#059669');
+
+    const previewRes = await request(app, 'POST', `/api/v1/templates/${tplId}/preview`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: { data: { document: { document_number: 'INV-R2-01' }, customers: { customer_name: 'R2 Client' } } },
+    });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.body.data.html).toContain('<h1>Invoice ');
+    expect(previewRes.body.data.html).toContain('R2 Client');
+    expect(previewRes.body.data.html).toContain('#059669');
+
+    const renderRes = await request(app, 'POST', '/api/v1/documents/render-jobs', {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: {
+        templateId: tplId,
+        moduleApiName: 'invoices',
+        documentNumber: 'R2-DOC-001',
+        data: { customers: { customer_name: 'R2 Buyer Co' }, lines: [] },
+      },
+    });
+    expect(renderRes.status).toBe(201);
+    expect(renderRes.body.data.fileSizeBytes).toBeGreaterThan(200);
+
+    // 3. Update content -> writes immutable v2 file to R2
+    const patchRes = await request(app, 'PATCH', `/api/v1/templates/${tplId}`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+      body: { contentHtml: '<div><h1>Invoice V2 ${document.document_number}</h1></div>' },
+    });
+    expect(patchRes.status).toBe(200);
+    expect(patchRes.body.data.version).toBe(2);
+    expect(patchRes.body.data.content_r2_url).toMatch(/\/v2_[a-f0-9]{8}\.json$/);
+    expect(patchRes.body.data.content_html).toContain('Invoice V2');
+
+    // 4. Duplicate -> writes clean v1 R2 file for copy
+    const dupRes = await request(app, 'POST', `/api/v1/templates/${tplId}/duplicate`, {
+      headers: { Authorization: `Bearer ${token}`, 'X-Company-Id': companyId },
+    });
+    expect(dupRes.status).toBe(201);
+    expect(dupRes.body.data.content_r2_url).not.toBe(patchRes.body.data.content_r2_url);
+    expect(dupRes.body.data.content_html).toContain('Invoice V2');
+  });
 });

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { resolveAppBaseUrl, dispatchTrackedEmail, escapeHtml } from '../services/emailService.js';
+import { hydrateTemplateRecord, saveTemplateContentToR2 } from '../services/templateContentStorage.js';
 
 export function createCustomizationTransfersRouter(db, authenticate) {
   const router = express.Router();
@@ -231,29 +232,45 @@ export function createCustomizationTransfersRouter(db, authenticate) {
       [sourceCompanyId]
     );
 
-    for (const tmpl of sourceTemplates.rows) {
+    for (const rawTmpl of sourceTemplates.rows) {
+      const tmpl = await hydrateTemplateRecord(rawTmpl, db);
       const newTmplId = crypto.randomUUID();
+      const rewrittenContentHtml = rewriteTemplateAssetUrls(tmpl.content_html, assetIdMap);
+      const rewrittenContentCss = rewriteTemplateAssetUrls(tmpl.content_css, assetIdMap);
+      const rewrittenHeaderHtml = rewriteTemplateAssetUrls(tmpl.header_html, assetIdMap);
+      const rewrittenFooterHtml = rewriteTemplateAssetUrls(tmpl.footer_html, assetIdMap);
+
+      const savedBundle = await saveTemplateContentToR2({
+        companyId: targetCompanyId,
+        templateId: newTmplId,
+        versionNumber: tmpl.version || 1,
+        contentHtml: rewrittenContentHtml,
+        contentCss: rewrittenContentCss,
+        headerHtml: rewrittenHeaderHtml,
+        footerHtml: rewrittenFooterHtml,
+      });
 
       await db.query(
         `INSERT INTO document_templates (
           id, company_id, name, module_api_name, document_purpose, output_format,
           page_size, orientation, locale, is_active, is_default, version,
-          content_html, content_css, header_html, footer_html, sample_data,
+          content_html, content_css, header_html, footer_html, content_r2_url, sample_data,
           created_by, updated_by, description
         ) VALUES (
           $1, $2, $3, $4, $5, $6,
           $7, $8, $9, $10, $11, $12,
-          $13, $14, $15, $16, $17,
-          $18, $19, $20
+          $13, $14, $15, $16, $17, $18,
+          $19, $20, $21
         );`,
         [
           newTmplId, targetCompanyId, tmpl.name, tmpl.module_api_name, tmpl.document_purpose, tmpl.output_format || 'PDF',
           tmpl.page_size || 'A4', tmpl.orientation || 'PORTRAIT', tmpl.locale || 'en_IN', tmpl.is_active !== false,
           !!tmpl.is_default, tmpl.version || 1,
-          rewriteTemplateAssetUrls(tmpl.content_html, assetIdMap),
-          rewriteTemplateAssetUrls(tmpl.content_css, assetIdMap),
-          rewriteTemplateAssetUrls(tmpl.header_html, assetIdMap),
-          rewriteTemplateAssetUrls(tmpl.footer_html, assetIdMap),
+          savedBundle.dbContentHtml,
+          savedBundle.dbContentCss,
+          savedBundle.dbHeaderHtml,
+          savedBundle.dbFooterHtml,
+          savedBundle.contentR2Url,
           tmpl.sample_data ? JSON.stringify(tmpl.sample_data) : null, userId, userId, tmpl.description
         ]
       );
@@ -264,21 +281,32 @@ export function createCustomizationTransfersRouter(db, authenticate) {
         [sourceCompanyId, tmpl.id]
       );
 
-      for (const ver of versions.rows) {
+      for (const rawVer of versions.rows) {
+        const ver = await hydrateTemplateRecord(rawVer, db);
+        const savedVerBundle = await saveTemplateContentToR2({
+          companyId: targetCompanyId,
+          templateId: newTmplId,
+          versionNumber: ver.version_number,
+          contentHtml: rewriteTemplateAssetUrls(ver.content_html, assetIdMap),
+          contentCss: rewriteTemplateAssetUrls(ver.content_css, assetIdMap),
+          headerHtml: rewriteTemplateAssetUrls(ver.header_html, assetIdMap),
+          footerHtml: rewriteTemplateAssetUrls(ver.footer_html, assetIdMap),
+        });
         await db.query(
           `INSERT INTO document_template_versions (
             id, company_id, template_id, version_number, content_html, content_css,
-            header_html, footer_html, allowed_tokens, change_summary, created_by
+            header_html, footer_html, content_r2_url, allowed_tokens, change_summary, created_by
           ) VALUES (
             gen_random_uuid(), $1, $2, $3, $4, $5,
-            $6, $7, $8, $9, $10
+            $6, $7, $8, $9, $10, $11
           );`,
           [
             targetCompanyId, newTmplId, ver.version_number,
-            rewriteTemplateAssetUrls(ver.content_html, assetIdMap),
-            rewriteTemplateAssetUrls(ver.content_css, assetIdMap),
-            rewriteTemplateAssetUrls(ver.header_html, assetIdMap),
-            rewriteTemplateAssetUrls(ver.footer_html, assetIdMap),
+            savedVerBundle.dbContentHtml,
+            savedVerBundle.dbContentCss,
+            savedVerBundle.dbHeaderHtml,
+            savedVerBundle.dbFooterHtml,
+            savedVerBundle.contentR2Url,
             ver.allowed_tokens ? JSON.stringify(ver.allowed_tokens) : null,
             ver.change_summary, userId
           ]

@@ -1,5 +1,10 @@
 import crypto from 'crypto';
 import { isR2Configured, resolveAssetUrlForStorage } from './objectStorage.js';
+import {
+  buildTemplateContentKey,
+  computeTemplateContentHash,
+  saveTemplateContentToR2,
+} from './templateContentStorage.js';
 
 function makeInlinePredicate(columnExpr) {
   return `(LTRIM(${columnExpr}) LIKE 'data:image/%' OR LTRIM(${columnExpr}) LIKE '<svg%')`;
@@ -281,6 +286,141 @@ async function migrateInlineTemplateHtmlImages(db, { companyId, dryRun, remainin
   return { pendingBefore: totalPendingBefore, migrated, failed, bytesOffloaded };
 }
 
+const TEMPLATE_CONTENT_TABLES = [
+  {
+    key: 'template_content_files',
+    table: 'document_templates',
+    templateIdExpr: 'id',
+    versionExpr: 'version',
+  },
+  {
+    key: 'template_version_files',
+    table: 'document_template_versions',
+    templateIdExpr: 'template_id',
+    versionExpr: 'version_number',
+  },
+];
+
+async function extractInlineImagesBeforeBundle(html, companyId) {
+  const dataUriRegex = /data:(image\/[a-zA-Z0-9.+_-]+);base64,([A-Za-z0-9+/=]{500,})/g;
+  const matches = [...String(html || '').matchAll(dataUriRegex)];
+  if (matches.length === 0) return String(html || '');
+
+  let updated = String(html);
+  for (const m of matches) {
+    const fullUri = m[0];
+    const mimeType = m[1];
+    const imgId = `img_${crypto.randomBytes(8).toString('hex')}`;
+    const resolved = await resolveAssetUrlForStorage(fullUri, {
+      companyId: companyId || 'shared',
+      folder: 'templates',
+      fallbackMime: mimeType,
+      preferredId: imgId,
+    });
+    if (resolved.storage === 'r2' && resolved.url) {
+      updated = updated.replaceAll(fullUri, resolved.url);
+    }
+  }
+  return updated;
+}
+
+async function migrateTemplateTableToR2Files(db, spec, uploadedBundleCache, { companyId, dryRun, remainingBudget }) {
+  const nonEmptySql = `(COALESCE(LENGTH(content_html), 0) + COALESCE(LENGTH(content_css), 0) + COALESCE(LENGTH(header_html), 0) + COALESCE(LENGTH(footer_html), 0)) > 0`;
+  const whereClauses = [`content_r2_url IS NULL`, nonEmptySql];
+  const params = [];
+  if (companyId) {
+    params.push(companyId);
+    whereClauses.push(`company_id = $${params.length}`);
+  }
+  const whereSql = whereClauses.join(' AND ');
+
+  const countRes = await db.query(
+    `SELECT COUNT(*)::int AS cnt FROM ${spec.table} WHERE ${whereSql};`,
+    params
+  );
+  const totalPendingBefore = Number(countRes.rows[0]?.cnt || 0);
+  if (totalPendingBefore === 0 || (remainingBudget !== null && remainingBudget <= 0)) {
+    return { pendingBefore: totalPendingBefore, migrated: 0, failed: 0, bytesOffloaded: 0 };
+  }
+
+  const limitSql = remainingBudget !== null ? ` LIMIT $${params.length + 1}` : '';
+  const queryParams = remainingBudget !== null ? [...params, Math.max(0, remainingBudget)] : params;
+
+  const rowsRes = await db.query(
+    `SELECT id, company_id, ${spec.templateIdExpr} AS template_id, ${spec.versionExpr} AS version_number,
+            content_html, content_css, header_html, footer_html
+     FROM ${spec.table}
+     WHERE ${whereSql}
+     ORDER BY id ASC${limitSql};`,
+    queryParams
+  );
+
+  let migrated = 0;
+  let failed = 0;
+  let bytesOffloaded = 0;
+
+  for (const row of rowsRes.rows) {
+    const rawHtml = String(row.content_html || '');
+    const rawCss = String(row.content_css || '');
+    const rawHeader = String(row.header_html || '');
+    const rawFooter = String(row.footer_html || '');
+    const totalBytes = Buffer.byteLength(rawHtml + rawCss + rawHeader + rawFooter, 'utf8');
+
+    if (dryRun) {
+      migrated += 1;
+      bytesOffloaded += totalBytes;
+      continue;
+    }
+
+    const effectiveCompanyId = row.company_id || companyId || 'shared';
+    const cleanHtml = await extractInlineImagesBeforeBundle(rawHtml, effectiveCompanyId);
+    const contentHash = computeTemplateContentHash({
+      contentHtml: cleanHtml,
+      contentCss: rawCss,
+      headerHtml: rawHeader,
+      footerHtml: rawFooter,
+    });
+    const dedupeKey = buildTemplateContentKey({
+      companyId: effectiveCompanyId,
+      templateId: row.template_id,
+      versionNumber: row.version_number,
+      contentHash,
+    });
+
+    let targetUrl = uploadedBundleCache.get(dedupeKey) || null;
+    if (!targetUrl) {
+      const saved = await saveTemplateContentToR2({
+        companyId: effectiveCompanyId,
+        templateId: row.template_id,
+        versionNumber: row.version_number,
+        contentHtml: cleanHtml,
+        contentCss: rawCss,
+        headerHtml: rawHeader,
+        footerHtml: rawFooter,
+      });
+      if (saved.storedInR2 && saved.contentR2Url) {
+        targetUrl = saved.contentR2Url;
+        uploadedBundleCache.set(dedupeKey, targetUrl);
+      }
+    }
+
+    if (targetUrl) {
+      await db.query(
+        `UPDATE ${spec.table}
+         SET content_r2_url = $1, content_html = '', content_css = '', header_html = '', footer_html = ''
+         WHERE id = $2;`,
+        [targetUrl, row.id]
+      );
+      migrated += 1;
+      bytesOffloaded += totalBytes;
+    } else {
+      failed += 1;
+    }
+  }
+
+  return { pendingBefore: totalPendingBefore, migrated, failed, bytesOffloaded };
+}
+
 /**
  * Backfills existing inline Base64 / SVG assets across PostgreSQL tables into Cloudflare R2.
  * Idempotent: rows already pointing to https:// or /api/ URLs are skipped cleanly.
@@ -328,6 +468,16 @@ export async function migrateDatabaseAssetsToR2(
 
   const tplHtmlRes = await migrateInlineTemplateHtmlImages(db, { companyId, dryRun, remainingBudget });
   recordResult('template_inline_html', tplHtmlRes);
+
+  const uploadedBundleCache = new Map();
+  for (const tplSpec of TEMPLATE_CONTENT_TABLES) {
+    const res = await migrateTemplateTableToR2Files(db, tplSpec, uploadedBundleCache, {
+      companyId,
+      dryRun,
+      remainingBudget,
+    });
+    recordResult(tplSpec.key, res);
+  }
 
   const remaining = dryRun
     ? totalPendingBefore

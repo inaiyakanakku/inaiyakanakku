@@ -15,6 +15,7 @@ import {
   sanitizeDocumentHtml,
   generateServerWatermarkHtml,
 } from '../services/documentEngine.js';
+import { hydrateTemplateRecord } from '../services/templateContentStorage.js';
 
 export function createDocumentsRouter(db, authenticate) {
   const router = express.Router();
@@ -182,6 +183,8 @@ export function createDocumentsRouter(db, authenticate) {
           },
         };
       }
+
+      template = await hydrateTemplateRecord(template, db);
 
       // 2. Get latest template version snapshot ID
       const verRes = await db.query(

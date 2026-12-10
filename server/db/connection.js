@@ -9,9 +9,10 @@ const { Pool } = pg;
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// Automatically load local .env if present
+// Automatically load local .env if present (skip under Vitest / test runs so tests stay isolated)
+const isTestEnv = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test';
 const envPath = path.resolve(__dirname, '../../.env');
-if (typeof process.loadEnvFile === 'function' && fs.existsSync(envPath)) {
+if (!isTestEnv && typeof process.loadEnvFile === 'function' && fs.existsSync(envPath)) {
   try {
     process.loadEnvFile(envPath);
   } catch {
