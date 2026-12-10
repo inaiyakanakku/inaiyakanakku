@@ -7848,15 +7848,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 
 ---
 
-## 133. Simplified Sender Inbox Settings & Plan Daily Email Quotas (`V055`, `EmailSettingsSection.tsx`)
-- **Database Schema (`V055__plan_email_daily_limits.sql`)**: Added `max_emails_per_day integer` to `saas_plans` and seeded daily outbound email limits per tier: **Free (`starter`) = `50/day`**, **Growth (`growth`) = `1,000/day`**, **Enterprise (`enterprise`) = `2,000/day`**.
-- **Backend Quota Enforcement ([`subscriptionService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/subscriptionService.js), [`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js), [`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js))**:
-  - Added `usage.emailsToday` (counting today's outbound `EMAIL` rows in `message_dispatches` where `status NOT IN ('FAILED', 'QUEUED')`) and `checkPlanQuota(..., 'emails')`.
-  - Enforced the daily allowance in `dispatchTrackedEmail()`, `POST /api/v1/communications/send`, and `POST /api/v1/communications/email-settings/test` (`402 PLAN_QUOTA_EXCEEDED`).
-  - Enhanced `GET`/`PUT`/`DELETE /api/v1/communications/email-settings` to return `dailyEmailUsage`, honor custom `fromName` in `PLATFORM_DEFAULT`, and infer `GMAIL_SMTP` (`smtpUser = fromEmail`) cleanly when a tenant connects their own Gmail/inbox without duplicating SMTP usernames.
+## 133. Simplified Sender Inbox Settings, Plan Daily Email Quotas & Add-On Limit Requests (`V055`–`V056`, `EmailSettingsSection.tsx`)
+- **Database Schema (`V055__plan_email_daily_limits.sql`, `V056__email_limit_requests.sql`)**:
+  - Added `max_emails_per_day integer` to `saas_plans` (**Free `starter` = `50/day`**, **Growth `growth` = `1,000/day`**, **Enterprise `enterprise` = `2,000/day`**).
+  - Added `extra_emails_per_day integer NOT NULL DEFAULT 0` to `company_subscriptions` and created `email_limit_requests` to track paid additional daily quota requests (`+500/₹99`, `+1,000/₹179`, `+2,500/₹399`, `+5,000/₹699` or custom).
+- **Backend Quota Enforcement & Top-Up API ([`subscriptionService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/subscriptionService.js), [`emailService.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/emailService.js), [`communications.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/communications.js))**:
+  - `getCompanySubscriptionAndUsage()` adds approved `extra_emails_per_day` to base plan email allowance (`effectiveEmailsPerDay`), counts `usage.emailsToday`, and enforces `checkPlanQuota(..., 'emails')` (`402 PLAN_QUOTA_EXCEEDED`) in `dispatchTrackedEmail()`, `POST /api/v1/communications/send`, and `POST /api/v1/communications/email-settings/test`.
+  - Added `/api/v1/communications/email-settings/limit-requests` (`GET`, `POST`, `GET /quote` with NPCI UPI QR, and `inaiyakanakku@gmail.com`-only `POST /:requestId/review` which transactionally increments `extra_emails_per_day` on `APPROVED`).
 - **UI Simplification ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx))**:
-  - Replaced multi-card mode clutter with a single Sender Inbox form (`Your Email Address` used for both **From** and **Reply-To**, `Sender Display Name`, 2-option delivery switch, 1-field Google App Password prompt with collapsible provider/SMTP details, collapsible Bounce Webhook section, and a live Daily Sending Limit bar).
-  - Added Daily Emails meter + plan comparison row (`50 / day`, `1,000 / day`, `2,000 / day`) in [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx).
+  - Simplified Sender Inbox form (`From` + `Reply-To`, `Sender Display Name`, 1-field Google App Password setup), added the **Daily Email Limit & Extra Capacity** section under the page with inline paid add-on request drawer + UPI QR payment + request status list (with approve/reject actions for `inaiyakanakku@gmail.com`), and updated [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx) (`tests/subscription_and_coupons.test.js` 8/8 passing).
 
 
 

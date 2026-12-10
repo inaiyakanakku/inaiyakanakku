@@ -1,7 +1,10 @@
 import express from 'express';
 import { processPendingOutboxEvents } from '../services/outboxService.js';
 import crypto from 'crypto';
+import QRCode from 'qrcode';
+import { withTransaction } from '../db/connection.js';
 import { requirePermission } from '../middleware/auth.js';
+import { buildUpiUri } from '../lib/upiHelper.js';
 import {
   TRACKING_PIXEL_GIF,
   isSafeHttpUrl,
@@ -18,7 +21,16 @@ import {
   recordInboundEmail,
   resolveRecordCustomerId,
 } from '../services/emailService.js';
-import { checkPlanQuota, getCompanySubscriptionAndUsage } from '../services/subscriptionService.js';
+import {
+  COUPON_ADMIN_EMAIL,
+  DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+  DEFAULT_SUBSCRIPTION_UPI_ID,
+  EMAIL_ADDON_PACKS,
+  calculateEmailAddonMonthlyInr,
+  checkPlanQuota,
+  getCompanySubscriptionAndUsage,
+  isCouponAdminEmail,
+} from '../services/subscriptionService.js';
 
 const ALL_DISPATCH_STATUSES = [
   'QUEUED',
@@ -875,31 +887,79 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
+  function formatLimitRequestRow(r) {
+    return {
+      id: r.id,
+      companyId: r.company_id,
+      companyName: r.company_name || null,
+      requesterEmail: r.requester_email,
+      currentPlanId: r.current_plan_id,
+      currentDailyLimit: Number(r.current_daily_limit || 0),
+      requestedAdditionalPerDay: Number(r.requested_additional_per_day || 0),
+      estimatedMonthlyAddonInr: Number(r.estimated_monthly_addon_inr || 0),
+      paymentPreference: r.payment_preference,
+      paymentReference: r.payment_reference || null,
+      businessReason: r.business_reason || null,
+      status: r.status,
+      adminNote: r.admin_note || null,
+      reviewedBy: r.reviewed_by || null,
+      reviewedAt: r.reviewed_at || null,
+      createdAt: r.created_at,
+    };
+  }
+
   async function buildEmailSettingsResponse(req, cfg) {
     const baseUrl = resolveAppBaseUrl(req);
+    const isQuotaAdmin = isCouponAdminEmail(req.user?.email);
     let dailyEmailUsage = {
       used: 0,
       limit: 50,
+      baseLimit: 50,
+      extraLimit: 0,
       remaining: 50,
       planId: 'starter',
       planName: 'Free',
     };
+    let limitRequests = [];
     try {
-      const subSnapshot = await getCompanySubscriptionAndUsage(
-        db,
-        req.company.id,
-        req.user?.id || null,
-        req.user?.email || null
-      );
+      const [subSnapshot, reqRows] = await Promise.all([
+        getCompanySubscriptionAndUsage(
+          db,
+          req.company.id,
+          req.user?.id || null,
+          req.user?.email || null
+        ),
+        db
+          .query(
+            isQuotaAdmin
+              ? `SELECT elr.*, c.display_name AS company_name
+                 FROM email_limit_requests elr
+                 LEFT JOIN companies c ON c.id = elr.company_id
+                 WHERE elr.company_id = $1 OR elr.status = 'PENDING'
+                 ORDER BY CASE WHEN elr.status = 'PENDING' THEN 0 ELSE 1 END, elr.created_at DESC
+                 LIMIT 20;`
+              : `SELECT * FROM email_limit_requests
+                 WHERE company_id = $1
+                 ORDER BY created_at DESC
+                 LIMIT 10;`,
+            [req.company.id]
+          )
+          .catch(() => ({ rows: [] })),
+      ]);
       const used = Number(subSnapshot?.usage?.emailsToday || 0);
       const limit = subSnapshot?.plan?.limits?.emailsPerDay ?? 50;
+      const baseLimit = subSnapshot?.plan?.limits?.baseEmailsPerDay ?? limit;
+      const extraLimit = subSnapshot?.plan?.limits?.extraEmailsPerDay ?? 0;
       dailyEmailUsage = {
         used,
         limit,
+        baseLimit,
+        extraLimit,
         remaining: limit == null ? null : Math.max(0, limit - used),
         planId: subSnapshot?.plan?.id || 'starter',
         planName: subSnapshot?.plan?.name || 'Free',
       };
+      limitRequests = (reqRows?.rows || []).map(formatLimitRequestRow);
     } catch {
       // Optional enrichment if subscription tables aren't migrated
     }
@@ -907,11 +967,226 @@ export function createCommunicationsRouter(db, authenticate) {
     return {
       ...sanitizeEmailConfigForClient(cfg),
       dailyEmailUsage,
+      limitRequests,
+      addonPacks: EMAIL_ADDON_PACKS,
+      isQuotaAdmin,
+      addonPayee: {
+        upiId: DEFAULT_SUBSCRIPTION_UPI_ID,
+        payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+      },
       webhookUrl: `${baseUrl}/api/v1/communications/callback`,
       openTrackSampleUrl: `${baseUrl}/api/v1/communications/track/open/{token}`,
       clickTrackSampleUrl: `${baseUrl}/api/v1/communications/track/click/{token}?url=...`,
     };
   }
+
+  // 3c-1. GET /api/v1/communications/email-settings/limit-requests/quote - Compute UPI QR + monthly add-on pricing
+  router.get('/email-settings/limit-requests/quote', async (req, res) => {
+    try {
+      const additional = Math.max(100, Math.min(100000, Math.round(Number(req.query.additional || 500))));
+      const estimatedMonthlyAddonInr = calculateEmailAddonMonthlyInr(additional);
+      const upiUri = buildUpiUri({
+        upiId: DEFAULT_SUBSCRIPTION_UPI_ID,
+        payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+        amount: estimatedMonthlyAddonInr,
+        note: `Email Quota +${additional}/day`,
+      });
+      const qrDataUrl = upiUri
+        ? await QRCode.toDataURL(upiUri, { width: 220, margin: 1 }).catch(() => null)
+        : null;
+      return res.status(200).json({
+        data: {
+          requestedAdditionalPerDay: additional,
+          estimatedMonthlyAddonInr,
+          upiId: DEFAULT_SUBSCRIPTION_UPI_ID,
+          payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
+          upiUri,
+          qrDataUrl,
+        },
+      });
+    } catch (err) {
+      return res.status(400).json({ error: { code: 'QUOTE_ERROR', message: err.message || 'Failed to compute quote.' } });
+    }
+  });
+
+  // 3c-2. GET /api/v1/communications/email-settings/limit-requests - List company requests (or all for platform admin)
+  router.get('/email-settings/limit-requests', async (req, res) => {
+    try {
+      const isQuotaAdmin = isCouponAdminEmail(req.user?.email);
+      const rowsRes = await db.query(
+        isQuotaAdmin && String(req.query.scope || '').toLowerCase() === 'all'
+          ? `SELECT elr.*, c.display_name AS company_name
+             FROM email_limit_requests elr
+             LEFT JOIN companies c ON c.id = elr.company_id
+             ORDER BY CASE WHEN elr.status = 'PENDING' THEN 0 ELSE 1 END, elr.created_at DESC
+             LIMIT 50;`
+          : `SELECT * FROM email_limit_requests WHERE company_id = $1 ORDER BY created_at DESC LIMIT 20;`,
+        isQuotaAdmin && String(req.query.scope || '').toLowerCase() === 'all' ? [] : [req.company.id]
+      );
+      return res.status(200).json({ data: rowsRes.rows.map(formatLimitRequestRow) });
+    } catch (err) {
+      console.error('[CommunicationsRoute] List email limit requests error:', err);
+      return res.status(500).json({ error: { code: 'LIMIT_REQUESTS_FETCH_ERROR', message: 'Failed to load email limit requests.' } });
+    }
+  });
+
+  // 3c-3. POST /api/v1/communications/email-settings/limit-requests - Submit request for extra daily email limit on paid add-on
+  router.post('/email-settings/limit-requests', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const requesterEmail = String(req.user?.email || req.body?.requesterEmail || '').trim();
+      const rawAdditional = Number(req.body?.requestedAdditionalPerDay);
+      if (!Number.isFinite(rawAdditional) || rawAdditional < 100 || rawAdditional > 100000) {
+        return res.status(400).json({
+          error: {
+            code: 'INVALID_ADDITIONAL_LIMIT',
+            message: 'Request between 100 and 100,000 additional emails per day.',
+          },
+        });
+      }
+      const requestedAdditionalPerDay = Math.round(rawAdditional);
+      const rawPref = String(req.body?.paymentPreference || 'UPI').trim().toUpperCase();
+      const paymentPreference = ['UPI', 'INVOICE_LINK', 'MANUAL_REVIEW'].includes(rawPref)
+        ? rawPref
+        : 'UPI';
+      const paymentReference = req.body?.paymentReference
+        ? String(req.body.paymentReference).trim().slice(0, 140)
+        : null;
+      const businessReason = req.body?.businessReason
+        ? String(req.body.businessReason).trim().slice(0, 500)
+        : null;
+
+      const subSnapshot = await getCompanySubscriptionAndUsage(db, companyId, userId, requesterEmail);
+      const currentPlanId = subSnapshot?.plan?.id || 'starter';
+      const currentDailyLimit = Number(subSnapshot?.plan?.limits?.emailsPerDay || 50);
+      const estimatedMonthlyAddonInr = calculateEmailAddonMonthlyInr(requestedAdditionalPerDay);
+
+      const insRes = await db.query(
+        `INSERT INTO email_limit_requests (
+           company_id, user_id, requester_email, current_plan_id, current_daily_limit,
+           requested_additional_per_day, estimated_monthly_addon_inr,
+           payment_preference, payment_reference, business_reason, status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')
+         RETURNING *;`,
+        [
+          companyId,
+          userId,
+          requesterEmail || 'owner@company.local',
+          currentPlanId,
+          currentDailyLimit,
+          requestedAdditionalPerDay,
+          estimatedMonthlyAddonInr,
+          paymentPreference,
+          paymentReference,
+          businessReason,
+        ]
+      );
+
+      // Best-effort notification email to platform admin if configured (never block request creation)
+      try {
+        await dispatchTrackedEmail(db, {
+          companyId,
+          dispatchNumber: `ELR-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+          recipient: COUPON_ADMIN_EMAIL,
+          recipientName: 'Inaiya Kanakku Billing',
+          subject: `Email Limit Increase Request: +${requestedAdditionalPerDay}/day (${subSnapshot?.plan?.name || currentPlanId})`,
+          bodyText: `Company ID: ${companyId}\nRequester: ${requesterEmail}\nPlan: ${currentPlanId} (current limit ${currentDailyLimit}/day)\nRequested Additional: +${requestedAdditionalPerDay}/day\nEstimated Add-on: ₹${estimatedMonthlyAddonInr}/month\nPayment Mode: ${paymentPreference}\nUTR / Reference: ${paymentReference || 'N/A'}\nReason: ${businessReason || 'N/A'}`,
+          templateKey: 'EMAIL_LIMIT_REQUEST',
+          sourceType: 'EMAIL_LIMIT_REQUEST',
+          baseUrl: resolveAppBaseUrl(req),
+          allowSimulatedInTest: false,
+        });
+      } catch {
+        // Non-blocking notification
+      }
+
+      return res.status(201).json({
+        data: formatLimitRequestRow(insRes.rows[0]),
+        message: `Request for +${requestedAdditionalPerDay.toLocaleString('en-IN')} emails/day submitted for billing confirmation.`,
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Create email limit request error:', err);
+      return res.status(500).json({ error: { code: 'LIMIT_REQUEST_CREATE_ERROR', message: err.message || 'Failed to submit request.' } });
+    }
+  });
+
+  // 3c-4. POST /api/v1/communications/email-settings/limit-requests/:requestId/review - Platform admin approves/rejects & grants quota
+  router.post('/email-settings/limit-requests/:requestId/review', async (req, res) => {
+    if (!isCouponAdminEmail(req.user?.email)) {
+      return res.status(403).json({
+        error: {
+          code: 'EMAIL_LIMIT_ADMIN_ONLY',
+          message: `Only ${COUPON_ADMIN_EMAIL} can approve or reject email limit requests.`,
+        },
+      });
+    }
+
+    const decision = String(req.body?.decision || '').trim().toUpperCase();
+    if (!['APPROVED', 'REJECTED'].includes(decision)) {
+      return res.status(400).json({ error: { code: 'INVALID_DECISION', message: 'Decision must be APPROVED or REJECTED.' } });
+    }
+    const adminNote = req.body?.adminNote ? String(req.body.adminNote).trim().slice(0, 400) : null;
+
+    try {
+      const result = await withTransaction(db, async (tx) => {
+        const reqRes = await tx.query(
+          `SELECT * FROM email_limit_requests WHERE id = $1 FOR UPDATE;`,
+          [req.params.requestId]
+        );
+        if (reqRes.rows.length === 0) {
+          const err = new Error('Email limit request not found.');
+          err.statusCode = 404;
+          err.code = 'NOT_FOUND';
+          throw err;
+        }
+        const row = reqRes.rows[0];
+        if (row.status !== 'PENDING') {
+          const err = new Error(`Request is already ${row.status}.`);
+          err.statusCode = 409;
+          err.code = 'REQUEST_ALREADY_REVIEWED';
+          throw err;
+        }
+
+        const updReq = await tx.query(
+          `UPDATE email_limit_requests
+           SET status = $1,
+               admin_note = COALESCE($2, admin_note),
+               reviewed_by = $3,
+               reviewed_at = now()
+           WHERE id = $4
+           RETURNING *;`,
+          [decision, adminNote, req.user.email, row.id]
+        );
+
+        if (decision === 'APPROVED') {
+          await tx.query(
+            `INSERT INTO company_subscriptions (
+               company_id, plan_id, status, billing_cycle, extra_emails_per_day, payment_provider, updated_at
+             ) VALUES ($1, $2, 'ACTIVE', 'MONTHLY', $3, 'ADDON_TOPUP', now())
+             ON CONFLICT (company_id) DO UPDATE SET
+               extra_emails_per_day = company_subscriptions.extra_emails_per_day + EXCLUDED.extra_emails_per_day,
+               updated_at = now();`,
+            [row.company_id, row.current_plan_id || 'starter', row.requested_additional_per_day]
+          );
+        }
+
+        return formatLimitRequestRow(updReq.rows[0]);
+      });
+
+      return res.status(200).json({
+        data: result,
+        message:
+          decision === 'APPROVED'
+            ? `Approved +${result.requestedAdditionalPerDay.toLocaleString('en-IN')} emails/day add-on.`
+            : 'Email limit request rejected.',
+      });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        error: { code: err.code || 'LIMIT_REQUEST_REVIEW_ERROR', message: err.message || 'Review failed.' },
+      });
+    }
+  });
 
   // 3c. GET /api/v1/communications/email-settings - Read sanitized email transport configuration
   router.get('/email-settings', async (req, res) => {

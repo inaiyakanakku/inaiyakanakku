@@ -15,6 +15,10 @@ import {
   ChevronDown,
   Lock,
   Gauge,
+  PlusCircle,
+  QrCode,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -33,10 +37,44 @@ type EmailProvider = 'GMAIL_SMTP' | 'CUSTOM_SMTP' | 'BREVO' | 'RESEND';
 interface DailyEmailUsage {
   used: number;
   limit: number | null;
+  baseLimit?: number | null;
+  extraLimit?: number;
   remaining: number | null;
   planId: string;
   planName: string;
 }
+
+interface AddonPack {
+  additionalPerDay: number;
+  monthlyInr: number;
+  label: string;
+}
+
+interface EmailLimitRequest {
+  id: string;
+  companyId: string;
+  companyName?: string | null;
+  requesterEmail: string;
+  currentPlanId: string;
+  currentDailyLimit: number;
+  requestedAdditionalPerDay: number;
+  estimatedMonthlyAddonInr: number;
+  paymentPreference: 'UPI' | 'INVOICE_LINK' | 'MANUAL_REVIEW';
+  paymentReference: string | null;
+  businessReason: string | null;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  adminNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+const DEFAULT_ADDON_PACKS: AddonPack[] = [
+  { additionalPerDay: 500, monthlyInr: 99, label: '+500 / day' },
+  { additionalPerDay: 1000, monthlyInr: 179, label: '+1,000 / day' },
+  { additionalPerDay: 2500, monthlyInr: 399, label: '+2,500 / day' },
+  { additionalPerDay: 5000, monthlyInr: 699, label: '+5,000 / day' },
+];
 
 function isGmailAddress(email: string): boolean {
   const lower = email.trim().toLowerCase();
@@ -79,10 +117,28 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
   const [dailyUsage, setDailyUsage] = useState<DailyEmailUsage>({
     used: 0,
     limit: 50,
+    baseLimit: 50,
+    extraLimit: 0,
     remaining: 50,
     planId: 'starter',
     planName: 'Free',
   });
+  const [addonPacks, setAddonPacks] = useState<AddonPack[]>(DEFAULT_ADDON_PACKS);
+  const [limitRequests, setLimitRequests] = useState<EmailLimitRequest[]>([]);
+  const [isQuotaAdmin, setIsQuotaAdmin] = useState(false);
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [requestedAdditional, setRequestedAdditional] = useState<number>(1000);
+  const [requestPaymentPref, setRequestPaymentPref] = useState<'UPI' | 'INVOICE_LINK'>('UPI');
+  const [requestPaymentRef, setRequestPaymentRef] = useState('');
+  const [requestReason, setRequestReason] = useState('');
+  const [submittingRequest, setSubmittingRequest] = useState(false);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [addonQuote, setAddonQuote] = useState<{
+    estimatedMonthlyAddonInr: number;
+    upiId: string;
+    payeeName: string;
+    qrDataUrl: string | null;
+  } | null>(null);
 
   const applyServerState = useCallback(
     (d: any) => {
@@ -122,6 +178,13 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
       if (d.dailyEmailUsage) {
         setDailyUsage(d.dailyEmailUsage);
       }
+      if (Array.isArray(d.addonPacks) && d.addonPacks.length > 0) {
+        setAddonPacks(d.addonPacks);
+      }
+      if (Array.isArray(d.limitRequests)) {
+        setLimitRequests(d.limitRequests);
+      }
+      setIsQuotaAdmin(Boolean(d.isQuotaAdmin));
       setTestRecipient((prev) => prev || preferredInbox || resolvedReply || '');
     },
     [activeCompany?.contact_email, activeCompany?.display_name]
@@ -319,6 +382,88 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
       setTimeout(() => setCopiedWebhook(false), 2000);
     } catch {
       showToast('Could not copy webhook URL.', true);
+    }
+  };
+
+  useEffect(() => {
+    if (!showRequestForm || !token || !activeCompany?.id) return;
+    const additional = Math.max(100, Math.min(100000, Math.round(Number(requestedAdditional) || 500)));
+    let cancelled = false;
+    fetch(`/api/v1/communications/email-settings/limit-requests/quote?additional=${additional}`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Company-Id': activeCompany.id,
+      },
+    })
+      .then((r) => r.json())
+      .then((json) => {
+        if (!cancelled && json?.data) {
+          setAddonQuote(json.data);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [showRequestForm, requestedAdditional, token, activeCompany?.id]);
+
+  const handleSubmitLimitRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const additional = Math.round(Number(requestedAdditional) || 0);
+    if (additional < 100 || additional > 100000) {
+      showToast('Enter between 100 and 100,000 additional emails per day.', true);
+      return;
+    }
+    setSubmittingRequest(true);
+    try {
+      const res = await fetch('/api/v1/communications/email-settings/limit-requests', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
+        body: JSON.stringify({
+          requestedAdditionalPerDay: additional,
+          paymentPreference: requestPaymentPref,
+          paymentReference: requestPaymentRef.trim() || null,
+          businessReason: requestReason.trim() || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to submit request.');
+      setLimitRequests((prev) => [data.data, ...prev]);
+      setShowRequestForm(false);
+      setRequestPaymentRef('');
+      setRequestReason('');
+      showToast(data.message || 'Additional email limit request submitted!');
+    } catch (err: any) {
+      showToast(err.message || 'Failed to submit request.', true);
+    } finally {
+      setSubmittingRequest(false);
+    }
+  };
+
+  const handleReviewLimitRequest = async (requestId: string, decision: 'APPROVED' | 'REJECTED') => {
+    setReviewingId(requestId);
+    try {
+      const res = await fetch(`/api/v1/communications/email-settings/limit-requests/${requestId}/review`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Failed to review request.');
+      showToast(data.message || `Request ${decision.toLowerCase()}.`);
+      await loadSettings();
+    } catch (err: any) {
+      showToast(err.message || 'Review failed.', true);
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -731,6 +876,290 @@ export function EmailSettingsSection({ token, activeCompany, showToast }: EmailS
             </div>
           </details>
         </div>
+      </div>
+
+      {/* Bottom Section: Daily Email Limit & Paid Additional Capacity Request */}
+      <div className="bg-card border border-border rounded-2xl p-5 space-y-4 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <Gauge className="h-4 w-4 text-primary" />
+              Daily Email Limit &amp; Extra Capacity
+            </h3>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Plan default allowances: <strong>Free 50/day</strong> · <strong>Growth 1,000/day</strong> ·{' '}
+              <strong>Enterprise 2,000/day</strong>. Need higher volume? Request an add-on top-up per day.
+            </p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant={showRequestForm ? 'outline' : 'primary'}
+            onClick={() => setShowRequestForm((v) => !v)}
+            className="text-xs gap-1.5 shrink-0"
+          >
+            {showRequestForm ? <X className="h-3.5 w-3.5" /> : <PlusCircle className="h-3.5 w-3.5" />}
+            {showRequestForm ? 'Close Request Form' : 'Request Additional Limit / Day'}
+          </Button>
+        </div>
+
+        {/* 4 Summary Tiles */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+            <div className="text-[11px] text-muted-foreground">Base Plan Limit ({dailyUsage.planName})</div>
+            <div className="text-base font-bold font-mono text-foreground mt-0.5">
+              {(dailyUsage.baseLimit ?? dailyUsage.limit ?? 50).toLocaleString('en-IN')} / day
+            </div>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+            <div className="text-[11px] text-muted-foreground">Approved Extra Top-Up</div>
+            <div className="text-base font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
+              +{(dailyUsage.extraLimit || 0).toLocaleString('en-IN')} / day
+            </div>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+            <div className="text-[11px] text-muted-foreground">Sent Today</div>
+            <div className="text-base font-bold font-mono text-foreground mt-0.5">
+              {dailyUsage.used.toLocaleString('en-IN')} /{' '}
+              {dailyUsage.limit == null ? '∞' : dailyUsage.limit.toLocaleString('en-IN')}
+            </div>
+          </div>
+          <div className="rounded-xl border border-border/70 bg-muted/20 p-3">
+            <div className="text-[11px] text-muted-foreground">Remaining Today</div>
+            <div
+              className={cn(
+                'text-base font-bold font-mono mt-0.5',
+                atQuotaLimit
+                  ? 'text-rose-600 dark:text-rose-400'
+                  : nearQuotaLimit
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-foreground'
+              )}
+            >
+              {dailyUsage.remaining == null ? '∞' : dailyUsage.remaining.toLocaleString('en-IN')}
+            </div>
+          </div>
+        </div>
+
+        {/* Inline Request Drawer */}
+        {showRequestForm && (
+          <form
+            onSubmit={handleSubmitLimitRequest}
+            className="rounded-xl border border-primary/25 bg-primary/5 p-4 space-y-4 animate-in fade-in duration-150"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                <Sparkles className="h-4 w-4 text-primary" />
+                Request Additional Daily Email Capacity (Paid Monthly Add-On)
+              </div>
+              {addonQuote && (
+                <Badge tone="primary" className="font-mono text-xs self-start sm:self-auto">
+                  ₹{addonQuote.estimatedMonthlyAddonInr.toLocaleString('en-IN')} / month
+                </Badge>
+              )}
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-foreground block mb-1.5">
+                Select Extra Emails Needed Per Day
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-2.5">
+                {addonPacks.map((pack) => (
+                  <button
+                    key={pack.additionalPerDay}
+                    type="button"
+                    onClick={() => setRequestedAdditional(pack.additionalPerDay)}
+                    className={cn(
+                      'p-2.5 rounded-xl border text-left transition-all',
+                      requestedAdditional === pack.additionalPerDay
+                        ? 'border-primary bg-background ring-1 ring-primary/40'
+                        : 'border-border bg-background/70 hover:border-primary/40'
+                    )}
+                  >
+                    <div className="text-xs font-bold text-foreground">{pack.label}</div>
+                    <div className="text-[11px] font-mono text-muted-foreground">₹{pack.monthlyInr}/mo</div>
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 max-w-xs">
+                <span className="text-xs text-muted-foreground whitespace-nowrap">Custom (+/day):</span>
+                <Input
+                  type="number"
+                  min={100}
+                  max={100000}
+                  step={100}
+                  value={requestedAdditional}
+                  onChange={(e) => setRequestedAdditional(Number(e.target.value) || 0)}
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+              <div className="lg:col-span-7 space-y-3">
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1.5">Payment Option</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRequestPaymentPref('UPI')}
+                      className={cn(
+                        'p-2.5 rounded-lg border text-left text-xs transition-all',
+                        requestPaymentPref === 'UPI'
+                          ? 'border-primary bg-background font-semibold'
+                          : 'border-border bg-background/60 text-muted-foreground'
+                      )}
+                    >
+                      Pay via UPI QR Now
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRequestPaymentPref('INVOICE_LINK')}
+                      className={cn(
+                        'p-2.5 rounded-lg border text-left text-xs transition-all',
+                        requestPaymentPref === 'INVOICE_LINK'
+                          ? 'border-primary bg-background font-semibold'
+                          : 'border-border bg-background/60 text-muted-foreground'
+                      )}
+                    >
+                      Request Billing Invoice / Link
+                    </button>
+                  </div>
+                </div>
+
+                {requestPaymentPref === 'UPI' && (
+                  <div>
+                    <label className="text-xs font-semibold text-foreground block mb-1">
+                      UPI Transaction / UTR Reference (after scanning QR)
+                    </label>
+                    <Input
+                      value={requestPaymentRef}
+                      onChange={(e) => setRequestPaymentRef(e.target.value)}
+                      placeholder="e.g. 432198765432 (optional if requesting quote first)"
+                      className="text-xs font-mono h-8 bg-background"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-xs font-semibold text-foreground block mb-1">
+                    Note / Use Case (Optional)
+                  </label>
+                  <Input
+                    value={requestReason}
+                    onChange={(e) => setRequestReason(e.target.value)}
+                    placeholder="e.g. Daily GST invoice statements for 1,200 wholesale buyers"
+                    className="text-xs h-8 bg-background"
+                  />
+                </div>
+              </div>
+
+              {requestPaymentPref === 'UPI' && addonQuote && (
+                <div className="lg:col-span-5 rounded-xl border border-border bg-background p-3.5 flex items-center gap-3.5">
+                  {addonQuote.qrDataUrl ? (
+                    <img
+                      src={addonQuote.qrDataUrl}
+                      alt="UPI QR for email add-on"
+                      className="w-24 h-24 rounded-lg border border-border shrink-0 bg-white p-1"
+                    />
+                  ) : (
+                    <div className="w-24 h-24 rounded-lg border border-border flex items-center justify-center bg-muted">
+                      <QrCode className="h-8 w-8 text-muted-foreground" />
+                    </div>
+                  )}
+                  <div className="min-w-0 space-y-1 text-xs">
+                    <div className="font-bold text-foreground">
+                      Pay ₹{addonQuote.estimatedMonthlyAddonInr.toLocaleString('en-IN')}/mo
+                    </div>
+                    <div className="text-[11px] text-muted-foreground font-mono truncate">{addonQuote.upiId}</div>
+                    <div className="text-[11px] text-muted-foreground">
+                      For +{Number(requestedAdditional || 0).toLocaleString('en-IN')} emails/day add-on. Paste UTR once paid.
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setShowRequestForm(false)} className="text-xs">
+                Cancel
+              </Button>
+              <Button type="submit" size="sm" disabled={submittingRequest} className="btn-save text-xs gap-1.5">
+                <Send className="h-3.5 w-3.5" />
+                {submittingRequest ? 'Submitting...' : 'Submit Limit Request'}
+              </Button>
+            </div>
+          </form>
+        )}
+
+        {/* Recent Requests List */}
+        {limitRequests.length > 0 && (
+          <div className="space-y-2 pt-1">
+            <div className="text-xs font-semibold text-muted-foreground">
+              {isQuotaAdmin ? 'Email Limit Requests (Company & Pending Reviews)' : 'Your Additional Limit Requests'}
+            </div>
+            <div className="divide-y divide-border/70 border border-border rounded-xl overflow-hidden">
+              {limitRequests.map((reqItem) => (
+                <div
+                  key={reqItem.id}
+                  className="p-3 bg-background/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                >
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-foreground">
+                        +{reqItem.requestedAdditionalPerDay.toLocaleString('en-IN')} emails/day
+                      </span>
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        (₹{reqItem.estimatedMonthlyAddonInr.toLocaleString('en-IN')}/mo · {reqItem.paymentPreference})
+                      </span>
+                      <Badge
+                        tone={
+                          reqItem.status === 'APPROVED'
+                            ? 'success'
+                            : reqItem.status === 'REJECTED'
+                            ? 'destructive'
+                            : 'warning'
+                        }
+                        className="text-[10px]"
+                      >
+                        {reqItem.status}
+                      </Badge>
+                    </div>
+                    <div className="text-[11px] text-muted-foreground truncate">
+                      {reqItem.companyName ? `${reqItem.companyName} · ` : ''}
+                      {reqItem.requesterEmail}
+                      {reqItem.paymentReference ? ` · Ref: ${reqItem.paymentReference}` : ''}
+                      {reqItem.businessReason ? ` · ${reqItem.businessReason}` : ''}
+                    </div>
+                  </div>
+                  {isQuotaAdmin && reqItem.status === 'PENDING' && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={reviewingId === reqItem.id}
+                        onClick={() => handleReviewLimitRequest(reqItem.id, 'REJECTED')}
+                        className="h-7 text-[11px] text-rose-600 hover:text-rose-700"
+                      >
+                        Reject
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={reviewingId === reqItem.id}
+                        onClick={() => handleReviewLimitRequest(reqItem.id, 'APPROVED')}
+                        className="h-7 text-[11px]"
+                      >
+                        {reviewingId === reqItem.id ? 'Saving...' : 'Approve & Add Quota'}
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

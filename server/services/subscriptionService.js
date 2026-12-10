@@ -9,6 +9,24 @@ export const DEFAULT_SUBSCRIPTION_PAYEE_NAME = String(
   process.env.SUBSCRIPTION_PAYEE_NAME || 'Inaiya Kanakku'
 ).trim();
 
+export const EMAIL_ADDON_PACKS = [
+  { additionalPerDay: 500, monthlyInr: 99, label: '+500 / day' },
+  { additionalPerDay: 1000, monthlyInr: 179, label: '+1,000 / day' },
+  { additionalPerDay: 2500, monthlyInr: 399, label: '+2,500 / day' },
+  { additionalPerDay: 5000, monthlyInr: 699, label: '+5,000 / day' },
+];
+
+export function calculateEmailAddonMonthlyInr(additionalPerDay) {
+  const n = Math.max(0, Math.round(Number(additionalPerDay) || 0));
+  if (!n) return 0;
+  const preset = EMAIL_ADDON_PACKS.find((p) => p.additionalPerDay === n);
+  if (preset) return preset.monthlyInr;
+  if (n >= 5000) return Math.round((n / 5000) * 699);
+  if (n >= 2500) return Math.round((n / 2500) * 399);
+  if (n >= 1000) return Math.round((n / 1000) * 179);
+  return Math.max(49, Math.round((n / 500) * 99));
+}
+
 const DEFAULT_STARTER_PLAN = {
   id: 'starter',
   name: 'Free',
@@ -304,7 +322,20 @@ export async function getCompanySubscriptionAndUsage(db, companyId, userId = nul
     effectiveStatus = 'ACTIVE';
   }
 
-  const plan = formatPlan(effectivePlanRow);
+  const basePlan = formatPlan(effectivePlanRow);
+  const extraEmailsPerDay = Math.max(0, Number(subRow?.extra_emails_per_day || 0));
+  const baseEmailsPerDay = basePlan.limits.emailsPerDay;
+  const effectiveEmailsPerDay =
+    baseEmailsPerDay == null ? null : baseEmailsPerDay + extraEmailsPerDay;
+  const plan = {
+    ...basePlan,
+    limits: {
+      ...basePlan.limits,
+      baseEmailsPerDay,
+      extraEmailsPerDay,
+      emailsPerDay: effectiveEmailsPerDay,
+    },
+  };
   const usage = {
     invoicesThisMonth: Number(invMonthRes.rows[0]?.c || 0),
     emailsToday: Number(emailsTodayRes.rows[0]?.c || 0),
@@ -320,6 +351,7 @@ export async function getCompanySubscriptionAndUsage(db, companyId, userId = nul
       planName: plan.name,
       status: effectiveStatus,
       billingCycle: subRow?.billing_cycle || 'ANNUAL',
+      extraEmailsPerDay,
       trialStartedAt: subRow?.trial_started_at || null,
       trialEndsAt: subRow?.trial_ends_at || null,
       hasUsedTrial: Boolean(subRow?.trial_started_at),

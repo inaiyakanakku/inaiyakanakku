@@ -408,4 +408,71 @@ describe('SaaS Subscriptions, Module Limits (5/20/40), Checkout & Single-Use Cou
     });
     expect(allowedEmail.status).toBe(201);
   });
+
+  it('8. Allows requesting extra daily email quota on additional payment and unlocks upon admin approval', async () => {
+    // Move customer back to Free (50/day), where 51 emails were already sent today in test 7
+    await request(app, 'POST', '/api/v1/billing/upgrade', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: { planId: 'starter', billingCycle: 'MONTHLY', paymentMethod: 'FREE_DOWNGRADE' },
+    });
+
+    // Quote preview for +500/day -> ₹99/mo + UPI QR
+    const quoteRes = await request(app, 'GET', '/api/v1/communications/email-settings/limit-requests/quote?additional=500', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+    });
+    expect(quoteRes.status).toBe(200);
+    expect(quoteRes.body.data.estimatedMonthlyAddonInr).toBe(99);
+    expect(quoteRes.body.data.qrDataUrl).toMatch(/^data:image\/png;base64,/);
+
+    // Submit add-on request
+    const reqCreate = await request(app, 'POST', '/api/v1/communications/email-settings/limit-requests', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: {
+        requestedAdditionalPerDay: 500,
+        paymentPreference: 'UPI',
+        paymentReference: 'UTR9900112233',
+        businessReason: 'Festive billing batch',
+      },
+    });
+    expect(reqCreate.status).toBe(201);
+    expect(reqCreate.body.data.status).toBe('PENDING');
+    expect(reqCreate.body.data.estimatedMonthlyAddonInr).toBe(99);
+    const reqId = reqCreate.body.data.id;
+
+    // Customer cannot self-approve
+    const nonAdminReview = await request(app, 'POST', `/api/v1/communications/email-settings/limit-requests/${reqId}/review`, {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: { decision: 'APPROVED' },
+    });
+    expect(nonAdminReview.status).toBe(403);
+    expect(nonAdminReview.body.error.code).toBe('EMAIL_LIMIT_ADMIN_ONLY');
+
+    // Platform admin approves -> customer effective limit rises from 50 to 550/day
+    const adminReview = await request(app, 'POST', `/api/v1/communications/email-settings/limit-requests/${reqId}/review`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Company-Id': adminCompanyId },
+      body: { decision: 'APPROVED', adminNote: 'UTR verified' },
+    });
+    expect(adminReview.status).toBe(200);
+    expect(adminReview.body.data.status).toBe('APPROVED');
+
+    const settingsAfter = await request(app, 'GET', '/api/v1/communications/email-settings', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+    });
+    expect(settingsAfter.status).toBe(200);
+    expect(settingsAfter.body.data.dailyEmailUsage.baseLimit).toBe(50);
+    expect(settingsAfter.body.data.dailyEmailUsage.extraLimit).toBe(500);
+    expect(settingsAfter.body.data.dailyEmailUsage.limit).toBe(550);
+
+    // Sending another email today now succeeds under 550/day allowance
+    const postApprovalSend = await request(app, 'POST', '/api/v1/communications/send', {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Company-Id': customerCompanyId },
+      body: {
+        channel: 'EMAIL',
+        recipient: 'extra@example.com',
+        subject: 'Invoice #52',
+        bodyText: 'Unlocked with add-on quota.',
+      },
+    });
+    expect(postApprovalSend.status).toBe(201);
+  });
 });
