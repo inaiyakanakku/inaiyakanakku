@@ -1052,11 +1052,10 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     .replace(/\b\w/g, (c) => c.toUpperCase());
 
   return (
-    <div className="max-w-7xl mx-auto space-y-5 animate-in fade-in duration-200 pb-12">
-      {/* Top Banner Navigation & Header (Two-Tier Hierarchy) */}
-      <div className="border-b border-border pb-4 space-y-3.5">
-        {/* Tier 1: Back Navigation & Action Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
+    <div className="-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background animate-in fade-in duration-150">
+      {/* Fixed Top Action Header Bar (Tier 1) */}
+      <header className="shrink-0 z-30 bg-card border-b border-border px-4 md:px-6 py-3 shadow-2xs">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
           <Button
             type="button"
             variant="cancel"
@@ -1068,7 +1067,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             <span>Back to Invoices</span>
           </Button>
 
-          {/* Action Controls: Edit, Preview, Download PDF & Email Invoice */}
+          {/* Action Controls: Edit, Preview, Download PDF, Share & Pay, Email Invoice */}
           <div className="flex flex-wrap items-center gap-2">
             {onEdit && (
               <Button
@@ -1132,9 +1131,13 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             </Button>
           </div>
         </div>
+      </header>
 
-        {/* Tier 2: Invoice Identity Strip & Template Selector */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/60">
+      {/* Scrollable Content Body (clips cleanly beneath fixed header) */}
+      <div className="flex-1 min-h-0 overflow-y-auto pb-12 [scrollbar-gutter:stable]">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 py-5 space-y-5">
+          {/* Tier 2: Invoice Identity Strip & Template Selector */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/60">
           <div className="min-w-0 space-y-1">
             <div className="flex items-center gap-2.5 flex-wrap">
               <span className="font-mono text-base font-bold text-primary tracking-tight">
@@ -1209,7 +1212,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             <ChevronDown className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           </div>
         </div>
-      </div>
 
       {statusMessage && (
         <div className={`p-3 rounded-xl text-xs flex items-center justify-between shadow-sm animate-in fade-in ${
@@ -2214,6 +2216,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           </div>
         </TabsContent>
       </Tabs>
+        </div>
+      </div>
 
       {/* ==================================================== */}
       {/* SHARE & COLLECT PORTAL MODAL */}

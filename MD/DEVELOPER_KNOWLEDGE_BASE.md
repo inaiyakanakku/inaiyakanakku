@@ -7931,6 +7931,11 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 ## 141. Data Administration Subpage Dynamic Headers (`SettingsView.tsx`)
 - **Fix ([`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx#L2218-L2268))**: Replaced the shared static `"Data Administration"` header (`Import • Export • Audit • Recycle Bin` pill) on `data_import`, `data_export`, `audit`, and `recycle_bin` with a uniform per-section metadata map displaying each page's own heading, icon, and 1-line description (`Import Data`, `Export Data`, `Audit Log`, `Recycle Bin`).
 
+---
+
+## 142. Invoice Detail Fixed Action Header (`InvoiceDetailView.tsx`)
+- **Layout Fix ([`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx#L1054-L1142))**: Wrapped `InvoiceDetailView` in the same fixed-header flex container used by `CustomersView` (`h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden`), pinning the top action bar (`Back to Invoices`, `Edit`, `Preview`, `Download PDF`, `Share & Pay`, `Email Invoice`) inside a solid `<header className="shrink-0 z-30 bg-card border-b ...">` while placing Tier 2 and all tabs/content inside an isolated `overflow-y-auto` scroll container so scrolled content never overlaps the header.
+
 
 
 
