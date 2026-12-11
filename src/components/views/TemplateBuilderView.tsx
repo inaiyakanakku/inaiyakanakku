@@ -321,15 +321,24 @@ export function TemplateBuilderView({
     }
   };
 
+  const onModeChangeRef = useRef(onModeChange);
+  onModeChangeRef.current = onModeChange;
+  const onDirtyChangeRef = useRef(onDirtyChange);
+  onDirtyChangeRef.current = onDirtyChange;
+  const prevModeRef = useRef(mode);
+
   useEffect(() => {
-    if (mode && mode !== templateViewMode) {
-      setTemplateViewMode(mode);
+    if (mode !== prevModeRef.current) {
+      prevModeRef.current = mode;
+      if (mode) {
+        setTemplateViewMode(mode);
+      }
     }
   }, [mode]);
 
   useEffect(() => {
-    onModeChange?.(templateViewMode);
-  }, [templateViewMode, onModeChange]);
+    onModeChangeRef.current?.(templateViewMode);
+  }, [templateViewMode]);
 
   // Templates list state
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
@@ -428,8 +437,8 @@ export function TemplateBuilderView({
   const canSaveTemplate = (!editorData.id || isEditorDirty) && editorData.name.trim() !== '';
 
   useEffect(() => {
-    onDirtyChange?.(isEditorDirty);
-  }, [isEditorDirty, onDirtyChange]);
+    onDirtyChangeRef.current?.(isEditorDirty);
+  }, [isEditorDirty]);
 
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [savingTemplate, setSavingTemplate] = useState(false);

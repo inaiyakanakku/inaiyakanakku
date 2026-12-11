@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import React, { act, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { NotificationsRemindersView } from '../src/components/views/NotificationsRemindersView';
+import { SubscriptionView } from '../src/components/views/SubscriptionView';
+import { RecordRemindersPanel } from '../src/components/common/RecordRemindersPanel';
+import { EmailSettingsSection } from '../src/components/views/settings/EmailSettingsSection';
+import { RecycleBinPanel } from '../src/components/views/settings/RecycleBinPanel';
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+function makeJsonResponse(data: any, ok = true) {
+  return Promise.resolve({
+    ok,
+    status: ok ? 200 : 500,
+    json: () => Promise.resolve(data),
+    text: () => Promise.resolve(JSON.stringify(data)),
+  });
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 6; i += 1) {
+    await Promise.resolve();
+  }
+}
+
+describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
+  let container: HTMLDivElement;
+  let root: ReturnType<typeof createRoot>;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    vi.restoreAllMocks();
+  });
+
+  it('1. NotificationsRemindersView does not loop when parent passes new inline callbacks on re-render', async () => {
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('/reminders')) return makeJsonResponse({ data: [] });
+      return makeJsonResponse({
+        data: { notifications: [], unreadCount: 0, dueRemindersCount: 0, usageSummary: [] },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    let forceParentRender!: () => void;
+    function Harness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return (
+        <NotificationsRemindersView
+          token="tok-1"
+          companyId="comp-1"
+          onNotificationsSynced={() => setTick((t) => t + 1)}
+          showToast={() => {}}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await flushMicrotasks();
+    });
+
+    const initialCalls = fetchSpy.mock.calls.length;
+    expect(initialCalls).toBe(2);
+
+    // Trigger 3 parent re-renders supplying fresh inline function identities each time
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
+
+    expect(fetchSpy.mock.calls.length).toBe(initialCalls);
+  });
+
+  it('2. SubscriptionView does not loop when parent passes new inline callbacks on re-render', async () => {
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('/billing/plans')) {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'starter',
+              name: 'Free',
+              tagline: 'Free tier',
+              monthlyPriceInr: 0,
+              annualPriceInr: 0,
+              limits: { invoicesPerMonth: 50, companies: 1, teamUsers: 2, customModules: 5, emailsPerDay: 50 },
+              features: ['50 invoices'],
+            },
+          ],
+        });
+      }
+      return makeJsonResponse({
+        data: {
+          subscription: {
+            companyId: 'comp-1',
+            planId: 'starter',
+            planName: 'Free',
+            status: 'ACTIVE',
+            billingCycle: 'ANNUAL',
+            trialStartedAt: null,
+            trialEndsAt: null,
+            hasUsedTrial: false,
+            currentPeriodStart: null,
+            currentPeriodEnd: null,
+            cancelAtPeriodEnd: false,
+          },
+          plan: {
+            id: 'starter',
+            name: 'Free',
+            tagline: 'Free tier',
+            monthlyPriceInr: 0,
+            annualPriceInr: 0,
+            limits: { invoicesPerMonth: 50, companies: 1, teamUsers: 2, customModules: 5, emailsPerDay: 50 },
+            features: ['50 invoices'],
+          },
+          usage: { invoicesThisMonth: 0, emailsToday: 0, teamUsers: 1, customModules: 0, companies: 1 },
+          billingHistory: [],
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    let forceParentRender!: () => void;
+    function Harness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return (
+        <SubscriptionView
+          token="tok-1"
+          companyId="comp-1"
+          onSubscriptionChanged={() => setTick((t) => t + 1)}
+          showToast={() => {}}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await flushMicrotasks();
+    });
+
+    const initialCalls = fetchSpy.mock.calls.length;
+    expect(initialCalls).toBe(2);
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
+
+    expect(fetchSpy.mock.calls.length).toBe(initialCalls);
+  });
+
+  it('3. RecordRemindersPanel fetches record-fields only once even when server resolves recordLabel', async () => {
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('/record-fields')) {
+        return makeJsonResponse({
+          data: {
+            sourceType: 'INVOICE',
+            recordLabel: 'INV-001 · Alpha Traders',
+            fields: [{ key: 'invoice_number', label: 'Invoice Number', sampleValue: 'INV-001' }],
+            values: { invoice_number: 'INV-001' },
+          },
+        });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    await act(async () => {
+      root.render(
+        <RecordRemindersPanel
+          token="tok-1"
+          companyId="comp-1"
+          sourceType="INVOICE"
+          sourceId="inv-1"
+        />
+      );
+      await flushMicrotasks();
+    });
+
+    const fieldCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/record-fields'));
+    const remCalls = fetchSpy.mock.calls.filter(([u]) => String(u).includes('/reminders'));
+    expect(fieldCalls.length).toBe(1);
+    expect(remCalls.length).toBe(1);
+  });
+
+  it('4. EmailSettingsSection and RecycleBinPanel stay stable when parent re-renders with new inline showToast', async () => {
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('recycle-bin')) {
+        return makeJsonResponse({
+          data: { items: [], totalCount: 0, totalMatching: 0, countsByModule: {}, availableModules: [] },
+        });
+      }
+      return makeJsonResponse({
+        data: {
+          mode: 'PLATFORM_DEFAULT',
+          provider: 'GMAIL_SMTP',
+          platformConfigured: true,
+          fromName: 'ACME',
+          fromEmail: 'noreply@example.com',
+          replyTo: 'owner@example.com',
+          dailyEmailUsage: { used: 1, limit: 50, baseLimit: 50, extraLimit: 0, remaining: 49, planId: 'starter', planName: 'Free' },
+          limitRequests: [],
+        },
+      });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    let forceParentRender!: () => void;
+    function Harness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return (
+        <>
+          <EmailSettingsSection
+            token="tok-1"
+            activeCompany={{ id: 'comp-1', display_name: 'ACME', contact_email: 'owner@example.com' }}
+            showToast={() => {}}
+          />
+          <RecycleBinPanel
+            token="tok-1"
+            activeCompany={{ id: 'comp-1' }}
+            showToast={() => {}}
+          />
+        </>
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await flushMicrotasks();
+    });
+
+    const initialCalls = fetchSpy.mock.calls.length;
+    expect(initialCalls).toBe(2);
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
+
+    expect(fetchSpy.mock.calls.length).toBe(initialCalls);
+  });
+});

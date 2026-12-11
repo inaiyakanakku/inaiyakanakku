@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import {
   Trash2,
   RotateCcw,
@@ -70,13 +70,16 @@ export function RecycleBinPanel({
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [confirmState, setConfirmState] = useState<ConfirmActionState>(null);
 
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+
   const emitToast = useCallback(
     (msg: string, isError = false) => {
-      if (showToast) showToast(msg, isError);
+      if (showToastRef.current) showToastRef.current(msg, isError);
       else if (isError) notifyError(msg);
       else notifySuccess(msg);
     },
-    [showToast]
+    []
   );
 
   const fetchItems = useCallback(async () => {

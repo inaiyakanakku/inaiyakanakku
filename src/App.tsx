@@ -1588,22 +1588,28 @@ export default function App() {
     return () => window.removeEventListener('document-sequence-updated', onSequenceUpdated);
   }, [token, activeCompany?.id]);
 
-  const loadNotifications = async (currentToken?: string) => {
-    const activeToken = currentToken || token;
-    if (!activeToken) return;
-    try {
-      const res = await fetch('/api/v1/notifications', {
-        headers: { Authorization: `Bearer ${activeToken}` },
-      });
-      if (res.ok) {
-        const json = await res.json();
-        setInAppNotifications(json.data?.notifications || []);
-        setUnreadNotificationsCount(json.data?.unreadCount || 0);
+  const loadNotifications = useCallback(
+    async (currentToken?: string) => {
+      const activeToken = currentToken || token;
+      if (!activeToken) return;
+      try {
+        const res = await fetch('/api/v1/notifications', {
+          headers: {
+            Authorization: `Bearer ${activeToken}`,
+            ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+          },
+        });
+        if (res.ok) {
+          const json = await res.json();
+          setInAppNotifications(json.data?.notifications || []);
+          setUnreadNotificationsCount(json.data?.unreadCount || 0);
+        }
+      } catch (err) {
+        console.error('Failed to load notifications:', err);
       }
-    } catch (err) {
-      console.error('Failed to load notifications:', err);
-    }
-  };
+    },
+    [token, activeCompany?.id]
+  );
 
   const markNotificationRead = async (id: string) => {
     if (!token) return;
@@ -1666,7 +1672,7 @@ export default function App() {
     return () => window.removeEventListener('billing:notify', handleNotify);
   }, []);
 
-  const showToast = (msg: string, isError = false) => {
+  const showToast = useCallback((msg: string, isError = false) => {
     if (isError) {
       const sanitized = sanitizeErrorMessage(msg);
       setErrorMessage(sanitized.description ? `${sanitized.message} (${sanitized.description})` : sanitized.message);
@@ -1675,7 +1681,7 @@ export default function App() {
     } else {
       notifySuccess(msg);
     }
-  };
+  }, []);
 
   const loadProfile = async (currentToken?: string) => {
     const activeToken = currentToken || token;
@@ -4417,7 +4423,7 @@ export default function App() {
               <NotificationsRemindersView
                 token={token}
                 companyId={activeCompany.id}
-                onNotificationsSynced={() => loadNotifications()}
+                onNotificationsSynced={loadNotifications}
                 showToast={showToast}
               />
             )}

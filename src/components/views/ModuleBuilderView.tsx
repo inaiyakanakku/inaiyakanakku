@@ -518,16 +518,23 @@ export function ModuleBuilderView({
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Sync mode with parent SettingsView
+  const onModeChangeRef = useRef(onModeChange);
+  onModeChangeRef.current = onModeChange;
+  const prevModeRef = useRef(mode);
+
+  // Sync mode with parent SettingsView only when parent prop transitions to 'list'
   useEffect(() => {
-    if (mode === 'list' && selectedModule !== null) {
-      setSelectedModule(null);
+    if (mode !== prevModeRef.current) {
+      prevModeRef.current = mode;
+      if (mode === 'list') {
+        setSelectedModule(null);
+      }
     }
   }, [mode]);
 
   useEffect(() => {
-    onModeChange?.(selectedModule ? 'builder' : 'list');
-  }, [selectedModule, onModeChange]);
+    onModeChangeRef.current?.(selectedModule ? 'builder' : 'list');
+  }, [selectedModule]);
 
   const handleCloseStudio = () => {
     setSelectedModule(null);
