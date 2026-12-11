@@ -7892,6 +7892,12 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Added constant-time `CRON_SECRET`-protected `GET`/`POST /api/v1/internal/cron/tick` wired into [`vercel.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/vercel.json) (`crons: 0 4 * * *`), plus authenticated `GET /api/v1/scheduler/status` and `POST /api/v1/scheduler/run`.
 - **UI ([`NotificationsRemindersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/NotificationsRemindersView.tsx), [`RecordRemindersPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/RecordRemindersPanel.tsx))**: Added **Background Scheduler** tab (queue counts, manual run button, run logs) and **"Also send email alert in background when due"** toggle on record reminders (`tests/scheduled_background_execution.test.js`).
 
+---
+
+## 137. Global Toast Auto-Dismiss Fix Under React 19 Batching (`ToastHost.tsx`)
+- **Root Cause**: Inside [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), `handleNotify` previously used a synchronous sentinel (`let added = false; setToasts((prev) => { added = true; ... }); if (!added) return; setTimeout(...)`). Because React 19 defers state updater execution until commit, `added` remained `false` synchronously, causing `setTimeout` to never schedule and leaving floating toasts (`Invoice document ready for download/print!`, etc.) pinned until manually dismissed.
+- **Fix ([`ToastHost.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ToastHost.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**: Extracted `<GlobalToastHost />` scheduling one tracked `setTimeout` per toast inside a post-commit `useEffect([toasts])` (`3500ms` success/info, `4500ms` warning/error) with automatic cleanup on manual close or unmount. Verified with React 19 `jsdom` fake-timer test in [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx).
+
 
 
 

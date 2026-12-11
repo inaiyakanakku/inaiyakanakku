@@ -7,6 +7,8 @@ import { SubscriptionView } from '../src/components/views/SubscriptionView';
 import { RecordRemindersPanel } from '../src/components/common/RecordRemindersPanel';
 import { EmailSettingsSection } from '../src/components/views/settings/EmailSettingsSection';
 import { RecycleBinPanel } from '../src/components/views/settings/RecycleBinPanel';
+import { GlobalToastHost } from '../src/components/common/ToastHost';
+import { notifyError, notifySuccess } from '../src/lib/notify';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -257,5 +259,43 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
     }
 
     expect(fetchSpy.mock.calls.length).toBe(initialCalls);
+  });
+
+  it('5. GlobalToastHost auto-dismisses success (3.5s) and error (4.5s) toasts automatically under React 19 batching', async () => {
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        root.render(<GlobalToastHost />);
+      });
+
+      await act(async () => {
+        notifySuccess('Invoice document ready for download/print!');
+      });
+      expect(container.textContent).toContain('Invoice document ready for download/print!');
+
+      // Still visible at 3000ms, automatically closed after 3500ms
+      await act(async () => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(container.textContent).toContain('Invoice document ready for download/print!');
+
+      await act(async () => {
+        vi.advanceTimersByTime(600);
+      });
+      expect(container.textContent).not.toContain('Invoice document ready for download/print!');
+
+      // Error toast stays up to 4.5s then auto-closes
+      await act(async () => {
+        notifyError('Payment confirmation required');
+      });
+      expect(container.textContent).toContain('Payment confirmation required');
+
+      await act(async () => {
+        vi.advanceTimersByTime(4600);
+      });
+      expect(container.textContent).not.toContain('Payment confirmation required');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

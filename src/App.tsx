@@ -142,7 +142,8 @@ import { SettingsView } from '@/components/views/SettingsView';
 import { SubscriptionView, type SubscriptionSnapshot, type SubscriptionSubSection } from '@/components/views/SubscriptionView';
 import { NotificationsRemindersView } from '@/components/views/NotificationsRemindersView';
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
-import { notifySuccess, notifyError, sanitizeErrorMessage, type NotificationPayload } from '@/lib/notify';
+import { notifySuccess, notifyError, sanitizeErrorMessage } from '@/lib/notify';
+import { GlobalToastHost } from '@/components/common/ToastHost';
 import { appConfirm } from '@/lib/appDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
@@ -1039,7 +1040,6 @@ export default function App() {
   const [ssoOnboardingError, setSsoOnboardingError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<NotificationPayload[]>([]);
 
   // Phase 2 Data States
   const [setupStatus, setSetupStatus] = useState<SetupStatus | null>(null);
@@ -1640,37 +1640,6 @@ export default function App() {
       console.error('Failed to mark all notifications read:', err);
     }
   };
-
-  // Listen for global notification events from views and components
-  useEffect(() => {
-    const handleNotify = (e: Event) => {
-      const customEvent = e as CustomEvent<NotificationPayload>;
-      if (customEvent.detail) {
-        const payload = customEvent.detail;
-        const id = payload.id || `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-        const toastItem = { ...payload, id };
-        let added = false;
-        setToasts((prev) => {
-          const alreadyVisible = prev.some(
-            (t) =>
-              t.type === toastItem.type &&
-              t.message === toastItem.message &&
-              (t.description || '') === (toastItem.description || '')
-          );
-          if (alreadyVisible) return prev;
-          added = true;
-          return [...prev, toastItem];
-        });
-        if (!added) return;
-        const duration = payload.duration ?? (payload.type === 'error' ? 5000 : 3500);
-        setTimeout(() => {
-          setToasts((prev) => prev.filter((t) => t.id !== id));
-        }, duration);
-      }
-    };
-    window.addEventListener('billing:notify', handleNotify);
-    return () => window.removeEventListener('billing:notify', handleNotify);
-  }, []);
 
   const showToast = useCallback((msg: string, isError = false) => {
     if (isError) {
@@ -4729,51 +4698,7 @@ export default function App() {
       )}
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}
-      <div
-        className="fixed top-5 left-1/2 -translate-x-1/2 z-[99999] flex flex-col items-center gap-2 max-w-lg w-full px-4 pointer-events-none"
-        aria-live="polite"
-      >
-        {toasts.map((t) => {
-          const isSuccess = t.type === 'success';
-          const isError = t.type === 'error';
-          const isWarning = t.type === 'warning';
-          return (
-            <div
-              key={t.id}
-              className={`pointer-events-auto w-full rounded-2xl p-3.5 sm:px-4 sm:py-3 shadow-2xl border flex items-start gap-3 transition-all animate-in fade-in slide-in-from-top-4 duration-200 backdrop-blur-md ${
-                isSuccess
-                  ? 'bg-emerald-600 dark:bg-emerald-600 border-emerald-500 text-white shadow-emerald-950/25'
-                  : isError
-                  ? 'bg-rose-600 dark:bg-rose-600 border-rose-500 text-white shadow-rose-950/25'
-                  : isWarning
-                  ? 'bg-amber-600 dark:bg-amber-600 border-amber-500 text-white shadow-amber-950/25'
-                  : 'bg-card/95 border-border text-foreground'
-              }`}
-            >
-              {isSuccess && <CheckCircle2 className="h-5 w-5 text-white shrink-0 mt-0.5" />}
-              {isError && <AlertCircle className="h-5 w-5 text-white shrink-0 mt-0.5" />}
-              {isWarning && <AlertTriangle className="h-5 w-5 text-white shrink-0 mt-0.5" />}
-              {!isSuccess && !isError && !isWarning && <Bell className="h-5 w-5 text-primary shrink-0 mt-0.5" />}
-              <div className="flex-1 min-w-0 pr-1">
-                <p className="text-sm font-semibold leading-tight">{t.message}</p>
-                {t.description && (
-                  <p className={`text-xs mt-1 leading-normal ${isSuccess || isError || isWarning ? 'text-white/90' : 'text-muted-foreground'}`}>
-                    {t.description}
-                  </p>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
-                className="text-white/80 hover:text-white p-1 rounded-lg hover:bg-white/20 transition-all cursor-pointer shrink-0"
-                title="Dismiss"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
+      <GlobalToastHost />
     </div>
   );
 }
