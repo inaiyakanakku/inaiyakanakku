@@ -46,6 +46,7 @@ import { createSavedViewsRouter } from './routes/saved_views.js';
 import { createCustomizationTransfersRouter } from './routes/customizationTransfers.js';
 import { createBillingRouter } from './routes/billing.js';
 import { createCronInternalRouter, createSchedulerRouter } from './routes/scheduler.js';
+import { createPublicPortalRouter } from './routes/publicPortal.js';
 
 export function createApp(db, options = {}) {
   const app = express();
@@ -264,6 +265,7 @@ export function createApp(db, options = {}) {
   });
 
   // API Routers
+  app.use('/api/v1/public/portal', publicFormRateLimiter, createPublicPortalRouter(db));
   app.use('/api/v1/auth', createAuthRouter(db, authenticate, { fetchImpl: options.authFetchImpl }));
   app.use('/api/v1/me', createMeRouter(db, authenticate));
   app.use('/api/v1/companies', createCompaniesRouter(db, authenticate));

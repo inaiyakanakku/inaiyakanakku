@@ -22,6 +22,12 @@ import {
   resolveRecordCustomerId,
 } from '../services/emailService.js';
 import {
+  getRawCompanyWhatsappSettings,
+  resolveWhatsappConfig,
+  sanitizeWhatsappConfigForClient,
+  dispatchTrackedWhatsapp,
+} from '../services/whatsappService.js';
+import {
   COUPON_ADMIN_EMAIL,
   DEFAULT_SUBSCRIPTION_PAYEE_NAME,
   DEFAULT_SUBSCRIPTION_UPI_ID,
@@ -1411,6 +1417,142 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
+  // 3f. GET /api/v1/communications/whatsapp-settings - Read sanitized WhatsApp Cloud API settings
+  router.get('/whatsapp-settings', async (req, res) => {
+    try {
+      const cfg = await resolveWhatsappConfig(db, req.company.id);
+      return res.status(200).json({ data: sanitizeWhatsappConfigForClient(cfg) });
+    } catch (err) {
+      console.error('[CommunicationsRoute] WhatsApp settings fetch error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_FETCH_ERROR', message: 'Failed to load WhatsApp settings.' } });
+    }
+  });
+
+  // 3g. PUT /api/v1/communications/whatsapp-settings - Save per-company Meta WhatsApp Cloud API credentials
+  router.put('/whatsapp-settings', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const rawExisting = await getRawCompanyWhatsappSettings(db, companyId);
+      const body = req.body || {};
+
+      const requestedMode = String(
+        body.mode ||
+          (body.phoneNumberId || body.accessToken || rawExisting.phoneNumberId
+            ? 'META_CLOUD'
+            : 'WA_ME_LINK')
+      )
+        .trim()
+        .toUpperCase();
+      const mode = requestedMode === 'META_CLOUD' ? 'META_CLOUD' : 'WA_ME_LINK';
+
+      const nextSettings = {
+        mode,
+        phoneNumberId:
+          body.phoneNumberId !== undefined
+            ? String(body.phoneNumberId || '').trim()
+            : String(rawExisting.phoneNumberId || '').trim(),
+        businessAccountId:
+          body.businessAccountId !== undefined
+            ? String(body.businessAccountId || '').trim()
+            : String(rawExisting.businessAccountId || '').trim(),
+        apiVersion: String(body.apiVersion || rawExisting.apiVersion || 'v21.0').trim(),
+        defaultCountryCode:
+          String(body.defaultCountryCode || rawExisting.defaultCountryCode || '91')
+            .replace(/[^\d]/g, '')
+            .slice(0, 4) || '91',
+        accessToken:
+          body.accessToken !== undefined && String(body.accessToken).trim() !== ''
+            ? String(body.accessToken).trim()
+            : body.clearAccessToken
+            ? ''
+            : String(rawExisting.accessToken || '').trim(),
+      };
+
+      await db.query(
+        `INSERT INTO company_settings (company_id, setting_key, setting_value, value_type, updated_at)
+         VALUES ($1, 'whatsapp_settings', $2, 'JSON', now())
+         ON CONFLICT (company_id, setting_key) DO UPDATE SET
+           setting_value = EXCLUDED.setting_value,
+           value_type = 'JSON',
+           updated_at = now();`,
+        [companyId, JSON.stringify(nextSettings)]
+      );
+
+      const resolved = await resolveWhatsappConfig(db, companyId);
+      return res.status(200).json({
+        data: sanitizeWhatsappConfigForClient(resolved),
+        message:
+          resolved.isCloudConfigured && resolved.mode === 'META_CLOUD'
+            ? 'WhatsApp Cloud API credentials saved.'
+            : 'WhatsApp click-to-chat preferences saved.',
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] WhatsApp settings update error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_SAVE_ERROR', message: 'Failed to save WhatsApp settings.' } });
+    }
+  });
+
+  // 3h. DELETE /api/v1/communications/whatsapp-settings - Reset company WhatsApp settings
+  router.delete('/whatsapp-settings', requirePermission('company:manage'), async (req, res) => {
+    try {
+      await db.query(
+        `DELETE FROM company_settings WHERE company_id = $1 AND setting_key = 'whatsapp_settings';`,
+        [req.company.id]
+      );
+      const resolved = await resolveWhatsappConfig(db, req.company.id);
+      return res.status(200).json({
+        data: sanitizeWhatsappConfigForClient(resolved),
+        message: 'WhatsApp settings reset to defaults.',
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] WhatsApp settings reset error:', err);
+      return res.status(500).json({ error: { code: 'SETTINGS_RESET_ERROR', message: 'Failed to reset WhatsApp settings.' } });
+    }
+  });
+
+  // 3i. POST /api/v1/communications/whatsapp-settings/test - Send test WhatsApp Cloud API message
+  router.post('/whatsapp-settings/test', requirePermission('company:manage'), async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { recipientPhone } = req.body || {};
+      if (!recipientPhone || !String(recipientPhone).trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'recipientPhone is required.' } });
+      }
+      const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+      const dispatchNumber = `WATEST-${todayStr}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+      const result = await dispatchTrackedWhatsapp(db, {
+        companyId,
+        dispatchNumber,
+        recipientPhone: String(recipientPhone).trim(),
+        recipientName: 'WhatsApp Test',
+        bodyText: 'Hello from Inaiya Kanakku! Your WhatsApp Cloud API integration is active.',
+        templateKey: 'WHATSAPP_CONFIG_TEST',
+        sourceType: 'WHATSAPP_TEST',
+        allowSimulatedInTest: false,
+      });
+
+      if (!result.whatsappSent) {
+        return res.status(400).json({
+          error: {
+            code: result.status || 'WHATSAPP_TEST_FAILED',
+            message: result.whatsappError || 'Failed to send test WhatsApp message.',
+          },
+          data: result.dispatch,
+          whatsappUrl: result.whatsappUrl,
+        });
+      }
+
+      return res.status(200).json({
+        data: result.dispatch,
+        whatsappUrl: result.whatsappUrl,
+        message: `Test WhatsApp message sent (${result.provider}).`,
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] WhatsApp test error:', err);
+      return res.status(400).json({ error: { code: 'TEST_ERROR', message: err.message || 'WhatsApp verification failed.' } });
+    }
+  });
+
   // 4. POST /api/v1/communications/send - Send Email or WhatsApp message
   router.post('/send', async (req, res) => {
     try {
@@ -1493,6 +1635,9 @@ export function createCommunicationsRouter(db, authenticate) {
       let dispatch;
       let emailSent = false;
       let emailError = null;
+      let whatsappSent = false;
+      let whatsappUrl = null;
+      let whatsappError = null;
 
       if (channel === 'EMAIL') {
         const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED');
@@ -1552,6 +1697,31 @@ export function createCommunicationsRouter(db, authenticate) {
         dispatch = result.dispatch;
         emailSent = result.emailSent;
         emailError = result.emailError;
+      } else if (channel === 'WHATSAPP') {
+        const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED');
+        const simFailureFlag = Boolean(req.body.simulateFailure || req.body.status === 'FAILED');
+        const result = await dispatchTrackedWhatsapp(db, {
+          companyId,
+          dispatchNumber,
+          recipientPhone: recipient,
+          recipientName,
+          bodyText: finalBody,
+          templateKey,
+          templateName: req.body.templateName || null,
+          templateParams: Array.isArray(req.body.templateParams) ? req.body.templateParams : [],
+          sourceType,
+          sourceId,
+          customerId,
+          idempotencyKey,
+          queueOnly: queueOnlyFlag,
+          simulateFailure: simFailureFlag,
+          forcedStatus: req.body.status && req.body.status !== 'DELIVERED' ? req.body.status : null,
+          forcedError: req.body.errorDetails || req.body.errorMessage || null,
+        });
+        dispatch = result.dispatch;
+        whatsappSent = result.whatsappSent;
+        whatsappUrl = result.whatsappUrl;
+        whatsappError = result.whatsappError;
       } else {
         const providerMsgId = `mock_msg_${crypto.randomBytes(8).toString('hex')}`;
         const rawStatus = req.body.status || (req.body.queue ? 'QUEUED' : req.body.simulateFailure ? 'FAILED' : 'DELIVERED');
@@ -1597,7 +1767,14 @@ export function createCommunicationsRouter(db, authenticate) {
         ]
       );
 
-      return res.status(201).json({ data: dispatch, emailSent, emailError });
+      return res.status(201).json({
+        data: dispatch,
+        emailSent,
+        emailError,
+        whatsappSent,
+        whatsappUrl,
+        whatsappError,
+      });
     } catch (err) {
       console.error('[CommunicationsRoute] Send error:', err);
       return res.status(500).json({ error: { code: 'SEND_ERROR', message: err.message || 'Failed to dispatch message.' } });
@@ -1624,6 +1801,20 @@ export function createCommunicationsRouter(db, authenticate) {
           baseUrl,
           existingDispatchId: item.id,
           providerIdPrefix: idPrefix || 'sim_msg',
+        });
+        updated = resDispatch.dispatch;
+      } else if (item.channel === 'WHATSAPP') {
+        const resDispatch = await dispatchTrackedWhatsapp(db, {
+          companyId,
+          dispatchNumber: item.dispatch_number,
+          recipientPhone: item.recipient,
+          recipientName: item.recipient_name || '',
+          bodyText: item.body_text || '',
+          templateKey: item.template_key,
+          sourceType: item.source_type,
+          sourceId: item.source_id,
+          existingDispatchId: item.id,
+          providerIdPrefix: idPrefix || 'sim_wa',
         });
         updated = resDispatch.dispatch;
       } else {

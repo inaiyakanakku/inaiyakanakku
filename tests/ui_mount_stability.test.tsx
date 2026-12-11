@@ -8,6 +8,7 @@ import { RecordRemindersPanel } from '../src/components/common/RecordRemindersPa
 import { EmailSettingsSection } from '../src/components/views/settings/EmailSettingsSection';
 import { RecycleBinPanel } from '../src/components/views/settings/RecycleBinPanel';
 import { GlobalToastHost } from '../src/components/common/ToastHost';
+import { PublicInvoicePortalView } from '../src/components/views/PublicInvoicePortalView';
 import { notifyError, notifySuccess } from '../src/lib/notify';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -297,5 +298,102 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('6. PublicInvoicePortalView fetches invoice portal payload once across parent re-renders', async () => {
+    const fetchSpy = vi.fn(() =>
+      makeJsonResponse({
+        invoice: {
+          id: 'inv-9',
+          invoiceNumber: 'INV-2026-009',
+          status: 'ISSUED',
+          issueDate: '2026-04-01',
+          dueDate: '2026-04-15',
+          placeOfSupply: '33-Tamil Nadu',
+          subtotal: 1000,
+          taxTotal: 50,
+          grandTotal: 1050,
+          amountPaid: 0,
+          balanceDue: 1050,
+          notes: '',
+          currency: 'INR',
+        },
+        company: {
+          displayName: 'AK Millets',
+          legalName: 'AK Millets Pvt Ltd',
+          gstin: null,
+          address: 'Chennai',
+          contactEmail: null,
+          contactPhone: null,
+          logoUrl: null,
+        },
+        customer: {
+          name: 'Retail Buyer',
+          email: 'buyer@example.com',
+          phone: '+919876543210',
+          gstin: null,
+          billingAddress: 'Coimbatore',
+        },
+        items: [
+          {
+            productName: 'Ragi Flour',
+            quantity: 2,
+            uom: 'KG',
+            unitPrice: 500,
+            taxRate: 5,
+            taxAmount: 50,
+            lineTotal: 1050,
+          },
+        ],
+        payment: {
+          amountDue: 1050,
+          upiId: 'akmillets@upi',
+          upiUri: 'upi://pay?pa=akmillets@upi&am=1050',
+          qrDataUrl: null,
+          bankName: null,
+          accountHolder: null,
+          accountNumberMasked: null,
+          ifsc: null,
+          branch: null,
+        },
+        portal: {
+          token: 'tok-abc-123',
+          allowPaymentClaim: true,
+          expiresAt: null,
+          viewCount: 1,
+          paymentClaimedAt: null,
+          claimedUtr: null,
+          claimedAmount: null,
+          claimedMethod: null,
+          claimedNote: null,
+        },
+      })
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    let forceParentRender!: () => void;
+    function Harness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return <PublicInvoicePortalView token="tok-abc-123" />;
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await flushMicrotasks();
+    });
+
+    expect(fetchSpy.mock.calls.length).toBe(1);
+    expect(container.textContent).toContain('INV-2026-009');
+    expect(container.textContent).toContain('akmillets@upi');
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
+
+    expect(fetchSpy.mock.calls.length).toBe(1);
   });
 });

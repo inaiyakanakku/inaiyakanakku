@@ -137,6 +137,10 @@ import {
   PublicLegalPage,
   PublicLegalView,
 } from '@/components/views/PublicLegalView';
+import {
+  getPortalInvoiceTokenFromLocation,
+  PublicInvoicePortalView,
+} from '@/components/views/PublicInvoicePortalView';
 import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
 import { SettingsView } from '@/components/views/SettingsView';
 import { SubscriptionView, type SubscriptionSnapshot, type SubscriptionSubSection } from '@/components/views/SubscriptionView';
@@ -834,6 +838,9 @@ export default function App() {
   const [publicLegalPage, setPublicLegalPage] = useState<PublicLegalPage | null>(() =>
     getPublicLegalPageFromLocation()
   );
+  const [portalInvoiceToken, setPortalInvoiceToken] = useState<string | null>(() =>
+    getPortalInvoiceTokenFromLocation()
+  );
   const navigatePublicLegal = useCallback((page: PublicLegalPage | null) => {
     setPublicLegalPage(page);
     if (typeof window !== 'undefined') {
@@ -1352,7 +1359,7 @@ export default function App() {
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    if (token && !getPublicLegalPageFromLocation()) {
+    if (token && !getPublicLegalPageFromLocation() && !getPortalInvoiceTokenFromLocation()) {
       const initial = parseRouteFromLocation();
       const currentHash = window.location.hash;
       // Only normalize if hash is completely empty or bare root
@@ -1363,6 +1370,10 @@ export default function App() {
     }
 
     const handleLocationChange = () => {
+      const portalTokenMatch = getPortalInvoiceTokenFromLocation();
+      setPortalInvoiceToken(portalTokenMatch);
+      if (portalTokenMatch) return;
+
       const legalMatch = getPublicLegalPageFromLocation();
       setPublicLegalPage(legalMatch);
       if (legalMatch) return;
@@ -1461,7 +1472,7 @@ export default function App() {
                 setSsoOnboardingError(null);
                 setSsoOnboardingOpen(true);
               }
-              if (!getPublicLegalPageFromLocation()) {
+              if (!getPublicLegalPageFromLocation() && !getPortalInvoiceTokenFromLocation()) {
                 navigateToTab('overview', undefined, { replace: true });
               }
               loadThemeSettings(payload.token);
@@ -2538,6 +2549,10 @@ export default function App() {
     isDark: isDarkSidebar,
     customPrimary,
   });
+
+  if (portalInvoiceToken) {
+    return <PublicInvoicePortalView token={portalInvoiceToken} />;
+  }
 
   if (publicLegalPage) {
     return (

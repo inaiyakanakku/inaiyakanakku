@@ -1,4 +1,5 @@
 import express from 'express';
+import crypto from 'crypto';
 import { withTransaction } from '../db/connection.js';
 import { resolveDynamicUpiQr } from '../lib/upiHelper.js';
 import { calculateInvoiceTaxes, extractStateCode, resolveItemsTaxInclusivity } from '../services/taxEngine.js';
@@ -9,6 +10,17 @@ import { checkPlanQuota } from '../services/subscriptionService.js';
 import { syncUsageThresholdNotifications } from '../services/notificationService.js';
 import { recordAudit } from '../middleware/audit.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
+import { escapeHtml } from '../services/documentEngine.js';
+import { dispatchTrackedEmail, resolveAppBaseUrl } from '../services/emailService.js';
+import {
+  buildWhatsappWebUrl,
+  dispatchTrackedWhatsapp,
+  resolveWhatsappConfig,
+} from '../services/whatsappService.js';
+import {
+  buildInvoicePortalUrl,
+  createOrGetInvoicePortalToken,
+} from '../services/invoicePortalService.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -1375,6 +1387,229 @@ export function createInvoicesRouter(db, authenticate) {
     } catch (err) {
       console.error('[InvoicesRoute] Bulk delete error:', err);
       return res.status(500).json({ error: { code: 'BULK_DELETE_ERROR', message: 'Failed to delete invoices.' } });
+    }
+  });
+
+  // 9a. POST /api/v1/invoices/:id/portal-link - Generate or fetch public Customer Invoice Portal URL
+  router.post('/:id/portal-link', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { tokenRow, invoice } = await createOrGetInvoicePortalToken(db, {
+        companyId,
+        invoiceId: req.params.id,
+        userId: req.user?.id || null,
+        expiresInDays: Number(req.body?.expiresInDays) || 90,
+      });
+
+      const baseUrl = resolveAppBaseUrl(req);
+      const portalUrl = buildInvoicePortalUrl(baseUrl, tokenRow.token);
+      const compRes = await db.query(
+        `SELECT COALESCE(NULLIF(display_name, ''), legal_name) AS name FROM companies WHERE id = $1 LIMIT 1;`,
+        [companyId]
+      );
+      const companyName = compRes.rows[0]?.name || 'Our Business';
+
+      let customerPhone = '';
+      let customerEmail = '';
+      if (invoice.customer_id) {
+        const custRes = await db.query(
+          `SELECT phone, email FROM customers WHERE company_id = $1 AND id = $2 LIMIT 1;`,
+          [companyId, invoice.customer_id]
+        );
+        customerPhone = custRes.rows[0]?.phone || '';
+        customerEmail = custRes.rows[0]?.email || '';
+      }
+
+      const amountNum = Number(invoice.balance_due ?? invoice.grand_total ?? 0);
+      const shareText = `Hello${invoice.customer_name ? ` ${invoice.customer_name}` : ''},\n\nHere is your invoice ${invoice.invoice_number} from ${companyName} for ₹${amountNum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.\n\nView, download PDF, or pay online via UPI:\n${portalUrl}`;
+      const whatsappUrl = buildWhatsappWebUrl(customerPhone, shareText);
+
+      return res.status(200).json({
+        data: {
+          portalUrl,
+          token: tokenRow.token,
+          expiresAt: tokenRow.expires_at,
+          viewCount: Number(tokenRow.view_count || 0),
+          lastViewedAt: tokenRow.last_viewed_at,
+          paymentClaimedAt: tokenRow.payment_claimed_at,
+          claimedUtr: tokenRow.claimed_utr,
+          claimedAmount: tokenRow.claimed_amount == null ? null : Number(tokenRow.claimed_amount),
+          customerPhone,
+          customerEmail,
+          whatsappUrl,
+        },
+      });
+    } catch (err) {
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'PORTAL_LINK_ERROR', message: err.message } });
+      }
+      console.error('[InvoicesRoute] Portal link error:', err);
+      return res.status(500).json({ error: { code: 'PORTAL_LINK_ERROR', message: 'Failed to generate invoice portal link.' } });
+    }
+  });
+
+  // 9b. POST /api/v1/invoices/:id/send-collection - Send payment link via Email and/or WhatsApp
+  router.post('/:id/send-collection', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const rawChannel = String(req.body?.channel || 'WHATSAPP').trim().toUpperCase();
+      const channel = ['EMAIL', 'WHATSAPP', 'BOTH'].includes(rawChannel) ? rawChannel : 'WHATSAPP';
+
+      const { tokenRow, invoice } = await createOrGetInvoicePortalToken(db, {
+        companyId,
+        invoiceId: req.params.id,
+        userId,
+        expiresInDays: 90,
+      });
+
+      const baseUrl = resolveAppBaseUrl(req);
+      const portalUrl = buildInvoicePortalUrl(baseUrl, tokenRow.token);
+
+      const compRes = await db.query(
+        `SELECT COALESCE(NULLIF(display_name, ''), legal_name) AS name FROM companies WHERE id = $1 LIMIT 1;`,
+        [companyId]
+      );
+      const companyName = compRes.rows[0]?.name || 'Our Business';
+
+      let customerEmail = String(req.body?.email || '').trim();
+      let customerPhone = String(req.body?.phone || '').trim();
+      let customerName = String(invoice.customer_name || 'Customer').trim();
+      if (invoice.customer_id) {
+        const custRes = await db.query(
+          `SELECT display_name, legal_name, email, phone FROM customers WHERE company_id = $1 AND id = $2 LIMIT 1;`,
+          [companyId, invoice.customer_id]
+        );
+        const cust = custRes.rows[0];
+        if (cust) {
+          customerName = cust.display_name || cust.legal_name || customerName;
+          if (!customerEmail) customerEmail = String(cust.email || '').trim();
+          if (!customerPhone) customerPhone = String(cust.phone || '').trim();
+        }
+      }
+
+      const amountDue = Number(invoice.balance_due ?? invoice.grand_total ?? 0);
+      const formattedAmount = `₹${amountDue.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      const dueStr = invoice.due_date ? ` (Due: ${String(invoice.due_date).slice(0, 10)})` : '';
+      const messageBody =
+        String(req.body?.customMessage || '').trim() ||
+        `Hello ${customerName},\n\nInvoice ${invoice.invoice_number} from ${companyName} is ready for ${formattedAmount}${dueStr}.\n\nView invoice, download PDF, or pay online via UPI:\n${portalUrl}\n\nThank you for your business!`;
+
+      const wantsEmail = channel === 'EMAIL' || channel === 'BOTH';
+      const wantsWhatsapp = channel === 'WHATSAPP' || channel === 'BOTH';
+
+      if (wantsEmail && !customerEmail) {
+        return res.status(400).json({ error: { code: 'EMAIL_REQUIRED', message: 'Customer email address is required to send via Email.' } });
+      }
+      if (wantsWhatsapp && !customerPhone) {
+        return res.status(400).json({ error: { code: 'PHONE_REQUIRED', message: 'Customer phone number is required to send via WhatsApp.' } });
+      }
+
+      let emailDispatch = null;
+      let emailSent = false;
+      let emailError = null;
+      if (wantsEmail) {
+        const quota = await checkPlanQuota(db, companyId, userId, 'emails');
+        if (!quota.allowed) {
+          return res.status(402).json({
+            error: {
+              code: quota.code,
+              message: quota.message,
+              limit: quota.limit,
+              current: quota.current,
+              planId: quota.planId,
+              planName: quota.planName,
+            },
+          });
+        }
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const dispatchNumber = `COL-EM-${todayStr}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const emailSubject =
+          String(req.body?.subject || '').trim() ||
+          `Invoice ${invoice.invoice_number} from ${companyName} — ${formattedAmount}`;
+        const htmlBody = `
+          <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; margin: 0 auto; color: #1e293b;">
+            <p>Hello ${escapeHtml(customerName)},</p>
+            <p>Your invoice <strong>${escapeHtml(invoice.invoice_number)}</strong> from <strong>${escapeHtml(companyName)}</strong> is ready for <strong>${escapeHtml(formattedAmount)}</strong>${dueStr ? escapeHtml(dueStr) : ''}.</p>
+            <p style="margin: 24px 0;">
+              <a href="${escapeHtml(portalUrl)}" style="background: #0f766e; color: #ffffff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600; display: inline-block;">View &amp; Pay Invoice</a>
+            </p>
+            <p style="font-size: 13px; color: #64748b;">Or open this secure link: <a href="${escapeHtml(portalUrl)}">${escapeHtml(portalUrl)}</a></p>
+          </div>
+        `;
+        const emailRes = await dispatchTrackedEmail(db, {
+          companyId,
+          dispatchNumber,
+          recipient: customerEmail,
+          recipientName: customerName,
+          subject: emailSubject,
+          bodyText: messageBody,
+          bodyHtml: htmlBody,
+          templateKey: 'INVOICE_PORTAL_COLLECTION',
+          sourceType: 'INVOICE',
+          sourceId: String(invoice.id),
+          customerId: invoice.customer_id || null,
+          baseUrl,
+        });
+        emailDispatch = emailRes.dispatch;
+        emailSent = Boolean(emailRes.emailSent);
+        emailError = emailRes.emailError || null;
+      }
+
+      let whatsappDispatch = null;
+      let whatsappSent = false;
+      let whatsappError = null;
+      let whatsappUrl = buildWhatsappWebUrl(customerPhone, messageBody);
+      let whatsappMode = 'WA_ME_LINK';
+      if (wantsWhatsapp) {
+        const waCfg = await resolveWhatsappConfig(db, companyId);
+        const todayStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const dispatchNumber = `COL-WA-${todayStr}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+        const waRes = await dispatchTrackedWhatsapp(db, {
+          companyId,
+          dispatchNumber,
+          recipientPhone: customerPhone,
+          recipientName: customerName,
+          bodyText: messageBody,
+          templateKey: 'INVOICE_PORTAL_COLLECTION',
+          sourceType: 'INVOICE',
+          sourceId: String(invoice.id),
+          customerId: invoice.customer_id || null,
+          allowManualLinkFallback: true,
+          allowSimulatedInTest: false,
+        });
+        whatsappDispatch = waRes.dispatch;
+        whatsappSent = Boolean(waRes.whatsappSent);
+        whatsappError = waRes.whatsappError || null;
+        whatsappUrl = waRes.whatsappUrl || whatsappUrl;
+        whatsappMode = waRes.manualLinkOnly
+          ? 'WA_ME_LINK'
+          : waCfg.isCloudConfigured && waCfg.mode === 'META_CLOUD'
+          ? 'META_CLOUD'
+          : whatsappSent
+          ? 'META_CLOUD'
+          : 'WA_ME_LINK';
+      }
+
+      return res.status(200).json({
+        data: {
+          portalUrl,
+          whatsappUrl,
+          whatsappMode,
+          emailSent,
+          whatsappSent,
+          emailError,
+          whatsappError,
+          emailDispatch,
+          whatsappDispatch,
+        },
+      });
+    } catch (err) {
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'COLLECTION_ERROR', message: err.message } });
+      }
+      console.error('[InvoicesRoute] Send collection error:', err);
+      return res.status(500).json({ error: { code: 'COLLECTION_ERROR', message: 'Failed to send collection message.' } });
     }
   });
 

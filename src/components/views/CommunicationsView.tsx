@@ -25,6 +25,7 @@ import {
   Play,
   MousePointerClick,
   ShieldAlert,
+  X,
 } from 'lucide-react';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
@@ -188,6 +189,19 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
   const [isCreatingTemplate, setIsCreatingTemplate] = useState<boolean>(false);
   const [selectedDispatch, setSelectedDispatch] = useState<MessageDispatch | null>(null);
 
+  // WhatsApp Cloud API / Click-to-Chat Settings Modal State
+  const [waSettingsOpen, setWaSettingsOpen] = useState<boolean>(false);
+  const [waLoading, setWaLoading] = useState<boolean>(false);
+  const [waSaving, setWaSaving] = useState<boolean>(false);
+  const [waTesting, setWaTesting] = useState<boolean>(false);
+  const [waMode, setWaMode] = useState<'WA_ME_LINK' | 'META_CLOUD'>('WA_ME_LINK');
+  const [waPhoneNumberId, setWaPhoneNumberId] = useState<string>('');
+  const [waBusinessAccountId, setWaBusinessAccountId] = useState<string>('');
+  const [waAccessToken, setWaAccessToken] = useState<string>('');
+  const [waHasSavedToken, setWaHasSavedToken] = useState<boolean>(false);
+  const [waCountryCode, setWaCountryCode] = useState<string>('91');
+  const [waTestPhone, setWaTestPhone] = useState<string>('');
+
   // Sync when initialCreate or createTrigger changes (e.g. from top Navbar Quick Create)
   useEffect(() => {
     if (initialCreate || createTrigger) {
@@ -292,6 +306,91 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
       fetchDispatches();
     } catch (err: any) {
       notifyError(err.message || 'Failed to delete dispatch log');
+    }
+  };
+
+  const handleOpenWhatsappSettings = async () => {
+    setWaSettingsOpen(true);
+    setWaLoading(true);
+    try {
+      const res = await fetch('/api/v1/communications/whatsapp-settings', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const cfg = json.data || {};
+        setWaMode(cfg.mode === 'META_CLOUD' ? 'META_CLOUD' : 'WA_ME_LINK');
+        setWaPhoneNumberId(cfg.phoneNumberId || '');
+        setWaBusinessAccountId(cfg.businessAccountId || '');
+        setWaHasSavedToken(Boolean(cfg.hasAccessToken));
+        setWaAccessToken('');
+        setWaCountryCode(cfg.defaultCountryCode || '91');
+      }
+    } catch {
+      notifyError('Failed to load WhatsApp settings');
+    } finally {
+      setWaLoading(false);
+    }
+  };
+
+  const handleSaveWhatsappSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaSaving(true);
+    try {
+      const res = await fetch('/api/v1/communications/whatsapp-settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          mode: waMode,
+          phoneNumberId: waPhoneNumberId.trim(),
+          businessAccountId: waBusinessAccountId.trim(),
+          defaultCountryCode: waCountryCode.trim() || '91',
+          ...(waAccessToken.trim() ? { accessToken: waAccessToken.trim() } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error?.message || 'Failed to save WhatsApp settings');
+      setWaHasSavedToken(Boolean(json?.data?.hasAccessToken));
+      setWaAccessToken('');
+      notifySuccess(json?.message || 'WhatsApp settings saved.');
+    } catch (err: any) {
+      notifyError(err?.message || 'Failed to save WhatsApp settings');
+    } finally {
+      setWaSaving(false);
+    }
+  };
+
+  const handleSendTestWhatsapp = async () => {
+    if (!waTestPhone.trim()) {
+      notifyError('Enter a recipient WhatsApp phone number.');
+      return;
+    }
+    setWaTesting(true);
+    try {
+      const res = await fetch('/api/v1/communications/whatsapp-settings/test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ recipientPhone: waTestPhone.trim() }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (json?.whatsappUrl) {
+          window.open(json.whatsappUrl, '_blank', 'noopener,noreferrer');
+        }
+        throw new Error(json?.error?.message || 'WhatsApp test send failed');
+      }
+      notifySuccess(json?.message || 'Test WhatsApp message sent!');
+      await fetchDispatches();
+    } catch (err: any) {
+      notifyError(err?.message || 'WhatsApp test send failed');
+    } finally {
+      setWaTesting(false);
     }
   };
 
@@ -1296,6 +1395,15 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleOpenWhatsappSettings}
+            className="h-9 gap-1.5 text-xs font-semibold shadow-2xs border-border"
+          >
+            <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+            WhatsApp Setup
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -2345,6 +2453,139 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           </BulkActionBar>
         );
       })()}
+
+      {/* WhatsApp Channel Setup Modal */}
+      {waSettingsOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5 text-emerald-600" />
+                <h3 className="font-bold text-base text-foreground">WhatsApp Channel Setup</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWaSettingsOpen(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {waLoading ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">Loading WhatsApp settings...</p>
+            ) : (
+              <form onSubmit={handleSaveWhatsappSettings} className="space-y-4 text-xs">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setWaMode('WA_ME_LINK')}
+                    className={`p-3 rounded-lg border text-left transition-colors ${
+                      waMode === 'WA_ME_LINK'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs">Click-to-Chat (Free)</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">Opens wa.me with prefilled invoice link. Zero setup.</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWaMode('META_CLOUD')}
+                    className={`p-3 rounded-lg border text-left transition-colors ${
+                      waMode === 'META_CLOUD'
+                        ? 'border-emerald-500 bg-emerald-500/10 text-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:bg-muted/40'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs">Meta Cloud API</div>
+                    <div className="text-[11px] opacity-80 mt-0.5">Send directly from app via WhatsApp Business API.</div>
+                  </button>
+                </div>
+
+                {waMode === 'META_CLOUD' && (
+                  <div className="space-y-3 border-t border-border pt-3">
+                    <div>
+                      <label className="font-semibold text-foreground block mb-1">Phone Number ID *</label>
+                      <Input
+                        value={waPhoneNumberId}
+                        onChange={(e) => setWaPhoneNumberId(e.target.value)}
+                        placeholder="e.g. 123456789012345"
+                        className="text-xs font-mono"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="font-semibold text-foreground block mb-1">
+                        Permanent Access Token {waHasSavedToken ? '(Saved · leave blank to keep)' : '*'}
+                      </label>
+                      <Input
+                        type="password"
+                        value={waAccessToken}
+                        onChange={(e) => setWaAccessToken(e.target.value)}
+                        placeholder={waHasSavedToken ? '••••••••••••••' : 'EAAG...'}
+                        className="text-xs font-mono"
+                        required={!waHasSavedToken}
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="font-semibold text-foreground block mb-1">WABA ID (optional)</label>
+                        <Input
+                          value={waBusinessAccountId}
+                          onChange={(e) => setWaBusinessAccountId(e.target.value)}
+                          placeholder="WhatsApp Business Account ID"
+                          className="text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="font-semibold text-foreground block mb-1">Default Country Code</label>
+                        <Input
+                          value={waCountryCode}
+                          onChange={(e) => setWaCountryCode(e.target.value)}
+                          placeholder="91"
+                          className="text-xs font-mono"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                <div className="border-t border-border pt-3 space-y-2">
+                  <label className="font-semibold text-foreground block">Send Test WhatsApp</label>
+                  <div className="flex gap-2">
+                    <Input
+                      value={waTestPhone}
+                      onChange={(e) => setWaTestPhone(e.target.value)}
+                      placeholder="+91 9876543210"
+                      className="text-xs"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={handleSendTestWhatsapp}
+                      disabled={waTesting}
+                      className="shrink-0 text-xs"
+                    >
+                      {waTesting ? 'Sending...' : 'Send Test'}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-border">
+                  <Button type="button" variant="cancel" size="sm" onClick={() => setWaSettingsOpen(false)}>
+                    Close
+                  </Button>
+                  <Button type="submit" variant="save" size="sm" disabled={waSaving}>
+                    {waSaving ? 'Saving...' : 'Save Settings'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

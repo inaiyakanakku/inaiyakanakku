@@ -30,6 +30,10 @@ import {
   QrCode,
   Trash2,
   RotateCcw,
+  Share2,
+  Copy,
+  Check,
+  MessageSquare,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -149,6 +153,23 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [sendingEmail, setSendingEmail] = useState<boolean>(false);
   const [emailSuccess, setEmailSuccess] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+
+  // Share & Collection Portal State
+  const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
+  const [loadingPortalLink, setLoadingPortalLink] = useState<boolean>(false);
+  const [portalLinkData, setPortalLinkData] = useState<{
+    portalUrl: string;
+    whatsappUrl: string;
+    viewCount: number;
+    paymentClaimedAt?: string | null;
+    claimedUtr?: string | null;
+    claimedAmount?: number | null;
+  } | null>(null);
+  const [sharePhone, setSharePhone] = useState<string>(invoice.customer_phone || '');
+  const [shareEmail, setShareEmail] = useState<string>(invoice.customer_email || '');
+  const [shareMessage, setShareMessage] = useState<string>('');
+  const [sendingCollectionChannel, setSendingCollectionChannel] = useState<'EMAIL' | 'WHATSAPP' | null>(null);
+  const [copiedPortalLink, setCopiedPortalLink] = useState<boolean>(false);
 
   // PDF Download State
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
@@ -805,6 +826,95 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     }
   };
 
+  // 5b. Open Share & Collect modal (generates public Invoice Portal URL)
+  const handleOpenShareModal = async () => {
+    setShareModalOpen(true);
+    setLoadingPortalLink(true);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/portal-link`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Company-Id': companyId,
+        },
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || 'Unable to generate portal link');
+      }
+      const d = json.data;
+      setPortalLinkData(d);
+      if (d.customerPhone && !sharePhone) setSharePhone(d.customerPhone);
+      if (d.customerEmail && !shareEmail) setShareEmail(d.customerEmail);
+      const dueAmt = Number(invoice.balance_due ?? invoice.grand_total ?? 0).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+      setShareMessage(
+        `Hello ${invoice.customer_name},\n\nHere is your invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'our team'} for ₹${dueAmt}.\n\nView invoice, download PDF, or pay online via UPI:\n${d.portalUrl}`
+      );
+    } catch (err: any) {
+      notifyError(err?.message || 'Failed to prepare invoice payment link');
+    } finally {
+      setLoadingPortalLink(false);
+    }
+  };
+
+  const handleCopyPortalUrl = () => {
+    if (!portalLinkData?.portalUrl || !navigator.clipboard) return;
+    navigator.clipboard.writeText(portalLinkData.portalUrl).then(() => {
+      setCopiedPortalLink(true);
+      notifySuccess('Invoice portal link copied.');
+      window.setTimeout(() => setCopiedPortalLink(false), 1800);
+    }).catch(() => {});
+  };
+
+  const handleSendCollectionChannel = async (channel: 'WHATSAPP' | 'EMAIL') => {
+    setSendingCollectionChannel(channel);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/send-collection`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'X-Company-Id': companyId,
+        },
+        body: JSON.stringify({
+          channel,
+          phone: sharePhone.trim() || undefined,
+          email: shareEmail.trim() || undefined,
+          customMessage: shareMessage.trim() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json?.error?.message || `Failed to share via ${channel}`);
+      }
+      const d = json.data;
+      if (channel === 'WHATSAPP') {
+        if (d.whatsappSent) {
+          notifySuccess('Payment link sent via WhatsApp Cloud API.');
+        } else if (d.whatsappUrl) {
+          window.open(d.whatsappUrl, '_blank', 'noopener,noreferrer');
+          notifySuccess('Opened WhatsApp click-to-chat with your invoice payment link.');
+        }
+      } else {
+        if (d.emailSent) {
+          notifySuccess(`Payment link email sent to ${shareEmail}.`);
+          setEmailsRefreshSignal((n) => n + 1);
+        } else {
+          notifyError(d.emailError || 'Email delivery reported an error.');
+        }
+      }
+    } catch (err: any) {
+      notifyError(err?.message || `Failed to send ${channel.toLowerCase()} message`);
+    } finally {
+      setSendingCollectionChannel(null);
+    }
+  };
+
   const normalizeLedgerItem = (item: any) => {
     const name = item.productName || item.product_name || item.item_name || item.name || item.description || 'Catalog Item';
     const description = item.description && item.description !== name ? String(item.description) : '';
@@ -997,6 +1107,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             >
               <Download className={`h-3.5 w-3.5 ${downloadingPdf ? 'animate-spin' : ''}`} />
               <span>Download PDF</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleOpenShareModal}
+              className="h-8 px-2.5 text-xs gap-1.5"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              <span>Share &amp; Pay</span>
             </Button>
 
             <Button
@@ -2093,6 +2214,133 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           </div>
         </TabsContent>
       </Tabs>
+
+      {/* ==================================================== */}
+      {/* SHARE & COLLECT PORTAL MODAL */}
+      {/* ==================================================== */}
+      {shareModalOpen && (
+        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div className="flex items-center gap-2">
+                <Share2 className="h-5 w-5 text-primary" />
+                <h3 className="font-bold text-base text-foreground">Share &amp; Collect Payment</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="p-1 hover:bg-muted rounded text-muted-foreground"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {loadingPortalLink ? (
+              <p className="text-xs text-muted-foreground py-6 text-center">Generating secure customer portal link...</p>
+            ) : portalLinkData ? (
+              <div className="space-y-4 text-xs">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="font-semibold text-foreground">Customer Invoice Portal Link</label>
+                    <span className="text-[11px] text-muted-foreground">
+                      Viewed {portalLinkData.viewCount} {portalLinkData.viewCount === 1 ? 'time' : 'times'}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={portalLinkData.portalUrl}
+                      className="text-xs font-mono"
+                    />
+                    <Button type="button" variant="outline" size="sm" onClick={handleCopyPortalUrl} className="shrink-0 gap-1">
+                      {copiedPortalLink ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                      <span>{copiedPortalLink ? 'Copied' : 'Copy'}</span>
+                    </Button>
+                    <a
+                      href={portalLinkData.portalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center h-8 px-2.5 rounded-md border border-border hover:bg-muted text-foreground"
+                      title="Open Customer Portal"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                </div>
+
+                {portalLinkData.paymentClaimedAt && portalLinkData.claimedUtr && (
+                  <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-100 flex items-center gap-2">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Customer reported payment: <strong>{portalLinkData.claimedUtr}</strong> (₹
+                      {Number(portalLinkData.claimedAmount || 0).toLocaleString('en-IN')})
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="font-semibold text-foreground block mb-1">WhatsApp Number</label>
+                    <Input
+                      value={sharePhone}
+                      onChange={(e) => setSharePhone(e.target.value)}
+                      placeholder="+91 9876543210"
+                      className="text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="font-semibold text-foreground block mb-1">Customer Email</label>
+                    <Input
+                      type="email"
+                      value={shareEmail}
+                      onChange={(e) => setShareEmail(e.target.value)}
+                      placeholder="customer@example.com"
+                      className="text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="font-semibold text-foreground block mb-1">Collection Message</label>
+                  <textarea
+                    rows={4}
+                    value={shareMessage}
+                    onChange={(e) => setShareMessage(e.target.value)}
+                    className="w-full border border-border rounded-lg p-2.5 text-xs bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-border">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleSendCollectionChannel('EMAIL')}
+                    disabled={Boolean(sendingCollectionChannel) || !shareEmail.trim()}
+                    className="text-xs gap-1.5"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>{sendingCollectionChannel === 'EMAIL' ? 'Sending Email...' : 'Send Email Link'}</span>
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="save"
+                    size="sm"
+                    onClick={() => handleSendCollectionChannel('WHATSAPP')}
+                    disabled={Boolean(sendingCollectionChannel) || !sharePhone.trim()}
+                    className="text-xs gap-1.5"
+                  >
+                    <MessageSquare className="h-3.5 w-3.5" />
+                    <span>{sendingCollectionChannel === 'WHATSAPP' ? 'Sending...' : 'Send WhatsApp'}</span>
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-rose-600 py-4 text-center">Unable to generate portal link.</p>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ==================================================== */}
       {/* EMAIL INVOICE MODAL */}
