@@ -181,14 +181,14 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
       if (res.ok && json.data) {
         setFields(json.data.fields || []);
         setFieldValues(json.data.values || {});
-        if (json.data.recordLabel && !selectedRecordLabel) {
-          setSelectedRecordLabel(json.data.recordLabel);
+        if (json.data.recordLabel) {
+          setSelectedRecordLabel((prev) => prev || json.data.recordLabel);
         }
       }
     } catch {
       // Soft fallback
     }
-  }, [token, companyId, selectedSourceType, selectedSourceId, selectedModuleId, selectedRecordLabel, headers]);
+  }, [token, companyId, selectedSourceType, selectedSourceId, selectedModuleId, headers]);
 
   useEffect(() => {
     fetchReminders();

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -101,6 +101,13 @@ export function NotificationsRemindersView({
   const [checkingUsage, setCheckingUsage] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
 
+  // Store callback props in refs so parent inline re-renders never re-trigger data fetches
+  const onNotificationsSyncedRef = useRef(onNotificationsSynced);
+  onNotificationsSyncedRef.current = onNotificationsSynced;
+  const showToastRef = useRef(showToast);
+  showToastRef.current = showToast;
+  const hasLoadedRef = useRef(false);
+
   const headers = useMemo(
     () => ({
       'Content-Type': 'application/json',
@@ -110,32 +117,38 @@ export function NotificationsRemindersView({
     [token, companyId]
   );
 
-  const loadAll = useCallback(async () => {
-    if (!token || !companyId) return;
-    setLoading(true);
-    try {
-      const [notifRes, remRes] = await Promise.all([
-        fetch('/api/v1/notifications', { headers }),
-        fetch('/api/v1/notifications/reminders', { headers }),
-      ]);
-      const [notifJson, remJson] = await Promise.all([notifRes.json(), remRes.json()]);
-      if (notifRes.ok && notifJson.data) {
-        setNotifications(notifJson.data.notifications || []);
-        setUnreadCount(notifJson.data.unreadCount || 0);
-        setUsageSummary(notifJson.data.usageSummary || []);
+  const loadAll = useCallback(
+    async (silent = false) => {
+      if (!token || !companyId) return;
+      if (!silent && !hasLoadedRef.current) {
+        setLoading(true);
       }
-      if (remRes.ok && Array.isArray(remJson.data)) {
-        setReminders(remJson.data);
+      try {
+        const [notifRes, remRes] = await Promise.all([
+          fetch('/api/v1/notifications', { headers }),
+          fetch('/api/v1/notifications/reminders', { headers }),
+        ]);
+        const [notifJson, remJson] = await Promise.all([notifRes.json(), remRes.json()]);
+        if (notifRes.ok && notifJson.data) {
+          setNotifications(notifJson.data.notifications || []);
+          setUnreadCount(notifJson.data.unreadCount || 0);
+          setUsageSummary(notifJson.data.usageSummary || []);
+        }
+        if (remRes.ok && Array.isArray(remJson.data)) {
+          setReminders(remJson.data);
+        }
+        hasLoadedRef.current = true;
+      } catch (err) {
+        console.error('Failed to load notifications & reminders:', err);
+      } finally {
+        setLoading(false);
       }
-      onNotificationsSynced?.();
-    } catch (err) {
-      console.error('Failed to load notifications & reminders:', err);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, companyId, headers, onNotificationsSynced]);
+    },
+    [token, companyId, headers]
+  );
 
   useEffect(() => {
+    hasLoadedRef.current = false;
     loadAll();
   }, [loadAll]);
 
@@ -145,17 +158,18 @@ export function NotificationsRemindersView({
       const res = await fetch('/api/v1/notifications/check-usage', { method: 'POST', headers });
       const json = await res.json();
       if (res.ok) {
-        await loadAll();
+        await loadAll(true);
+        onNotificationsSyncedRef.current?.();
         const alertsCreated = json.data?.insertedAlerts?.length || 0;
         const dueCreated = json.data?.triggeredReminders?.length || 0;
-        showToast?.(
+        showToastRef.current?.(
           alertsCreated || dueCreated
             ? `Synced ${alertsCreated} usage alert(s) and ${dueCreated} due reminder(s).`
             : 'Usage thresholds (80% / 90% / 95% / 100%) & reminders are up to date.'
         );
       }
     } catch {
-      showToast?.('Could not refresh usage alerts.', true);
+      showToastRef.current?.('Could not refresh usage alerts.', true);
     } finally {
       setCheckingUsage(false);
     }
@@ -166,7 +180,7 @@ export function NotificationsRemindersView({
       await fetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH', headers });
       setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
       setUnreadCount((c) => Math.max(0, c - 1));
-      onNotificationsSynced?.();
+      onNotificationsSyncedRef.current?.();
     } catch {
       // ignore
     }
@@ -177,10 +191,10 @@ export function NotificationsRemindersView({
       await fetch('/api/v1/notifications/mark-all-read', { method: 'POST', headers });
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadCount(0);
-      onNotificationsSynced?.();
-      showToast?.('All notifications marked as read.');
+      onNotificationsSyncedRef.current?.();
+      showToastRef.current?.('All notifications marked as read.');
     } catch {
-      showToast?.('Failed to mark all as read.', true);
+      showToastRef.current?.('Failed to mark all as read.', true);
     }
   };
 
@@ -195,11 +209,12 @@ export function NotificationsRemindersView({
         body: JSON.stringify(payload),
       });
       if (res.ok) {
-        await loadAll();
-        showToast?.(payload.status === 'COMPLETED' ? 'Reminder completed.' : 'Reminder updated.');
+        await loadAll(true);
+        onNotificationsSyncedRef.current?.();
+        showToastRef.current?.(payload.status === 'COMPLETED' ? 'Reminder completed.' : 'Reminder updated.');
       }
     } catch {
-      showToast?.('Failed to update reminder.', true);
+      showToastRef.current?.('Failed to update reminder.', true);
     }
   };
 
@@ -208,11 +223,11 @@ export function NotificationsRemindersView({
       const res = await fetch(`/api/v1/notifications/reminders/${id}`, { method: 'DELETE', headers });
       if (res.ok) {
         setReminders((prev) => prev.filter((r) => r.id !== id));
-        onNotificationsSynced?.();
-        showToast?.('Reminder deleted.');
+        onNotificationsSyncedRef.current?.();
+        showToastRef.current?.('Reminder deleted.');
       }
     } catch {
-      showToast?.('Failed to delete reminder.', true);
+      showToastRef.current?.('Failed to delete reminder.', true);
     }
   };
 
@@ -371,8 +386,9 @@ export function NotificationsRemindersView({
               defaultOpenComposer
               onReminderCreated={() => {
                 setShowComposer(false);
-                loadAll();
-                showToast?.('Record reminder saved!');
+                loadAll(true);
+                onNotificationsSyncedRef.current?.();
+                showToastRef.current?.('Record reminder saved!');
               }}
             />
           )}
