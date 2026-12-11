@@ -2218,23 +2218,46 @@ export function SettingsView({
       case 'data_import':
       case 'data_export':
       case 'audit':
-      case 'recycle_bin':
+      case 'recycle_bin': {
+        const sectionHeaderMap: Record<
+          'data_import' | 'data_export' | 'audit' | 'recycle_bin',
+          { title: string; subtitle: string; Icon: React.ComponentType<{ className?: string }> }
+        > = {
+          data_import: {
+            title: 'Import Data',
+            subtitle: 'Upload CSV or Excel (.xlsx) records with smart field mapping.',
+            Icon: Upload,
+          },
+          data_export: {
+            title: 'Export Data',
+            subtitle: 'Download company datasets in CSV, Excel (.xlsx), or JSON format.',
+            Icon: Download,
+          },
+          audit: {
+            title: 'Audit Log',
+            subtitle: `Immutable activity and security trail for ${activeCompany?.displayName || 'your organization'}.`,
+            Icon: ShieldCheck,
+          },
+          recycle_bin: {
+            title: 'Recycle Bin',
+            subtitle: 'Restore deleted records or remove them permanently.',
+            Icon: Trash2,
+          },
+        };
+        const meta = sectionHeaderMap[currentSection];
+        const HeaderIcon = meta.Icon;
+
         return (
           <div className="shrink-0 bg-background/95 backdrop-blur-xs border-b border-border px-4 sm:px-6 lg:px-8 py-4 z-20 shadow-2xs">
             <div className="max-w-6xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
                 <div className="flex items-center gap-2.5">
                   <div className="p-2 bg-violet-500/10 text-violet-600 dark:text-violet-400 rounded-lg">
-                    <Database className="h-5 w-5" />
+                    <HeaderIcon className="h-5 w-5" />
                   </div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground">Data Administration</h1>
-                  <Badge tone="outline" className="font-mono text-xs bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-400 border-violet-200/60 dark:border-violet-800/40">
-                    Import &bull; Export &bull; Audit &bull; Recycle Bin
-                  </Badge>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">{meta.title}</h1>
                 </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Import CSV or Excel (.xlsx) records with smart field mapping, export datasets, and inspect immutable audit logs for {activeCompany?.displayName}.
-                </p>
+                <p className="text-xs text-muted-foreground mt-0.5">{meta.subtitle}</p>
               </div>
 
               {currentSection === 'audit' && onRefreshAudit && (
@@ -2248,6 +2271,7 @@ export function SettingsView({
             </div>
           </div>
         );
+      }
 
       default:
         return null;

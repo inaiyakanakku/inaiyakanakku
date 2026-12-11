@@ -7926,6 +7926,11 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Local vs. Production Isolation**: Separated `.env` from production credentials (`.env.production.local`, gitignored) so `npm run dev` / `npm run migrate` target a dedicated local Homebrew PostgreSQL 17 database (`postgres://sundarracer@127.0.0.1:5432/inaiya_kanakku_local?sslmode=disable`) instead of remote Prisma Postgres (`db.prisma.io`).
 - **Loopback SSL Auto-Disable ([`connection.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/db/connection.js#L27-L56))**: Updated `buildPoolConfig(connectionString)` to disable TLS (`ssl: false`) when `sslmode=disable` is present or when `hostname` is `localhost`, `127.0.0.1`, or `::1` without an explicit `sslmode`, preventing *"The server does not support SSL connections"* on local PostgreSQL while preserving TLS for remote Postgres providers.
 
+---
+
+## 141. Data Administration Subpage Dynamic Headers (`SettingsView.tsx`)
+- **Fix ([`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx#L2218-L2268))**: Replaced the shared static `"Data Administration"` header (`Import • Export • Audit • Recycle Bin` pill) on `data_import`, `data_export`, `audit`, and `recycle_bin` with a uniform per-section metadata map displaying each page's own heading, icon, and 1-line description (`Import Data`, `Export Data`, `Audit Log`, `Recycle Bin`).
+
 
 
 
