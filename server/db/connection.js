@@ -26,6 +26,20 @@ let dbInstance = null;
 
 export function buildPoolConfig(connectionString) {
   const strictSsl = process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true';
+  let useSsl = true;
+  if (connectionString) {
+    try {
+      const parsed = new URL(connectionString);
+      const sslMode = (parsed.searchParams.get('sslmode') || '').toLowerCase();
+      const host = (parsed.hostname || '').toLowerCase();
+      const isLoopback = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+      if (sslMode === 'disable' || (isLoopback && !sslMode)) {
+        useSsl = false;
+      }
+    } catch {
+      // Preserve TLS by default if URL parsing fails
+    }
+  }
   return {
     connectionString,
     max: Math.max(2, Number(process.env.DB_POOL_MAX) || 20),
@@ -34,7 +48,9 @@ export function buildPoolConfig(connectionString) {
     connectionTimeoutMillis: Math.max(1000, Number(process.env.DB_POOL_CONN_TIMEOUT_MS) || 5_000),
     statement_timeout: Math.max(1000, Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 30_000),
     query_timeout: Math.max(1000, Number(process.env.DB_QUERY_TIMEOUT_MS) || 30_000),
-    ssl: process.env.PGSSL_CA
+    ssl: !useSsl
+      ? false
+      : process.env.PGSSL_CA
       ? { rejectUnauthorized: true, ca: process.env.PGSSL_CA }
       : { rejectUnauthorized: strictSsl },
   };
