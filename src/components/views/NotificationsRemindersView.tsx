@@ -9,8 +9,10 @@ import {
   Clock,
   ExternalLink,
   Gauge,
+  Play,
   Plus,
   RefreshCw,
+  ServerCog,
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -91,7 +93,7 @@ export function NotificationsRemindersView({
   onNotificationsSynced,
   showToast,
 }: NotificationsRemindersViewProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'reminders' | 'notifications'>(initialSubView);
+  const [activeSubTab, setActiveSubTab] = useState<'reminders' | 'notifications' | 'scheduler'>(initialSubView);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'USAGE_ALERT' | 'REMINDER' | 'SYSTEM'>('ALL');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [reminders, setReminders] = useState<RecordReminderItem[]>([]);
@@ -100,6 +102,9 @@ export function NotificationsRemindersView({
   const [loading, setLoading] = useState(true);
   const [checkingUsage, setCheckingUsage] = useState(false);
   const [showComposer, setShowComposer] = useState(false);
+  const [schedulerStatus, setSchedulerStatus] = useState<any>(null);
+  const [loadingScheduler, setLoadingScheduler] = useState(false);
+  const [runningJobs, setRunningJobs] = useState(false);
 
   // Store callback props in refs so parent inline re-renders never re-trigger data fetches
   const onNotificationsSyncedRef = useRef(onNotificationsSynced);
@@ -151,6 +156,50 @@ export function NotificationsRemindersView({
     hasLoadedRef.current = false;
     loadAll();
   }, [loadAll]);
+
+  const loadSchedulerStatus = useCallback(async () => {
+    if (!token || !companyId) return;
+    setLoadingScheduler(true);
+    try {
+      const res = await fetch('/api/v1/scheduler/status', { headers });
+      const json = await res.json();
+      if (res.ok && json.data) {
+        setSchedulerStatus(json.data);
+      }
+    } catch {
+      // Optional
+    } finally {
+      setLoadingScheduler(false);
+    }
+  }, [token, companyId, headers]);
+
+  useEffect(() => {
+    if (activeSubTab === 'scheduler') {
+      loadSchedulerStatus();
+    }
+  }, [activeSubTab, loadSchedulerStatus]);
+
+  const handleRunSchedulerNow = async () => {
+    setRunningJobs(true);
+    try {
+      const res = await fetch('/api/v1/scheduler/run', { method: 'POST', headers });
+      const json = await res.json();
+      if (res.ok) {
+        await Promise.all([loadAll(true), loadSchedulerStatus()]);
+        onNotificationsSyncedRef.current?.();
+        const s = json.data?.summary || {};
+        showToastRef.current?.(
+          `Jobs complete: ${s.dueRemindersTriggered || 0} reminders, ${s.overdueInvoicesMarked || 0} overdue invoices, ${s.scheduledWorkflowsRun || 0} workflows.`
+        );
+      } else {
+        showToastRef.current?.(json.error?.message || 'Failed to run scheduled jobs.', true);
+      }
+    } catch {
+      showToastRef.current?.('Failed to run scheduled jobs.', true);
+    } finally {
+      setRunningJobs(false);
+    }
+  };
 
   const handleCheckUsageNow = async () => {
     setCheckingUsage(true);
@@ -363,7 +412,10 @@ export function NotificationsRemindersView({
       )}
 
       {/* Sub-navigation Tabs */}
-      <Tabs value={activeSubTab} onValueChange={(v) => setActiveSubTab(v as 'reminders' | 'notifications')}>
+      <Tabs
+        value={activeSubTab}
+        onValueChange={(v) => setActiveSubTab(v as 'reminders' | 'notifications' | 'scheduler')}
+      >
         <TabsList>
           <TabsTrigger value="reminders" className="gap-1.5 text-xs">
             <BellRing className="h-3.5 w-3.5" />
@@ -372,6 +424,10 @@ export function NotificationsRemindersView({
           <TabsTrigger value="notifications" className="gap-1.5 text-xs">
             <Bell className="h-3.5 w-3.5" />
             All Notifications ({notifications.length})
+          </TabsTrigger>
+          <TabsTrigger value="scheduler" className="gap-1.5 text-xs">
+            <ServerCog className="h-3.5 w-3.5" />
+            Background Scheduler
           </TabsTrigger>
         </TabsList>
       </Tabs>
@@ -662,6 +718,100 @@ export function NotificationsRemindersView({
                 );
               })}
             </div>
+          )}
+        </div>
+      )}
+
+      {activeSubTab === 'scheduler' && (
+        <div className="bg-card border border-border rounded-2xl p-5 space-y-4 shadow-2xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+                <ServerCog className="h-4 w-4 text-primary" />
+                Scheduled Background Execution
+              </h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Automatically processes due record reminders (in-app &amp; email), 80–100% usage alerts, overdue invoice flags, scheduled cron workflows, queued emails, and outbox jobs.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <Badge tone={schedulerStatus?.stats?.workerRunning ? 'success' : 'info'} className="text-[10px]">
+                {schedulerStatus?.stats?.workerRunning ? 'In-Process Worker Active' : 'Vercel Cron + API Ready'}
+              </Badge>
+              <Button
+                type="button"
+                size="sm"
+                variant="primary"
+                disabled={runningJobs}
+                onClick={handleRunSchedulerNow}
+                className="h-8 text-xs gap-1.5"
+              >
+                <Play className="h-3.5 w-3.5" />
+                {runningJobs ? 'Running...' : 'Run Jobs Now'}
+              </Button>
+            </div>
+          </div>
+
+          {loadingScheduler && !schedulerStatus ? (
+            <div className="text-xs text-muted-foreground py-4">Loading scheduler status...</div>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                {[
+                  { label: 'Cron Workflows', val: schedulerStatus?.counts?.activeScheduledWorkflows ?? 0 },
+                  { label: 'Pending Reminders', val: schedulerStatus?.counts?.pendingReminders ?? 0 },
+                  { label: 'Due Reminders', val: schedulerStatus?.counts?.triggeredReminders ?? 0 },
+                  { label: 'Overdue Candidates', val: schedulerStatus?.counts?.overdueInvoicesPendingMark ?? 0 },
+                  { label: 'Queued Emails', val: schedulerStatus?.counts?.queuedEmails ?? 0 },
+                  { label: 'Outbox Backlog', val: schedulerStatus?.counts?.pendingOutboxEvents ?? 0 },
+                ].map((c) => (
+                  <div key={c.label} className="rounded-xl border border-border/70 bg-muted/20 p-3">
+                    <div className="text-[11px] text-muted-foreground">{c.label}</div>
+                    <div className="text-base font-bold font-mono text-foreground mt-0.5">{c.val}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-foreground">Recent Execution Runs</div>
+                {Array.isArray(schedulerStatus?.recentRuns) && schedulerStatus.recentRuns.length > 0 ? (
+                  <div className="divide-y divide-border/70 border border-border rounded-xl overflow-hidden text-xs">
+                    {schedulerStatus.recentRuns.map((run: any) => (
+                      <div key={run.id} className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-foreground">{run.trigger_source}</span>
+                            <Badge
+                              tone={run.status === 'COMPLETED' ? 'success' : run.status === 'FAILED' ? 'destructive' : 'warning'}
+                              className="text-[10px]"
+                            >
+                              {run.status}
+                            </Badge>
+                            {run.duration_ms != null && (
+                              <span className="text-[10px] font-mono text-muted-foreground">{run.duration_ms}ms</span>
+                            )}
+                          </div>
+                          {run.summary_json && (
+                            <div className="text-[11px] text-muted-foreground font-mono">
+                              reminders: {run.summary_json.dueRemindersTriggered ?? 0} · emails:{' '}
+                              {run.summary_json.reminderEmailsSent ?? 0} · overdue:{' '}
+                              {run.summary_json.overdueInvoicesMarked ?? 0} · workflows:{' '}
+                              {run.summary_json.scheduledWorkflowsRun ?? 0} · alerts:{' '}
+                              {run.summary_json.usageAlertsCreated ?? 0}
+                            </div>
+                          )}
+                        </div>
+                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                          {new Date(run.started_at).toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-xs text-muted-foreground">No scheduled runs recorded yet. Click Run Jobs Now to test immediately.</div>
+                )}
+              </div>
+            </>
           )}
         </div>
       )}

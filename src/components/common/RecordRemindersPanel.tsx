@@ -126,6 +126,8 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
   const [messageTemplate, setMessageTemplate] = useState('');
   const [schedulePreset, setSchedulePreset] = useState<'NOW' | '1H' | 'TOMORROW' | 'CUSTOM'>('NOW');
   const [customRemindAt, setCustomRemindAt] = useState(() => toLocalDatetimeInput(new Date()));
+  const [notifyEmail, setNotifyEmail] = useState(false);
+  const [notifyEmailTo, setNotifyEmailTo] = useState('');
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -283,6 +285,8 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
           messageTemplate: messageTemplate.trim(),
           remindAt: resolveRemindAtIso(),
           recordFields: fieldValues,
+          notifyEmail,
+          notifyEmailTo: notifyEmailTo.trim() || null,
         }),
       });
       const json = await res.json();
@@ -290,6 +294,8 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
 
       setTitle('');
       setMessageTemplate('');
+      setNotifyEmail(false);
+      setNotifyEmailTo('');
       if (!allowRecordPicker) setComposerOpen(false);
       await fetchReminders();
       onReminderCreated?.(json.data);
@@ -570,6 +576,28 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
               {statusError}
             </div>
           )}
+
+          {/* Optional Email Alert Toggle when Reminder becomes Due */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-1">
+            <label className="inline-flex items-center gap-2 text-[11px] font-medium text-foreground cursor-pointer">
+              <input
+                type="checkbox"
+                checked={notifyEmail}
+                onChange={(e) => setNotifyEmail(e.target.checked)}
+                className="rounded border-border"
+              />
+              Also send email alert in background when due
+            </label>
+            {notifyEmail && (
+              <Input
+                type="email"
+                value={notifyEmailTo}
+                onChange={(e) => setNotifyEmailTo(e.target.value)}
+                placeholder="Optional recipient email (defaults to your account email)"
+                className="h-7 text-[11px] font-mono bg-background sm:max-w-xs"
+              />
+            )}
+          </div>
 
           <div className="flex items-center justify-end gap-2">
             <Button type="submit" size="sm" variant="save" disabled={saving} className="h-8 text-xs gap-1.5">

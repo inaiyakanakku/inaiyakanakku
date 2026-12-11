@@ -2,6 +2,10 @@ import { getDb, closeDb } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { ensureMonthlyPartitions } from './services/partitionManager.js';
 import { startOutboxWorker, stopOutboxWorker } from './services/outboxService.js';
+import {
+  startScheduledBackgroundWorker,
+  stopScheduledBackgroundWorker,
+} from './services/schedulerService.js';
 import { closePdfWorkerPool } from './services/pdfWorkerPool.js';
 import { createApp } from './app.js';
 
@@ -21,6 +25,9 @@ async function bootstrap() {
 
   if (process.env.DISABLE_OUTBOX_WORKER !== 'true') {
     startOutboxWorker(db);
+  }
+  if (process.env.DISABLE_SCHEDULED_WORKER !== 'true') {
+    startScheduledBackgroundWorker(db);
   }
 
   const server = app.listen(PORT, () => {
@@ -48,6 +55,7 @@ async function bootstrap() {
 
     server.close(async () => {
       console.log('[Server] HTTP server stopped accepting new connections.');
+      await stopScheduledBackgroundWorker();
       await stopOutboxWorker();
       await closePdfWorkerPool();
       await closeDb();

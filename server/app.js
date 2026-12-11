@@ -45,6 +45,7 @@ import { createSalesPersonsRouter } from './routes/sales_persons.js';
 import { createSavedViewsRouter } from './routes/saved_views.js';
 import { createCustomizationTransfersRouter } from './routes/customizationTransfers.js';
 import { createBillingRouter } from './routes/billing.js';
+import { createCronInternalRouter, createSchedulerRouter } from './routes/scheduler.js';
 
 export function createApp(db, options = {}) {
   const app = express();
@@ -349,6 +350,8 @@ export function createApp(db, options = {}) {
   app.use('/api/v1/saved-views', createSavedViewsRouter(db, authenticate));
   app.use('/api/v1/customization-transfers', createCustomizationTransfersRouter(db, authenticate));
   app.use('/api/v1/billing', createBillingRouter(db, authenticate));
+  app.use('/api/v1/internal/cron', createCronInternalRouter(db, authenticate));
+  app.use('/api/v1/scheduler', createSchedulerRouter(db, authenticate));
 
   // 404 Handler for undefined API routes
   app.use('/api', (req, res) => {

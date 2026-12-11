@@ -2308,12 +2308,15 @@ export function createNotificationsRouter(db, authenticate) {
       };
       const recordLabel = String(body.recordLabel || fieldInfo.recordLabel || '').trim() || null;
       const renderedMessage = renderReminderMessage(messageTemplate, mergedValues);
+      const notifyEmail = Boolean(body.notifyEmail);
+      const notifyEmailTo = body.notifyEmailTo ? String(body.notifyEmailTo).trim() : null;
 
       const insRes = await db.query(
         `INSERT INTO record_reminders (
            company_id, user_id, source_type, source_id, module_id, record_label,
-           title, message_template, rendered_message, remind_at, status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING')
+           title, message_template, rendered_message, remind_at, status,
+           notify_email, notify_email_to
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING', $11, $12)
          RETURNING *;`,
         [
           companyId,
@@ -2326,6 +2329,8 @@ export function createNotificationsRouter(db, authenticate) {
           messageTemplate,
           renderedMessage,
           remindAtDate.toISOString(),
+          notifyEmail,
+          notifyEmailTo,
         ]
       );
 
