@@ -30,3 +30,9 @@ Apply the principles documented in `MD/SYSTEM_DESIGN_CONCEPTS.md` (and activate 
 ## Frontend React Effect & Mount Stability Standard
 
 - **Never Put Callback Props in Fetch/Sync Effect Dependencies**: Never include unstable callback props (`showToast`, `onChanged`, `onSynced`, `onModeChange`, `onDirtyChange`) or fetched state labels in `useEffect` / `useCallback` dependency arrays that trigger data loading or parent state updates. Store callback props in `useRef` (e.g. `const showToastRef = useRef(showToast); showToastRef.current = showToast;`), memoize shared handlers in `App.tsx` with `useCallback`, and verify new data-fetching components with jsdom mount tests (`tests/ui_mount_stability.test.tsx`) confirming bounded `fetch` counts across parent re-renders.
+
+## UI Simplicity & Anti-Clutter Design Standard
+
+- **Keep Screens Minimal, Calm, and Single-Focus**: Avoid multi-panel card clutter, decorative badge pills in headers, and wordy instructional paragraphs. Keep settings and utility pages in a clean single-column flow (`max-w-3xl`/`4xl`) whenever a 2-column split isn't strictly needed.
+- **Never Duplicate Information on the Same Screen**: Show each metric, allowance, or status once (e.g., do not display quota bars at the top AND repeat the same numbers in summary cards below).
+- **Use Progressive Disclosure**: Keep only primary inputs visible by default; tuck secondary/technical controls (SMTP host/port, webhooks, tracking toggles, add-on request drawers) behind clean toggles or collapsible `<details>` disclosures.

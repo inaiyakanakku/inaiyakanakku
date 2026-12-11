@@ -2073,13 +2073,10 @@ export function SettingsView({
                   <div className="p-2 bg-primary/10 text-primary rounded-lg">
                     <Mail className="h-5 w-5" />
                   </div>
-                  <h1 className="text-xl font-bold tracking-tight text-foreground">Email &amp; SMTP Delivery</h1>
-                  <Badge tone="outline" className="font-mono text-xs bg-primary/5 text-primary border-primary/20">
-                    Gmail SMTP / Brevo / Tracking
-                  </Badge>
+                  <h1 className="text-xl font-bold tracking-tight text-foreground">Email Settings</h1>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure free outbound email (Gmail App Password, Brevo Free, or Resend) with Open, Click, and Hard/Soft Bounce tracking.
+                  Connect your sender inbox and manage your daily sending limit.
                 </p>
               </div>
             </div>

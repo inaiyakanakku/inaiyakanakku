@@ -7898,6 +7898,12 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Root Cause**: Inside [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx), `handleNotify` previously used a synchronous sentinel (`let added = false; setToasts((prev) => { added = true; ... }); if (!added) return; setTimeout(...)`). Because React 19 defers state updater execution until commit, `added` remained `false` synchronously, causing `setTimeout` to never schedule and leaving floating toasts (`Invoice document ready for download/print!`, etc.) pinned until manually dismissed.
 - **Fix ([`ToastHost.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/ToastHost.tsx), [`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**: Extracted `<GlobalToastHost />` scheduling one tracked `setTimeout` per toast inside a post-commit `useEffect([toasts])` (`3500ms` success/info, `4500ms` warning/error) with automatic cleanup on manual close or unmount. Verified with React 19 `jsdom` fake-timer test in [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx).
 
+---
+
+## 138. Minimal Email Settings Layout & UI Simplicity Standard (`GEMINI.md`)
+- **Workspace Standard ([`GEMINI.md`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/GEMINI.md))**: Added **UI Simplicity & Anti-Clutter Design Standard** requiring single-focus calm layouts, zero duplicate metrics/status banners on the same screen, concise copy, and progressive disclosure (`<details>` / expandable drawers) for secondary technical options.
+- **Email Settings Simplification ([`EmailSettingsSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/EmailSettingsSection.tsx), [`SettingsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SettingsView.tsx))**: Consolidated 6 cluttered cards into a calm `max-w-3xl` 2-card flow (`Sender Inbox` with compact inline status, delivery toggle, inline test bar, and collapsed tracking/webhook disclosure; plus a single `Daily Email Limit` progress card with an on-demand `Request Extra Limit` drawer).
+
 
 
 
