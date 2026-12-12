@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
+  Cpu,
   RefreshCw,
   Search,
   ShieldCheck,
+  User as UserIcon,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -666,7 +668,14 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
                             onClick={() => setExpandedId(isExpanded ? null : evt.id)}
                             className="flex-1 min-w-0 leading-relaxed text-foreground cursor-pointer"
                           >
-                            <span className="font-medium text-foreground">{actorLabel}</span>{' '}
+                            <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                              {isSystem ? (
+                                <Cpu className="h-3.5 w-3.5 text-muted-foreground inline shrink-0" />
+                              ) : (
+                                <UserIcon className="h-3.5 w-3.5 text-muted-foreground inline shrink-0" />
+                              )}
+                              <span>{actorLabel}</span>
+                            </span>{' '}
                             <span className="text-muted-foreground">{verb}</span>{' '}
                             <span className="text-foreground">{moduleLabel}</span>
                             {recordName && (
