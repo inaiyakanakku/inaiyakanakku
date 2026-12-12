@@ -2,12 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   RefreshCw,
   Search,
   ShieldCheck,
-  User as UserIcon,
-  Cpu,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -22,6 +19,8 @@ export interface AuditEventRow {
   action: string;
   target_type: string;
   target_id?: string | null;
+  target_label?: string | null;
+  target_route_id?: string | null;
   details?: Record<string, any> | string | null;
   ip_address?: string | null;
   occurred_at: string;
@@ -117,7 +116,16 @@ const TARGET_LABEL_MAP: Record<string, string> = {
   session: 'Session',
   saas_coupon: 'Coupon',
   company_subscription: 'Subscription',
+  subscription: 'Subscription',
 };
+
+const PLAN_LABEL_MAP: Record<string, string> = {
+  starter: 'Free Plan',
+  growth: 'Growth Plan',
+  enterprise: 'Enterprise Plan',
+};
+
+const OPAQUE_UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const TARGET_HASH_ROUTE_MAP: Record<string, string> = {
   invoice: 'invoices',
@@ -153,50 +161,59 @@ function parseDetailsObj(raw: AuditEventRow['details']): Record<string, any> {
   return typeof raw === 'object' ? raw : {};
 }
 
-function getVerbMeta(actionRaw: string): { verb: string; preposition: string; dotClass: string } {
+function getVerbMeta(actionRaw: string): { verb: string; preposition: string } {
   const act = String(actionRaw || '').toUpperCase();
   if (act === 'AUTH_LOGIN' || act === 'AUTH_OIDC_LOGIN') {
-    return { verb: 'Logged in to', preposition: '', dotClass: 'bg-amber-500' };
+    return { verb: 'Logged in to', preposition: '' };
   }
   if (act === 'AUTH_LOGOUT') {
-    return { verb: 'Signed out of', preposition: '', dotClass: 'bg-slate-400' };
+    return { verb: 'Signed out of', preposition: '' };
   }
   if (act === 'AUTH_REGISTER') {
-    return { verb: 'Registered', preposition: '', dotClass: 'bg-emerald-500' };
+    return { verb: 'Registered', preposition: '' };
   }
   if (act.includes('RESTORE')) {
-    return { verb: 'Restored', preposition: 'named', dotClass: 'bg-emerald-500' };
+    return { verb: 'Restored', preposition: 'named' };
   }
   if (act.includes('DELETE') || act.includes('ARCHIVE') || act.includes('CANCEL') || act.includes('PURGE')) {
-    return { verb: act.includes('ARCHIVE') ? 'Archived' : 'Deleted', preposition: 'named', dotClass: 'bg-rose-500' };
+    return { verb: act.includes('ARCHIVE') ? 'Archived' : 'Deleted', preposition: 'named' };
   }
   if (act.includes('SENT') || act.includes('SEND') || act.includes('DISPATCH')) {
-    return { verb: 'Dispatched', preposition: 'for', dotClass: 'bg-violet-500' };
+    return { verb: 'Dispatched', preposition: 'for' };
   }
   if (act.includes('EXECUTE') || act.includes('RUN') || act.includes('COMPLETE') || act.includes('PROCESS')) {
-    return { verb: act.includes('COMPLETE') ? 'Completed' : 'Executed', preposition: 'named', dotClass: 'bg-violet-500' };
+    return { verb: act.includes('COMPLETE') ? 'Completed' : 'Executed', preposition: 'named' };
   }
   if (act.includes('CREATE') || act.includes('ISSUE') || act.includes('ADDED') || act.includes('GENERATE')) {
-    return { verb: 'Created', preposition: 'named', dotClass: 'bg-emerald-500' };
+    return { verb: 'Created', preposition: 'named' };
   }
   if (act.includes('EXPORT')) {
-    return { verb: 'Exported', preposition: 'from', dotClass: 'bg-sky-500' };
+    return { verb: 'Exported', preposition: 'from' };
   }
   if (act.includes('IMPORT')) {
-    return { verb: 'Imported', preposition: 'into', dotClass: 'bg-sky-500' };
+    return { verb: 'Imported', preposition: 'into' };
   }
   if (act.includes('UPDATE') || act.includes('EDIT') || act.includes('CHANGE') || act.includes('SWITCH') || act.includes('STATUS')) {
-    return { verb: 'Updated', preposition: 'named', dotClass: 'bg-blue-500' };
+    return { verb: 'Updated', preposition: 'named' };
   }
   const readable = act.replace(/_/g, ' ').toLowerCase();
   return {
     verb: readable.charAt(0).toUpperCase() + readable.slice(1),
     preposition: 'on',
-    dotClass: 'bg-slate-400',
   };
 }
 
 function extractRecordName(evt: AuditEventRow, details: Record<string, any>): string {
+  if (evt.target_label && String(evt.target_label).trim() !== '') {
+    return String(evt.target_label).trim();
+  }
+  const rawPlan = String(details.planId || details.plan_id || '').trim().toLowerCase();
+  if (details.planName && String(details.planName).trim() !== '') {
+    return String(details.planName).trim();
+  }
+  if (rawPlan) {
+    return PLAN_LABEL_MAP[rawPlan] || `${rawPlan.charAt(0).toUpperCase()}${rawPlan.slice(1)} Plan`;
+  }
   const candidates = [
     details.invoiceNumber,
     details.invoice_number,
@@ -231,7 +248,9 @@ function extractRecordName(evt: AuditEventRow, details: Record<string, any>): st
   }
   if (evt.target_id) {
     const idStr = String(evt.target_id).trim();
-    return idStr.length > 16 ? `${idStr.slice(0, 8)}...` : idStr;
+    if (!OPAQUE_UUID_REGEX.test(idStr)) {
+      return idStr;
+    }
   }
   return '';
 }
@@ -618,7 +637,7 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
           <div className="divide-y divide-border/70">
             {groupedTimeline.map((group) => (
               <div key={group.dateKey}>
-                <div className="px-4 py-2 bg-muted/40 border-b border-border/60 text-xs font-semibold text-foreground">
+                <div className="px-4 py-2.5 bg-muted/40 border-b border-border/60 text-[13px] font-semibold text-foreground">
                   {group.header}
                 </div>
 
@@ -639,10 +658,11 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
                       TARGET_LABEL_MAP[targetKey] ||
                       customModuleLabelMap[targetKey] ||
                       String(evt.target_type || 'Record').replace(/_/g, ' ');
-                    const { verb, preposition, dotClass } = getVerbMeta(evt.action);
+                    const { verb, preposition } = getVerbMeta(evt.action);
                     const recordName = extractRecordName(evt, details);
                     const hashRoute = TARGET_HASH_ROUTE_MAP[targetKey];
-                    const canLink = Boolean(hashRoute && evt.target_id);
+                    const routeTargetId = evt.target_route_id || evt.target_id;
+                    const canLink = Boolean(hashRoute && routeTargetId);
                     const isExpanded = expandedId === evt.id;
 
                     const summaryEntries = Object.entries(details).filter(
@@ -651,29 +671,16 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
 
                     return (
                       <div key={evt.id} className="hover:bg-muted/25 transition-colors">
-                        <button
-                          type="button"
-                          onClick={() => setExpandedId(isExpanded ? null : evt.id)}
-                          className="w-full text-left px-4 py-2.5 flex items-start gap-3 text-xs cursor-pointer"
-                        >
-                          <span className="w-16 shrink-0 font-mono text-[11px] text-muted-foreground pt-0.5 whitespace-nowrap">
+                        <div className="w-full px-4 py-3 flex items-start gap-3 text-sm">
+                          <span className="w-20 shrink-0 font-mono text-xs text-muted-foreground pt-0.5 whitespace-nowrap">
                             {timeStr}
                           </span>
 
-                          <span
-                            className={`mt-1.5 h-2 w-2 rounded-full shrink-0 ${dotClass}`}
-                            aria-hidden="true"
-                          />
-
-                          <div className="flex-1 min-w-0 leading-relaxed text-foreground">
-                            <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                              {isSystem ? (
-                                <Cpu className="h-3 w-3 text-muted-foreground inline shrink-0" />
-                              ) : (
-                                <UserIcon className="h-3 w-3 text-muted-foreground inline shrink-0" />
-                              )}
-                              <span>{actorLabel}</span>
-                            </span>{' '}
+                          <div
+                            onClick={() => setExpandedId(isExpanded ? null : evt.id)}
+                            className="flex-1 min-w-0 leading-relaxed text-foreground cursor-pointer"
+                          >
+                            <span className="font-medium text-foreground">{actorLabel}</span>{' '}
                             <span className="text-muted-foreground">{verb}</span>{' '}
                             <span className="text-foreground">{moduleLabel}</span>
                             {recordName && (
@@ -685,12 +692,13 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
                                 )}
                                 {canLink ? (
                                   <a
-                                    href={`#/${hashRoute}/${encodeURIComponent(String(evt.target_id))}`}
+                                    href={`#/${hashRoute}/${encodeURIComponent(String(routeTargetId))}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
                                     onClick={(e) => e.stopPropagation()}
-                                    className="font-semibold text-primary hover:underline inline-flex items-center gap-0.5"
+                                    className="font-semibold text-primary hover:underline"
                                   >
-                                    <span>{recordName}</span>
-                                    <ExternalLink className="h-2.5 w-2.5 opacity-70" />
+                                    {recordName}
                                   </a>
                                 ) : (
                                   <span className="font-semibold text-foreground">{recordName}</span>
@@ -699,17 +707,22 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
                             )}
                           </div>
 
-                          <span className="shrink-0 text-muted-foreground pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedId(isExpanded ? null : evt.id)}
+                            aria-label={isExpanded ? 'Collapse details' : 'Expand details'}
+                            className="shrink-0 text-muted-foreground hover:text-foreground pt-0.5 cursor-pointer"
+                          >
                             {isExpanded ? (
-                              <ChevronDown className="h-3.5 w-3.5" />
+                              <ChevronDown className="h-4 w-4" />
                             ) : (
-                              <ChevronRight className="h-3.5 w-3.5" />
+                              <ChevronRight className="h-4 w-4" />
                             )}
-                          </span>
-                        </button>
+                          </button>
+                        </div>
 
                         {isExpanded && (
-                          <div className="px-4 pb-3 pl-[5.75rem] text-[11px]">
+                          <div className="px-4 pb-3 pl-[6.75rem] text-xs">
                             <div className="rounded-lg bg-muted/40 border border-border/70 p-3 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-4 gap-y-1.5">
                               <div>
                                 <span className="text-muted-foreground">Operation:</span>{' '}

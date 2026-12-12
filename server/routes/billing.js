@@ -424,7 +424,7 @@ export function createBillingRouter(db, authenticate) {
           action: 'SUBSCRIPTION_TRIAL_STARTED',
           targetType: 'company_subscription',
           targetId: req.company.id,
-          details: { planId: 'growth', trialDays: 14 },
+          details: { planId: 'growth', planName: 'Growth', trialDays: 14 },
           ipAddress: req.ip,
         });
       });
@@ -618,6 +618,7 @@ export function createBillingRouter(db, authenticate) {
           targetId: req.company.id,
           details: {
             planId,
+            planName: targetPlan?.name || planId,
             billingCycle,
             baseAmountInr: basePricing.baseAmountInr,
             discountPercent,
@@ -659,19 +660,21 @@ export function createBillingRouter(db, authenticate) {
 
     try {
       await withTransaction(db, async (tx) => {
-        await tx.query(
+        const subRes = await tx.query(
           `UPDATE company_subscriptions
            SET cancel_at_period_end = true, updated_at = now()
-           WHERE company_id = $1;`,
+           WHERE company_id = $1
+           RETURNING plan_id;`,
           [req.company.id]
         );
+        const currentPlanId = subRes.rows[0]?.plan_id || null;
         await recordAudit(tx, {
           companyId: req.company.id,
           actorUserId: req.user.id,
           action: 'SUBSCRIPTION_CANCEL_SCHEDULED',
           targetType: 'company_subscription',
           targetId: req.company.id,
-          details: {},
+          details: currentPlanId ? { planId: currentPlanId } : {},
           ipAddress: req.ip,
         });
       });

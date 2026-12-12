@@ -563,6 +563,11 @@ export function createCustomersRouter(db, authenticate) {
         action: 'CUSTOMER_UPDATE',
         targetType: 'customer',
         targetId: updatedRow.id,
+        details: {
+          displayName: updatedRow.display_name,
+          customerCode: updatedRow.customer_code || null,
+          orgRecordId: updatedRow.org_record_id || null,
+        },
         ipAddress: req.ip,
       });
 
@@ -593,7 +598,7 @@ export function createCustomersRouter(db, authenticate) {
                 deleted_by_user_id = $3,
                 updated_at = now()
           WHERE ${lookup.clause} AND company_id = $2 AND deleted_at IS NULL
-          RETURNING id, status, public_id;`,
+          RETURNING id, status, public_id, display_name, customer_code, org_record_id;`,
         [lookup.param, req.company.id, req.user?.id || null]
       );
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
@@ -604,6 +609,11 @@ export function createCustomersRouter(db, authenticate) {
         action: 'CUSTOMER_ARCHIVE',
         targetType: 'customer',
         targetId: result.rows[0].id,
+        details: {
+          displayName: result.rows[0].display_name,
+          customerCode: result.rows[0].customer_code || null,
+          orgRecordId: result.rows[0].org_record_id || null,
+        },
         ipAddress: req.ip,
       });
 

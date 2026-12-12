@@ -138,4 +138,41 @@ describe('Audit Log Timeline Backend Filtering & Facets', () => {
     expect(rangeSearchRes.body.data.length).toBe(1);
     expect(rangeSearchRes.body.data[0].target_id).toBe('inv-101');
   });
+
+  it('2. Enriches customer and subscription target_label cleanly instead of raw UUIDs', async () => {
+    const custCreate = await request(app, 'POST', '/api/v1/customers', {
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: {
+        displayName: 'Kaveri Millet Stores',
+        phone: '9876511122',
+      },
+    });
+    expect(custCreate.status).toBe(201);
+    const custId = custCreate.body.data.id;
+
+    // Insert historical-style customer update & subscription audit rows with empty details + UUID target_id
+    await db.query(
+      `INSERT INTO audit_events (company_id, actor_user_id, action, target_type, target_id, details)
+       VALUES
+         ($1, $2, 'CUSTOMER_UPDATE', 'customer', $3, '{}'::jsonb),
+         ($1, $2, 'SUBSCRIPTION_PLAN_CHANGED', 'company_subscription', $1::text, '{"planId":"growth"}'::jsonb);`,
+      [companyId, ownerUserId, String(custId)]
+    );
+
+    const custAudit = await request(app, 'GET', '/api/v1/audit-events?module=CUSTOMERS&limit=10', {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(custAudit.status).toBe(200);
+    const updatedRow = custAudit.body.data.find((e) => e.action === 'CUSTOMER_UPDATE' && e.target_id === String(custId));
+    expect(updatedRow).toBeTruthy();
+    expect(updatedRow.target_label).toBe('Kaveri Millet Stores');
+
+    const subAudit = await request(app, 'GET', '/api/v1/audit-events?module=BILLING&limit=10', {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(subAudit.status).toBe(200);
+    const subRow = subAudit.body.data.find((e) => e.action === 'SUBSCRIPTION_PLAN_CHANGED');
+    expect(subRow).toBeTruthy();
+    expect(subRow.target_label).toBe('Growth Plan');
+  });
 });

@@ -44,6 +44,215 @@ const OPERATION_PATTERNS = {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+const ENTITY_ENRICH_TABLES = [
+  {
+    targetTypes: ['customer', 'customers'],
+    table: 'customers',
+    labelExpr: 'display_name',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['invoice', 'invoices'],
+    table: 'invoices',
+    labelExpr: 'invoice_number',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['product', 'products'],
+    table: 'products',
+    labelExpr: 'name',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['payment', 'payments'],
+    table: 'payments',
+    labelExpr: 'payment_number',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['order', 'orders'],
+    table: 'orders',
+    labelExpr: 'order_number',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['quotation', 'quotations'],
+    table: 'quotations',
+    labelExpr: 'quotation_number',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['vendor', 'vendors'],
+    table: 'vendors',
+    labelExpr: 'display_name',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['expense', 'expenses'],
+    table: 'expenses',
+    labelExpr: 'expense_number',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+  {
+    targetTypes: ['task', 'tasks'],
+    table: 'tasks',
+    labelExpr: 'title',
+    routeExpr: 'COALESCE(org_record_id::text, public_id::text, id::text)',
+  },
+];
+
+async function enrichAuditRows(db, companyId, rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return rows;
+
+  const idsByTable = new Map();
+  let needsSubLookup = false;
+  let needsCompanyLookup = false;
+  const userIds = new Set();
+
+  for (const row of rows) {
+    const tType = String(row.target_type || '').toLowerCase();
+    const tid = row.target_id ? String(row.target_id).trim() : '';
+    if (tType === 'company_subscription' || tType === 'subscription') {
+      needsSubLookup = true;
+    } else if (tType === 'company') {
+      needsCompanyLookup = true;
+    } else if (tType === 'user' && tid && UUID_REGEX.test(tid)) {
+      userIds.add(tid);
+    } else if (tid) {
+      const spec = ENTITY_ENRICH_TABLES.find((s) => s.targetTypes.includes(tType));
+      if (spec) {
+        if (!idsByTable.has(spec.table)) idsByTable.set(spec.table, new Set());
+        idsByTable.get(spec.table).add(tid);
+      }
+    }
+  }
+
+  const lookupMap = new Map(); // `${table}:${key}` -> { label, routeId }
+
+  for (const spec of ENTITY_ENRICH_TABLES) {
+    const idSet = idsByTable.get(spec.table);
+    if (!idSet || idSet.size === 0) continue;
+    const ids = Array.from(idSet);
+    try {
+      const r = await db.query(
+        `SELECT id::text AS raw_id, ${spec.routeExpr} AS route_id, ${spec.labelExpr} AS label,
+                public_id::text AS pub_id, org_record_id::text AS org_id
+         FROM ${spec.table}
+         WHERE company_id = $1
+           AND (id::text = ANY($2::text[]) OR public_id::text = ANY($2::text[]) OR org_record_id::text = ANY($2::text[]));`,
+        [companyId, ids]
+      );
+      for (const rec of r.rows) {
+        const val = { label: rec.label, routeId: rec.route_id || rec.raw_id };
+        if (rec.raw_id) lookupMap.set(`${spec.table}:${rec.raw_id}`, val);
+        if (rec.pub_id) lookupMap.set(`${spec.table}:${rec.pub_id}`, val);
+        if (rec.org_id) lookupMap.set(`${spec.table}:${rec.org_id}`, val);
+      }
+    } catch {
+      // Optional enrichment fallback for partial schemas in minimal tests
+    }
+  }
+
+  const planNameMap = new Map();
+  let activePlanLabel = '';
+  if (needsSubLookup) {
+    try {
+      const plansRes = await db.query(`SELECT id, name FROM saas_plans;`);
+      for (const p of plansRes.rows) {
+        planNameMap.set(String(p.id).toLowerCase(), p.name);
+      }
+      const subRes = await db.query(
+        `SELECT COALESCE(sp.name, cs.plan_id) AS plan_name
+         FROM company_subscriptions cs
+         LEFT JOIN saas_plans sp ON sp.id = cs.plan_id
+         WHERE cs.company_id = $1
+         LIMIT 1;`,
+        [companyId]
+      );
+      if (subRes.rows[0]?.plan_name) {
+        activePlanLabel = `${subRes.rows[0].plan_name} Plan`;
+      }
+    } catch {
+      // Optional
+    }
+  }
+
+  let companyName = '';
+  if (needsCompanyLookup) {
+    try {
+      const cRes = await db.query(
+        `SELECT COALESCE(NULLIF(display_name, ''), legal_name) AS name FROM companies WHERE id = $1 LIMIT 1;`,
+        [companyId]
+      );
+      companyName = cRes.rows[0]?.name || '';
+    } catch {
+      // Optional
+    }
+  }
+
+  const userNameMap = new Map();
+  if (userIds.size > 0) {
+    try {
+      const uRes = await db.query(
+        `SELECT id::text AS id, COALESCE(NULLIF(display_name, ''), email_normalized) AS name
+         FROM users WHERE id = ANY($1::uuid[]);`,
+        [Array.from(userIds)]
+      );
+      for (const u of uRes.rows) {
+        userNameMap.set(u.id, u.name);
+      }
+    } catch {
+      // Optional
+    }
+  }
+
+  return rows.map((row) => {
+    const tType = String(row.target_type || '').toLowerCase();
+    const tid = row.target_id ? String(row.target_id).trim() : '';
+    const details =
+      row.details && typeof row.details === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(row.details);
+            } catch {
+              return {};
+            }
+          })()
+        : row.details || {};
+
+    let targetLabel = null;
+    let targetRouteId = tid || null;
+
+    if (tType === 'company_subscription' || tType === 'subscription') {
+      const rawPlanId = String(details.planId || details.plan_id || '').toLowerCase();
+      const mappedPlan = details.planName || planNameMap.get(rawPlanId) || (rawPlanId ? rawPlanId.charAt(0).toUpperCase() + rawPlanId.slice(1) : '');
+      targetLabel = mappedPlan ? (mappedPlan.toLowerCase().includes('plan') ? mappedPlan : `${mappedPlan} Plan`) : activePlanLabel || null;
+      targetRouteId = null;
+    } else if (tType === 'company') {
+      targetLabel = details.displayName || details.display_name || companyName || null;
+      targetRouteId = null;
+    } else if (tType === 'user') {
+      targetLabel = userNameMap.get(tid) || details.displayName || details.email || null;
+      targetRouteId = null;
+    } else {
+      const spec = ENTITY_ENRICH_TABLES.find((s) => s.targetTypes.includes(tType));
+      if (spec && tid) {
+        const hit = lookupMap.get(`${spec.table}:${tid}`);
+        if (hit) {
+          targetLabel = hit.label || null;
+          targetRouteId = hit.routeId || tid;
+        }
+      }
+    }
+
+    return {
+      ...row,
+      target_label: targetLabel,
+      target_route_id: targetRouteId,
+    };
+  });
+}
+
 export function createAuditRouter(db, authenticate) {
   const router = express.Router();
 
@@ -187,8 +396,10 @@ export function createAuditRouter(db, authenticate) {
         };
       }
 
+      const enrichedRows = await enrichAuditRows(db, companyId, eventsResult.rows);
+
       return res.status(200).json({
-        data: eventsResult.rows,
+        data: enrichedRows,
         pagination: {
           total,
           limit,
