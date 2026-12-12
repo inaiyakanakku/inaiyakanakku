@@ -3312,97 +3312,99 @@ export default function App() {
               {createMenuOpen && (
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setCreateMenuOpen(false)} />
-                  <div className="absolute right-0 top-10 w-56 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="absolute right-0 top-10 w-60 bg-card rounded-xl border border-border shadow-xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-150 max-h-[80dvh] overflow-y-auto">
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                      Quick Create
+                      Reminders
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateMenuOpen(false);
+                        setQuickReminderContext({ sourceType: 'GENERAL' });
+                        setQuickReminderOpen(true);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <BellPlus className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>New Reminder</span>
+                    </button>
+
+                    <div className="my-1 h-px bg-border/60" />
+
+                    <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                      Modules
                     </div>
                     <button
                       type="button"
                       onClick={() => { navigateToCreate('invoices'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
                     >
                       <Receipt className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
-                      <span>New invoice</span>
+                      <span>New Invoice</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => { navigateToCreate('quotations'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
                     >
                       <FileSpreadsheet className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                      <span>New quotation</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('customers'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
-                    >
-                      <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-                      <span>Add customer</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('products'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
-                    >
-                      <Package className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>Add product</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('payments'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
-                    >
-                      <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                      <span>Record payment</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('expenses'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
-                    >
-                      <Receipt className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
-                      <span>Record expense</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('inventory'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
-                    >
-                      <Boxes className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>Stock movement</span>
+                      <span>New Quotation</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => { navigateToCreate('orders'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
                     >
                       <ShoppingBag className="h-3.5 w-3.5 text-pink-600 dark:text-pink-400" />
-                      <span>New order</span>
+                      <span>New Order</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { navigateToCreate('customers'); setCreateMenuOpen(false); }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <UserPlus className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>New Customer</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { navigateToCreate('products'); setCreateMenuOpen(false); }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <Package className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>New Product</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { navigateToCreate('payments'); setCreateMenuOpen(false); }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <CreditCard className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+                      <span>New Payment</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { navigateToCreate('expenses'); setCreateMenuOpen(false); }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <Receipt className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                      <span>New Expense</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { navigateToCreate('inventory'); setCreateMenuOpen(false); }}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
+                    >
+                      <Boxes className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>New Stock Movement</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => { navigateToCreate('accounts'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left"
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-primary/10 dark:hover:bg-primary/20 hover:text-primary transition-colors text-left cursor-pointer"
                     >
                       <Building2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
-                      <span>New account</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('workflows'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-amber-50 dark:hover:bg-primary/10 hover:text-amber-600 transition-colors text-left"
-                    >
-                      <Workflow className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-                      <span>New workflow</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => { navigateToCreate('communications'); setCreateMenuOpen(false); }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium text-foreground hover:bg-sky-50 dark:hover:bg-primary/10 hover:text-sky-600 transition-colors text-left"
-                    >
-                      <Send className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
-                      <span>Send message</span>
+                      <span>New Account</span>
                     </button>
                   </div>
                 </>
@@ -3600,20 +3602,6 @@ export default function App() {
                 </>
               )}
             </div>
-
-            {/* Quick General Reminder Button (replaced Help button location) */}
-            <button
-              type="button"
-              onClick={() => {
-                setQuickReminderContext({ sourceType: 'GENERAL' });
-                setQuickReminderOpen(true);
-              }}
-              className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-              title="Add General Reminder"
-              aria-label="Add General Reminder"
-            >
-              <BellPlus className="h-4 w-4" />
-            </button>
 
             {/* User Profile Avatar with Details */}
             <div className="relative z-50">

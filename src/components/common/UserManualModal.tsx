@@ -20,7 +20,7 @@ const GUIDE_SECTIONS = [
     icon: BellPlus,
     title: 'Reminders & Notification Center',
     items: [
-      'Click the Add Reminder icon in the top header for quick general reminders (One-time, Daily, Weekly, Monthly, Yearly).',
+      'Use + Create → New Reminder in the top bar for quick general reminders (One-time, Daily, Weekly, Monthly, Yearly).',
       'Select records in any list view or open a record details page to attach reminders with live record fields.',
       'Notifications auto-clear 7 days after they are notified; reminder alerts can be Snoozed or Dismissed right from the bell menu.',
     ],
