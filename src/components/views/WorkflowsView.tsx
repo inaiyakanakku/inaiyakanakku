@@ -37,6 +37,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface WorkflowExecution {
   id: string;
@@ -86,6 +87,7 @@ const WORKFLOW_COLUMNS: ColumnDefinition[] = [
 ];
 
 export function WorkflowsView({ token, companyId, initialCreate = false, createTrigger, initialWorkflowId }: WorkflowsViewProps) {
+  useUserDateTimePreferences();
   const [workflows, setWorkflows] = useState<WorkflowItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -647,7 +649,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                 <span>•</span>
                 <span>Total Runs: <strong className="text-foreground">{selectedWorkflow.total_runs}</strong></span>
                 <span>•</span>
-                <span>Last Executed: {selectedWorkflow.last_run_at ? new Date(selectedWorkflow.last_run_at).toLocaleString('en-IN') : 'Never'}</span>
+                <span>Last Executed: {selectedWorkflow.last_run_at ? formatAppDateTime(selectedWorkflow.last_run_at) : 'Never'}</span>
               </div>
             </div>
 
@@ -705,7 +707,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                           )}
                         </td>
                         <td className="p-3 text-right text-muted-foreground whitespace-nowrap">
-                          {new Date(x.executed_at).toLocaleString('en-IN')}
+                          {formatAppDateTime(x.executed_at)}
                         </td>
                       </tr>
                     ))}
@@ -1221,7 +1223,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                           case 'last_run_at':
                             return (
                               <td key={colKey} className="p-3 text-muted-foreground text-[11px]">
-                                {new Date(wf.last_run_at).toLocaleDateString()}
+                                {wf.last_run_at ? formatAppDate(wf.last_run_at) : '—'}
                               </td>
                             );
                           case 'actions':
@@ -1379,7 +1381,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
                         Trigger: <strong>{e.trigger_event}</strong> — {e.source_record_summary}
                       </div>
                       <div className="text-[10px] text-muted-foreground flex items-center justify-between pt-1 border-t border-border/50">
-                        <span>{new Date(e.executed_at).toLocaleString()}</span>
+                        <span>{formatAppDateTime(e.executed_at)}</span>
                         <span>{Array.isArray(e.actions_executed) ? `${e.actions_executed.length} actions executed` : ''}</span>
                       </div>
                     </div>

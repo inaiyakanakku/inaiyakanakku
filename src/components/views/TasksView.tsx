@@ -33,6 +33,7 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
+import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface TaskItem {
   id: string;
@@ -67,6 +68,7 @@ interface TasksViewProps {
 }
 
 export function TasksView({ token, companyId, members, initialTaskId }: TasksViewProps) {
+  useUserDateTimePreferences();
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED'>('OPEN');
@@ -481,7 +483,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
       Priority: t.priority,
       Status: t.status,
       Assignee: t.assignee_name || 'Unassigned',
-      'Due Date': t.due_date ? new Date(t.due_date).toLocaleDateString() : '',
+      'Due Date': t.due_date ? formatAppDate(t.due_date) : '',
       Description: t.description || '',
       Created: t.created_at,
     }));
@@ -572,12 +574,12 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
               {selectedTaskForComments.due_date && (
                 <span className="flex items-center gap-1.5">
                   <Calendar className="h-3.5 w-3.5 text-amber-600" />
-                  <span>Due: {new Date(selectedTaskForComments.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                  <span>Due: {formatAppDate(selectedTaskForComments.due_date)}</span>
                 </span>
               )}
               <span className="flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                <span>Created: {new Date(selectedTaskForComments.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>Created: {formatAppDate(selectedTaskForComments.created_at)}</span>
               </span>
             </div>
           </div>
@@ -600,7 +602,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
                   <div key={c.id} className="p-3.5 bg-muted/20 border border-border rounded-xl space-y-1 text-xs">
                     <div className="flex items-center justify-between text-[11px] text-muted-foreground">
                       <span className="font-semibold text-foreground">{c.author_name || 'Staff Member'}</span>
-                      <span>{new Date(c.created_at).toLocaleString('en-IN')}</span>
+                      <span>{formatAppDateTime(c.created_at)}</span>
                     </div>
                     <p className="text-foreground leading-relaxed">{c.comment_text}</p>
                   </div>
@@ -832,7 +834,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
                     {task.due_date && (
                       <div className="flex items-center gap-1">
                         <Calendar className="h-3.5 w-3.5" />
-                        <span>Due {new Date(task.due_date).toLocaleDateString()}</span>
+                        <span>Due {formatAppDate(task.due_date)}</span>
                       </div>
                     )}
 

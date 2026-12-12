@@ -40,6 +40,7 @@ import { appConfirm } from '@/lib/appDialog';
 import { cn, exportToCSV } from '@/lib/utils';
 import { EmailReportsSection } from '@/components/common/EmailReportsSection';
 import { getEmailStatusBadgeClass } from '@/lib/emailStatus';
+import { formatAppDateTime, formatAppTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 type DispatchStatus =
   | 'QUEUED'
@@ -162,6 +163,7 @@ const DISPATCH_COLUMNS: ColumnDefinition[] = [
 
 export function CommunicationsView({ token, companyId, initialCreate = false, createTrigger }: CommunicationsViewProps) {
   const [activeTab, setActiveTab] = useState<'dispatches' | 'templates' | 'reports'>('dispatches');
+  useUserDateTimePreferences();
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [visibleColumns, setVisibleColumns] = useState<string[]>([
     'dispatch_number',
@@ -800,7 +802,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
         priority: d.status === 'FAILED' ? 'urgent' : d.status === 'QUEUED' ? 'normal' : 'low',
         category: d.channel,
         icon: 'mobile',
-        due: new Date(d.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        due: formatAppTime(d.created_at),
         metadata: {
           dispatch: d,
         },
@@ -1872,12 +1874,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                           )}
                           {visibleColumns.includes('created_at') && (
                             <td className="py-3 px-4 text-muted-foreground text-[11px] whitespace-nowrap">
-                              {new Date(d.created_at).toLocaleString([], {
-                                month: 'short',
-                                day: 'numeric',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                              })}
+                              {formatAppDateTime(d.created_at)}
                             </td>
                           )}
                           <td className="py-3 px-4 text-right" onClick={(e) => e.stopPropagation()}>
@@ -2045,12 +2042,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                   <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-2 border-t border-border">
                     <div className="flex items-center gap-2">
                       <span>
-                        {new Date(d.created_at).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatAppDateTime(d.created_at)}
                       </span>
                       {d.status === 'QUEUED' && (
                         <button
@@ -2238,7 +2230,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
               <div>
                 <span className="text-muted-foreground block font-medium">Dispatched At:</span>
                 <span className="text-foreground">
-                  {new Date(selectedDispatch.created_at).toLocaleString()}
+                  {formatAppDateTime(selectedDispatch.created_at)}
                 </span>
               </div>
               <div>
@@ -2254,7 +2246,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                     Opens: <strong className="font-mono">{selectedDispatch.open_count || 0}</strong>
                     {selectedDispatch.first_opened_at && (
                       <span className="text-[10px] text-muted-foreground">
-                        (first {new Date(selectedDispatch.first_opened_at).toLocaleString()})
+                        (first {formatAppDateTime(selectedDispatch.first_opened_at)})
                       </span>
                     )}
                   </span>
@@ -2315,7 +2307,7 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
                           )}
                         </div>
                         <span className="text-[10px] text-muted-foreground whitespace-nowrap shrink-0">
-                          {new Date(ev.occurred_at).toLocaleString()}
+                          {formatAppDateTime(ev.occurred_at)}
                         </span>
                       </div>
                     ))}

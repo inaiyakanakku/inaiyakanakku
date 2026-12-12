@@ -41,6 +41,7 @@ import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface Account {
   id: string;
@@ -77,6 +78,7 @@ const ACCOUNT_COLUMNS: ColumnDefinition[] = [
 ];
 
 export function AccountsView({ token, companyId, initialCreate = false, createTrigger, initialAccountId }: AccountsViewProps) {
+  useUserDateTimePreferences();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const {
     page: accPage,
@@ -684,7 +686,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Creation Date</span>
                   <span className="font-medium text-foreground">
-                    {new Date(selectedAccount.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                    {formatAppDate(selectedAccount.created_at)}
                   </span>
                 </div>
               </div>

@@ -48,6 +48,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 
 export interface Customer {
@@ -119,6 +120,7 @@ export function CustomersView({
   createTrigger,
   initialCustomerId,
 }: CustomersViewProps) {
+  useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(false);
@@ -975,7 +977,7 @@ if (drawerCustomer && !isCreating) {
               <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
                 <span className="font-mono text-primary font-semibold">Code: {drawerCustomer.customer_code || '—'}</span>
                 <span>•</span>
-                <span>Created: {new Date(drawerCustomer.created_at || Date.now()).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>Created: {formatAppDate(drawerCustomer.created_at || new Date())}</span>
               </div>
             </div>
           </div>

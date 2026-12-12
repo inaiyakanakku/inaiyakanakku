@@ -44,6 +44,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface Order {
   id: string;
@@ -84,6 +85,7 @@ const ORDER_COLUMNS: ColumnDefinition[] = [
 ];
 
 export function OrdersView({ token, companyId, roles = [], permissions = [], initialCreate = false, createTrigger, initialOrderId }: OrdersViewProps) {
+  useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -496,7 +498,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         priority: ord.status === 'DELIVERED' ? 'normal' : ord.status === 'SHIPPED' ? 'high' : 'urgent',
         category: ord.status,
         icon: 'docs',
-        due: ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }) : 'No due',
+        due: ord.due_date ? formatAppDate(ord.due_date) : 'No due',
         metadata: {
           order: ord,
         },
@@ -718,7 +720,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
                 <span className="font-mono text-primary font-semibold">Order #: {selectedOrder.order_number}</span>
                 <span>•</span>
-                <span>Order Date: {new Date(selectedOrder.order_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>Order Date: {formatAppDate(selectedOrder.order_date)}</span>
               </div>
             </div>
 
@@ -1258,17 +1260,13 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                         case 'order_date':
                           return (
                             <td key={colKey} className="py-3 px-4 text-muted-foreground">
-                              {new Date(ord.order_date).toLocaleDateString('en-IN', {
-                                year: 'numeric',
-                                month: 'short',
-                                day: 'numeric',
-                              })}
+                              {formatAppDate(ord.order_date)}
                             </td>
                           );
                         case 'due_date':
                           return (
                             <td key={colKey} className="py-3 px-4 text-muted-foreground">
-                              {ord.due_date ? new Date(ord.due_date).toLocaleDateString('en-IN') : '—'}
+                              {ord.due_date ? formatAppDate(ord.due_date) : '—'}
                             </td>
                           );
                         case 'items_count':
@@ -1415,7 +1413,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/80">
-                <span>{new Date(ord.order_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}</span>
+                <span>{formatAppDate(ord.order_date)}</span>
                 <Button size="sm" variant="outline" onClick={() => openOrderDetail(ord)} className="h-7 text-xs">
                   Details <ChevronRight className="h-3 w-3 ml-1" />
                 </Button>

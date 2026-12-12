@@ -151,6 +151,15 @@ import { GlobalToastHost } from '@/components/common/ToastHost';
 import { appConfirm } from '@/lib/appDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
+import {
+  formatAppDate,
+  formatAppTime,
+  resetUserDateTimePreferences,
+  setUserDateTimePreferences,
+  useUserDateTimePreferences,
+  type UserDateFormat,
+  type UserTimeFormat,
+} from '@/lib/dateTimeFormat';
 
 interface User {
   id: string;
@@ -159,6 +168,8 @@ interface User {
   status: string;
   imageUrl?: string | null;
   image_url?: string | null;
+  dateFormat?: UserDateFormat;
+  timeFormat?: UserTimeFormat;
 }
 
 interface Company {
@@ -804,6 +815,16 @@ function ResponsiveSidebarBrand({
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('auth_token'));
   const [user, setUser] = useState<User | null>(null);
+  useUserDateTimePreferences();
+
+  useEffect(() => {
+    if (user && (user.dateFormat || user.timeFormat)) {
+      setUserDateTimePreferences({
+        dateFormat: user.dateFormat,
+        timeFormat: user.timeFormat,
+      });
+    }
+  }, [user]);
   const [accountDeletedGoodbye, setAccountDeletedGoodbye] = useState<{
     email?: string;
     displayName?: string;
@@ -1824,6 +1845,7 @@ export default function App() {
     setUser(null);
     setActiveCompany(null);
     setCompanies([]);
+    resetUserDateTimePreferences();
     setInitializing(false);
     setUserMenuOpen(false);
     if (typeof window !== 'undefined' && window.location.hash) {
@@ -3363,7 +3385,7 @@ export default function App() {
                               {notif.message}
                             </div>
                             <div className="text-[10px] text-muted-foreground mt-1.5 flex items-center justify-between">
-                              <span>{new Date(notif.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                              <span>{formatAppTime(notif.created_at)}</span>
                               <span className="font-mono text-[9px] uppercase tracking-wider">{notif.type || notif.category || 'SYSTEM'}</span>
                             </div>
                           </div>
@@ -3879,7 +3901,7 @@ export default function App() {
                             </span>
                           </td>
                           <td className="py-3 px-4 text-muted-foreground text-[11px]">
-                            {new Date(m.joinedAt).toLocaleDateString()}
+                            {formatAppDate(m.joinedAt)}
                           </td>
                           <td className="py-3 px-4 text-right space-x-2">
                             <Button
@@ -4088,7 +4110,7 @@ export default function App() {
                       {auditEvents.map((evt) => (
                         <tr key={evt.id} className="hover:bg-muted/20 transition-colors">
                           <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] whitespace-nowrap">
-                            {new Date(evt.occurred_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                            {formatAppTime(evt.occurred_at, { includeSeconds: true })}
                           </td>
                           <td className="py-2.5 px-4">
                             <span className="font-semibold text-primary font-mono text-[11px] bg-primary/10 px-1.5 py-0.5 rounded">

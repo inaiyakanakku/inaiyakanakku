@@ -8,7 +8,14 @@ import {
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DatePicker } from '@/components/ui/date-picker';
 import { notifyError } from '@/lib/notify';
+import {
+  formatAppDate,
+  formatAppTime,
+  useUserDateTimePreferences,
+  type UserDateFormat,
+} from '@/lib/dateTimeFormat';
 import type { CustomModuleSummary } from '@/lib/modulesConfig';
 
 export interface AuditEventRow {
@@ -255,17 +262,13 @@ function extractRecordName(evt: AuditEventRow, details: Record<string, any>): st
   return '';
 }
 
-function formatDateGroupHeader(dateObj: Date): string {
+function formatDateGroupHeader(dateObj: Date, dateFormat: UserDateFormat): string {
   const now = new Date();
   const todayKey = now.toDateString();
   const yest = new Date(now);
   yest.setDate(now.getDate() - 1);
   const yestKey = yest.toDateString();
-  const formatted = dateObj.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const formatted = formatAppDate(dateObj, dateFormat);
   if (dateObj.toDateString() === todayKey) return `Today · ${formatted}`;
   if (dateObj.toDateString() === yestKey) return `Yesterday · ${formatted}`;
   return formatted;
@@ -345,6 +348,7 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
   const [rangeEnd, setRangeEnd] = useState<string>('');
   const [searchInput, setSearchInput] = useState<string>('');
   const [debouncedSearch, setDebouncedSearch] = useState<string>('');
+  const { dateFormat, timeFormat } = useUserDateTimePreferences();
 
   const showToastRef = useRef(showToast);
   showToastRef.current = showToast;
@@ -467,14 +471,14 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
       const dateKey = d.toDateString();
       let grp = byKey.get(dateKey);
       if (!grp) {
-        grp = { dateKey, header: formatDateGroupHeader(d), items: [] };
+        grp = { dateKey, header: formatDateGroupHeader(d, dateFormat), items: [] };
         byKey.set(dateKey, grp);
         groups.push(grp);
       }
       grp.items.push(evt);
     }
     return groups;
-  }, [events]);
+  }, [events, dateFormat]);
 
   return (
     <div className="space-y-4">
@@ -586,34 +590,19 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
         {(datePreset === 'DATE' || datePreset === 'RANGE') && (
           <div className="flex flex-wrap items-end gap-3 pt-2.5 border-t border-border/60 text-xs">
             {datePreset === 'DATE' ? (
-              <div>
+              <div className="w-44">
                 <label className="block text-[11px] text-muted-foreground mb-1">Date</label>
-                <input
-                  type="date"
-                  value={specificDate}
-                  onChange={(e) => setSpecificDate(e.target.value)}
-                  className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg"
-                />
+                <DatePicker value={specificDate} onChange={setSpecificDate} size="sm" placeholder="Select date" />
               </div>
             ) : (
               <>
-                <div>
+                <div className="w-44">
                   <label className="block text-[11px] text-muted-foreground mb-1">From Date</label>
-                  <input
-                    type="date"
-                    value={rangeStart}
-                    onChange={(e) => setRangeStart(e.target.value)}
-                    className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg"
-                  />
+                  <DatePicker value={rangeStart} onChange={setRangeStart} size="sm" placeholder="From date" />
                 </div>
-                <div>
+                <div className="w-44">
                   <label className="block text-[11px] text-muted-foreground mb-1">To Date</label>
-                  <input
-                    type="date"
-                    value={rangeEnd}
-                    onChange={(e) => setRangeEnd(e.target.value)}
-                    className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg"
-                  />
+                  <DatePicker value={rangeEnd} onChange={setRangeEnd} size="sm" placeholder="To date" />
                 </div>
               </>
             )}
@@ -645,10 +634,7 @@ export const AuditTimelinePanel: React.FC<AuditTimelinePanelProps> = ({
                   {group.items.map((evt) => {
                     const details = parseDetailsObj(evt.details);
                     const occurredDate = new Date(evt.occurred_at || Date.now());
-                    const timeStr = occurredDate.toLocaleTimeString([], {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
+                    const timeStr = formatAppTime(occurredDate, { timeFormat });
                     const isSystem = !evt.actor_user_id;
                     const actorLabel = isSystem
                       ? 'System'

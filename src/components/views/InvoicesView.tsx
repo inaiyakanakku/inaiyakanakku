@@ -75,6 +75,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import {
   fetchSavedListViewLayout,
   INVOICE_FIELD_TO_VIEW_KEY,
@@ -200,6 +201,7 @@ export function InvoicesView({
   const [isPosMode, setIsPosMode] = useState(initialPos || isHashPos);
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [editingInvoice, setEditingInvoice] = useState<Invoice | null>(null);
+  useUserDateTimePreferences();
 
   // Sync when initialCreate, initialPos, or createTrigger changes
   useEffect(() => {
@@ -1963,11 +1965,7 @@ export function InvoicesView({
 
       case 'date': {
         const dateObj = new Date(inv.issue_date || Date.now());
-        const dateFormatted = dateObj.toLocaleDateString('en-IN', {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-        });
+        const dateFormatted = formatAppDate(inv.issue_date || Date.now());
         const dayFormatted = dateObj.toLocaleDateString('en-IN', { weekday: 'short' });
         return (
           <td key={colKey} className="py-3 px-4 whitespace-nowrap">
@@ -1991,13 +1989,7 @@ export function InvoicesView({
       case 'due_date':
         return (
           <td key={colKey} className="py-3 px-4 text-xs text-muted-foreground whitespace-nowrap">
-            {inv.due_date
-              ? new Date(inv.due_date).toLocaleDateString('en-IN', {
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric',
-                })
-              : '—'}
+            {inv.due_date ? formatAppDate(inv.due_date) : '—'}
           </td>
         );
 
@@ -2882,7 +2874,7 @@ export function InvoicesView({
               </div>
 
               <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1">
-                <span>Issued: {new Date(inv.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>Issued: {formatAppDate(inv.issue_date)}</span>
                 <div className="flex items-center gap-1.5">
                   <Button
                     size="sm"

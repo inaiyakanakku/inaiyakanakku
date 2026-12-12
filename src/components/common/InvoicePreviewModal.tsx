@@ -48,6 +48,7 @@ import { numberToWords } from '@/lib/numberToWords';
 import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
 import { getDefaultSettingsForModule, ModuleSettingsState } from '@/components/common/DocumentSettingsModal';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import {
   DocumentWatermarkDisplay,
   generateWatermarkHtml,
@@ -88,6 +89,7 @@ function InvoicePreviewModalContent({
   moduleKey = 'INVOICES',
   isGstRegistered = true,
 }: InvoicePreviewModalProps) {
+  useUserDateTimePreferences();
   const [invoice, setInvoice] = useState(initialInvoice);
   const [loadingDetails, setLoadingDetails] = useState(false);
   // Available templates and active template selection
@@ -1340,9 +1342,7 @@ function InvoicePreviewModalContent({
               <h3 style="margin: 0; color: #2563eb; font-size: 16px; font-weight: bold;">INVOICE</h3>
               <div style="font-size: 9px; font-weight: bold; color: #64748b; letter-spacing: 0.5px;">${sub}</div>
               <div style="margin-top: 6px; font-size: 12px; font-weight: bold;">${invoice.invoice_number}</div>
-              <div style="font-size: 10px; color: #64748b;">Date: ${new Date(
-          invoice.issue_date || Date.now()
-        ).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+              <div style="font-size: 10px; color: #64748b;">Date: ${formatAppDate(invoice.issue_date || new Date())}</div>
             </div>
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 12px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px;">
@@ -1355,10 +1355,8 @@ function InvoicePreviewModalContent({
             </div>
             <div style="text-align: right; min-width: 140px;">
               <div><strong>Invoice #:</strong> ${invoice.invoice_number}</div>
-              <div style="margin-top: 3px;"><strong>Date:</strong> ${new Date(
-          invoice.issue_date || Date.now()
-        ).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
-              <div style="margin-top: 3px;"><strong>Due Date:</strong> ${invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : 'Same day'}</div>
+              <div style="margin-top: 3px;"><strong>Date:</strong> ${formatAppDate(invoice.issue_date || new Date())}</div>
+              <div style="margin-top: 3px;"><strong>Due Date:</strong> ${invoice.due_date ? formatAppDate(invoice.due_date) : 'Same day'}</div>
             </div>
           </div>
           <table>
@@ -1770,18 +1768,10 @@ function InvoicePreviewModalContent({
     window.open(`https://wa.me/${cleanPhone}?text=${message}`, '_blank');
   };
 
-  const formattedIssueDate = new Date(invoice.issue_date || Date.now()).toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const formattedIssueDate = formatAppDate(invoice.issue_date || new Date());
 
   const formattedDueDate = invoice.due_date
-    ? new Date(invoice.due_date).toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    })
+    ? formatAppDate(invoice.due_date)
     : formattedIssueDate;
 
   return (

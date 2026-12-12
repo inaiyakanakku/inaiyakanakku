@@ -83,6 +83,18 @@ import { appConfirm } from '@/lib/appDialog';
 import { generatePaymentQrCode, validateUpiId, type UpiValidationResult } from '@/lib/qrCodeHelper';
 import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 import {
+  DEFAULT_USER_DATE_FORMAT,
+  DEFAULT_USER_TIME_FORMAT,
+  USER_DATE_FORMAT_OPTIONS,
+  USER_TIME_FORMAT_OPTIONS,
+  formatAppDate,
+  formatAppDateTime,
+  setUserDateTimePreferences,
+  useUserDateTimePreferences,
+  type UserDateFormat,
+  type UserTimeFormat,
+} from '@/lib/dateTimeFormat';
+import {
   DEFAULT_MODULE_NAV_CONFIG,
   type CustomModuleSummary,
   type ModuleNavigationConfig,
@@ -1329,7 +1341,20 @@ export function SettingsView({
   const [initialProfileDisplayName, setInitialProfileDisplayName] = useState(currentUser?.displayName || 'Administrator');
   const [profileImageUrl, setProfileImageUrl] = useState<string | null>(currentUser?.imageUrl || currentUser?.image_url || null);
   const [initialProfileImageUrl, setInitialProfileImageUrl] = useState<string | null>(currentUser?.imageUrl || currentUser?.image_url || null);
+  const [profileDateFormat, setProfileDateFormat] = useState<UserDateFormat>(
+    currentUser?.dateFormat || DEFAULT_USER_DATE_FORMAT
+  );
+  const [initialProfileDateFormat, setInitialProfileDateFormat] = useState<UserDateFormat>(
+    currentUser?.dateFormat || DEFAULT_USER_DATE_FORMAT
+  );
+  const [profileTimeFormat, setProfileTimeFormat] = useState<UserTimeFormat>(
+    currentUser?.timeFormat || DEFAULT_USER_TIME_FORMAT
+  );
+  const [initialProfileTimeFormat, setInitialProfileTimeFormat] = useState<UserTimeFormat>(
+    currentUser?.timeFormat || DEFAULT_USER_TIME_FORMAT
+  );
   const [savingProfile, setSavingProfile] = useState(false);
+  useUserDateTimePreferences();
 
   useEffect(() => {
     if (currentUser?.displayName) {
@@ -1339,11 +1364,21 @@ export function SettingsView({
     const img = currentUser?.imageUrl || currentUser?.image_url || null;
     setProfileImageUrl(img);
     setInitialProfileImageUrl(img);
+    if (currentUser?.dateFormat) {
+      setProfileDateFormat(currentUser.dateFormat);
+      setInitialProfileDateFormat(currentUser.dateFormat);
+    }
+    if (currentUser?.timeFormat) {
+      setProfileTimeFormat(currentUser.timeFormat);
+      setInitialProfileTimeFormat(currentUser.timeFormat);
+    }
   }, [currentUser]);
 
   const isUserProfileDirty =
     profileDisplayName.trim() !== initialProfileDisplayName.trim() ||
-    profileImageUrl !== initialProfileImageUrl;
+    profileImageUrl !== initialProfileImageUrl ||
+    profileDateFormat !== initialProfileDateFormat ||
+    profileTimeFormat !== initialProfileTimeFormat;
 
   const handleSaveUserProfile = async () => {
     if (!isUserProfileDirty || savingProfile) return;
@@ -1359,6 +1394,8 @@ export function SettingsView({
           body: JSON.stringify({
             displayName: profileDisplayName.trim(),
             imageUrl: profileImageUrl,
+            dateFormat: profileDateFormat,
+            timeFormat: profileTimeFormat,
           }),
         });
         if (!res.ok) {
@@ -1368,14 +1405,22 @@ export function SettingsView({
       }
       setInitialProfileDisplayName(profileDisplayName.trim());
       setInitialProfileImageUrl(profileImageUrl);
+      setInitialProfileDateFormat(profileDateFormat);
+      setInitialProfileTimeFormat(profileTimeFormat);
+      setUserDateTimePreferences({
+        dateFormat: profileDateFormat,
+        timeFormat: profileTimeFormat,
+      });
       if (onUpdateUser) {
         onUpdateUser({
           displayName: profileDisplayName.trim(),
           imageUrl: profileImageUrl,
           image_url: profileImageUrl,
+          dateFormat: profileDateFormat,
+          timeFormat: profileTimeFormat,
         });
       }
-      showToast('User profile & photo updated successfully!');
+      showToast('Personal profile & date/time preferences updated.');
     } catch (err: any) {
       showToast(err.message || 'Error updating user profile', true);
     } finally {
@@ -3356,6 +3401,50 @@ export function SettingsView({
                           <label className="text-xs font-medium text-foreground block mb-1">Email Address</label>
                           <Input defaultValue={currentUser?.email || ''} className="h-9 text-xs rounded-lg bg-muted/30" readOnly />
                         </div>
+                        <div>
+                          <label htmlFor="personal-date-format" className="text-xs font-medium text-foreground block mb-1">
+                            Date Format
+                          </label>
+                          <select
+                            id="personal-date-format"
+                            value={profileDateFormat}
+                            onChange={(e) => setProfileDateFormat(e.target.value as UserDateFormat)}
+                            className="w-full h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+                          >
+                            {USER_DATE_FORMAT_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label} ({opt.example})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label htmlFor="personal-time-format" className="text-xs font-medium text-foreground block mb-1">
+                            Time Format
+                          </label>
+                          <select
+                            id="personal-time-format"
+                            value={profileTimeFormat}
+                            onChange={(e) => setProfileTimeFormat(e.target.value as UserTimeFormat)}
+                            className="w-full h-9 px-3 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+                          >
+                            {USER_TIME_FORMAT_OPTIONS.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label} ({opt.example})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="text-xs text-muted-foreground">
+                        Preview:{' '}
+                        <span className="font-mono font-medium text-foreground">
+                          {formatAppDateTime(new Date(), {
+                            dateFormat: profileDateFormat,
+                            timeFormat: profileTimeFormat,
+                          })}
+                        </span>
                       </div>
 
                       <div className="pt-2 flex items-center justify-between border-t border-border/50">
@@ -3494,11 +3583,7 @@ export function SettingsView({
 
                                 <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/50">
                                   <span>
-                                    {new Date(sig.created_at).toLocaleDateString(undefined, {
-                                      month: 'short',
-                                      day: 'numeric',
-                                      year: 'numeric',
-                                    })}
+                                    {formatAppDate(sig.created_at)}
                                   </span>
                                   <button
                                     type="button"
@@ -4695,7 +4780,7 @@ export function SettingsView({
                                 </span>
                               </td>
                               <td className="py-3 px-4 text-muted-foreground text-[11px]">
-                                {m.joinedAt ? new Date(m.joinedAt).toLocaleDateString() : 'Active'}
+                                {m.joinedAt ? formatAppDate(m.joinedAt) : 'Active'}
                               </td>
                               <td className="py-3 px-4 text-right space-x-2">
                                 {onToggleMemberStatus && (

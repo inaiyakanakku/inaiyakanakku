@@ -28,6 +28,7 @@ import { Checkbox } from '../ui/checkbox';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
 import { InvoicePreviewModal } from '../common/InvoicePreviewModal';
+import { formatAppDateTime, formatAppTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface POSProduct {
   id: string;
@@ -467,7 +468,7 @@ export function POSBillingView({
     const held: HeldBill = {
       id: `hold-${Date.now()}`,
       label: customerName !== 'Walk-in Customer' ? customerName : `Bill #${heldBills.length + 1} (${cart.length} items)`,
-      savedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      savedAt: formatAppTime(new Date()),
       customerId: selectedCustomerId || null,
       customerName,
       customerPhone,
@@ -680,7 +681,7 @@ export function POSBillingView({
   </div>
   <div class="line"></div>
   <div>Bill #: <span class="bold">${escHtml(inv.invoice_number)}</span></div>
-  <div>Date: ${escHtml(new Date().toLocaleString())}</div>
+  <div>Date: ${escHtml(formatAppDateTime(new Date()))}</div>
   <div>Customer: ${escHtml(inv.customer_name || 'Walk-in Customer')}</div>
   <div>Mode: ${escHtml(completedSale.paymentMode)}</div>
   <div class="line"></div>

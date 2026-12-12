@@ -23,6 +23,7 @@ import {
   type RecordReminderItem,
 } from '@/components/common/RecordRemindersPanel';
 import { cn } from '@/lib/utils';
+import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface UsageMetricSummary {
   key: string;
@@ -93,6 +94,7 @@ export function NotificationsRemindersView({
   onNotificationsSynced,
   showToast,
 }: NotificationsRemindersViewProps) {
+  useUserDateTimePreferences();
   const [activeSubTab, setActiveSubTab] = useState<'reminders' | 'notifications' | 'scheduler'>(initialSubView);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'USAGE_ALERT' | 'REMINDER' | 'SYSTEM'>('ALL');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -506,13 +508,7 @@ export function NotificationsRemindersView({
                       <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
                         <span className="inline-flex items-center gap-1 font-mono">
                           <Clock className="h-3 w-3" />
-                          {new Date(rem.remind_at).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {formatAppDateTime(rem.remind_at)}
                         </span>
                         {recordHref && (
                           <a
@@ -686,12 +682,7 @@ export function NotificationsRemindersView({
                       </p>
                       <div className="flex items-center gap-3 text-[10px] text-muted-foreground font-mono">
                         <span>
-                          {new Date(notif.created_at).toLocaleString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {formatAppDateTime(notif.created_at)}
                         </span>
                         {targetUrl && (
                           <span className="inline-flex items-center gap-0.5 text-primary font-sans font-semibold">
@@ -802,7 +793,7 @@ export function NotificationsRemindersView({
                           )}
                         </div>
                         <span className="text-[10px] font-mono text-muted-foreground shrink-0">
-                          {new Date(run.started_at).toLocaleString('en-IN')}
+                          {formatAppDateTime(run.started_at)}
                         </span>
                       </div>
                     ))}

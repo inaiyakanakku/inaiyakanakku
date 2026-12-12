@@ -15,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { KpiCard, ChartCard, BarCompare, DonutBreakdown } from '@/components/ui/chart';
 import { exportToCSV } from '@/lib/utils';
+import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import {
   formatEmailStatusLabel,
   getEmailStatusBadgeClass,
@@ -26,6 +27,7 @@ interface EmailReportsSectionProps {
 }
 
 export const EmailReportsSection: React.FC<EmailReportsSectionProps> = ({ token, companyId }) => {
+  useUserDateTimePreferences();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<any>(null);
@@ -414,10 +416,7 @@ export const EmailReportsSection: React.FC<EmailReportsSectionProps> = ({ token,
                         <td className="p-3 whitespace-nowrap">
                           <div className="font-mono font-semibold text-primary">{d.dispatch_number}</div>
                           <div className="text-[10px] text-muted-foreground">
-                            {new Date(d.received_at || d.sent_at || d.created_at).toLocaleString('en-IN', {
-                              dateStyle: 'medium',
-                              timeStyle: 'short',
-                            })}
+                            {formatAppDateTime(d.received_at || d.sent_at || d.created_at)}
                           </div>
                         </td>
                         <td className="p-3 whitespace-nowrap">
@@ -496,10 +495,7 @@ export const EmailReportsSection: React.FC<EmailReportsSectionProps> = ({ token,
                                     >
                                       <strong>{formatEmailStatusLabel(ev.event_type)}</strong>
                                       <span className="text-muted-foreground">
-                                        {new Date(ev.occurred_at).toLocaleString('en-IN', {
-                                          dateStyle: 'short',
-                                          timeStyle: 'short',
-                                        })}
+                                        {formatAppDateTime(ev.occurred_at)}
                                       </span>
                                       {ev.reason && <span className="text-rose-600">({ev.reason})</span>}
                                     </span>

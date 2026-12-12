@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface CopyCustomizationsSectionProps {
   activeCompany: any;
@@ -75,6 +76,7 @@ export function CopyCustomizationsSection({
   showToast,
   initialToken,
 }: CopyCustomizationsSectionProps) {
+  useUserDateTimePreferences();
   // Form states
   const [recipientEmail, setRecipientEmail] = useState('');
   const [targetOrgName, setTargetOrgName] = useState('');
@@ -1046,7 +1048,7 @@ export function CopyCustomizationsSection({
                       </div>
 
                       <div className="flex items-center justify-between text-2xs text-muted-foreground pt-1 border-t border-border/50">
-                        <span>Sent {new Date(t.created_at).toLocaleDateString()}</span>
+                        <span>Sent {formatAppDate(t.created_at)}</span>
 
                         {isPending && (
                           <div className="flex items-center gap-1.5">

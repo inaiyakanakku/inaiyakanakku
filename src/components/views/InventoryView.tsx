@@ -34,6 +34,7 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface StockMovement {
   id: string;
@@ -84,6 +85,7 @@ const MOVEMENT_COLUMNS: ColumnDefinition[] = [
 ];
 
 export function InventoryView({ token, companyId, initialCreate = false, createTrigger }: InventoryViewProps) {
+  useUserDateTimePreferences();
   const [activeTab, setActiveTab] = useState<'movements' | 'summary'>('summary');
   const [movements, setMovements] = useState<StockMovement[]>([]);
   const [stockItems, setStockItems] = useState<ProductStockSummary[]>([]);
@@ -372,7 +374,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
         priority: isPositive ? 'normal' : 'high',
         category: m.movement_type,
         icon: 'infra',
-        due: new Date(m.created_at).toLocaleDateString(),
+        due: formatAppDate(m.created_at),
         metadata: {
           movement: m,
         },
@@ -905,7 +907,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                         )}
                       </td>
                       <td className="p-3 text-muted-foreground text-[11px]">
-                        {new Date(item.last_movement_at).toLocaleDateString()}
+                        {formatAppDate(item.last_movement_at)}
                       </td>
                     </tr>
                     );
@@ -1079,7 +1081,7 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
                                 );
                               case 'created_at':
                                 return (
-                                  <td key={colKey} className="p-3 text-muted-foreground">{new Date(m.created_at).toLocaleDateString()}</td>
+                                  <td key={colKey} className="p-3 text-muted-foreground">{formatAppDate(m.created_at)}</td>
                                 );
                               case 'actions':
                                 return (

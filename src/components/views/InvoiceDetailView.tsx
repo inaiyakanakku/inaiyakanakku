@@ -50,6 +50,7 @@ import {
 } from '@/lib/filenameFormula';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface InvoiceDetail {
   id: string;
@@ -134,6 +135,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   onCancelInvoice,
 }) => {
   const [invoice, setInvoice] = useState<InvoiceDetail>(initialInvoice);
+  useUserDateTimePreferences();
   const [activeTab, setActiveTab] = useState<'details' | 'preview' | 'payments' | 'emails' | 'timeline'>('details');
   const [emailsRefreshSignal, setEmailsRefreshSignal] = useState<number>(0);
   const [templates, setTemplates] = useState<DocumentTemplate[]>([]);
@@ -148,7 +150,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [emailRecipient, setEmailRecipient] = useState<string>(invoice.customer_email || '');
   const [emailSubject, setEmailSubject] = useState<string>(`Tax Invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'AK Enterprises'}`);
   const [emailMessage, setEmailMessage] = useState<string>(
-    `Dear ${invoice.customer_name},\n\nPlease find attached tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)} with due date ${invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'immediate'}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`
+    `Dear ${invoice.customer_name},\n\nPlease find attached tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)} with due date ${invoice.due_date ? formatAppDate(invoice.due_date) : 'immediate'}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`
   );
   const [sendingEmail, setSendingEmail] = useState<boolean>(false);
   const [emailSuccess, setEmailSuccess] = useState<string | null>(null);
@@ -703,7 +705,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   <div style="text-align:right;">
                     <h3>TAX INVOICE</h3>
                     <p style="font-size:13px;font-weight:bold;">${invoice.invoice_number}</p>
-                    <p style="font-size:12px;color:#64748b;">Date: ${new Date(invoice.issue_date).toLocaleDateString('en-IN')}</p>
+                    <p style="font-size:12px;color:#64748b;">Date: ${formatAppDate(invoice.issue_date)}</p>
                   </div>
                 </div>
                 <div style="margin-top:20px;font-size:12px;">
@@ -794,7 +796,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             customer_name: invoice.customer_name,
             invoice_number: invoice.invoice_number,
             grand_total: Number(invoice.grand_total).toFixed(2),
-            due_date: invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'immediate',
+            due_date: invoice.due_date ? formatAppDate(invoice.due_date) : 'immediate',
             company_name: activeCompany?.displayName || 'AK Enterprises',
           },
           metadata: {
@@ -1392,23 +1394,13 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 <div>
                   <span className="text-muted-foreground">Issue Date</span>
                   <div className="font-semibold text-foreground mt-0.5">
-                    {new Date(invoice.issue_date).toLocaleDateString('en-IN', {
-                      day: 'numeric',
-                      month: 'short',
-                      year: 'numeric',
-                    })}
+                    {formatAppDate(invoice.issue_date)}
                   </div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Due Date</span>
                   <div className="font-semibold text-foreground mt-0.5">
-                    {invoice.due_date
-                      ? new Date(invoice.due_date).toLocaleDateString('en-IN', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                        })
-                      : 'Immediate Settlement'}
+                    {invoice.due_date ? formatAppDate(invoice.due_date) : 'Immediate Settlement'}
                   </div>
                 </div>
                 <div>
@@ -1846,7 +1838,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       {invoice.invoice_number}
                     </div>
                     <div className="text-xs text-slate-500 mt-0.5">
-                      Date: {new Date(invoice.issue_date).toLocaleDateString('en-IN')}
+                      Date: {formatAppDate(invoice.issue_date)}
                     </div>
                   </div>
                 </div>
@@ -1879,7 +1871,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   <div className="text-right">
                     <span className="text-slate-400 font-semibold uppercase">Dispatch Details:</span>
                     <div className="text-slate-700 font-medium mt-0.5">Place of Supply: {invoice.place_of_supply || '33-Tamil Nadu'}</div>
-                    <div className="text-slate-700">Payment Due: {invoice.due_date ? new Date(invoice.due_date).toLocaleDateString('en-IN') : 'Immediate'}</div>
+                    <div className="text-slate-700">Payment Due: {invoice.due_date ? formatAppDate(invoice.due_date) : 'Immediate'}</div>
                   </div>
                 </div>
 
@@ -2055,8 +2047,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                             </td>
                             <td className="py-2.5 px-3">
                               {pmt.payment_date
-                                ? new Date(pmt.payment_date).toLocaleDateString('en-IN')
-                                : new Date(invoice.issue_date).toLocaleDateString('en-IN')}
+                                ? formatAppDate(pmt.payment_date)
+                                : formatAppDate(invoice.issue_date)}
                             </td>
                             <td className="py-2.5 px-3 font-medium">
                               {pmt.payment_mode || invoice.payment_mode || invoice.payment_method || 'Direct'}
@@ -2098,7 +2090,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     ) : (
                       <tr className="hover:bg-muted/20">
                         <td className="py-2.5 px-3 font-mono font-semibold text-primary">DIRECT-PAID</td>
-                        <td className="py-2.5 px-3">{new Date(invoice.issue_date).toLocaleDateString('en-IN')}</td>
+                        <td className="py-2.5 px-3">{formatAppDate(invoice.issue_date)}</td>
                         <td className="py-2.5 px-3 font-medium">
                           {invoice.payment_mode || invoice.payment_method || 'Direct Invoice Entry'}
                         </td>
@@ -2182,7 +2174,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   Allocated document number {invoice.invoice_number} under tenant sequence.
                 </p>
                 <span className="text-[10px] text-muted-foreground font-mono">
-                  {new Date(invoice.created_at || invoice.issue_date).toLocaleString('en-IN')}
+                  {formatAppDateTime(invoice.created_at || invoice.issue_date)}
                 </span>
               </div>
 
@@ -2208,7 +2200,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     Reason: {invoice.cancellation_reason || 'Administrative cancellation'}
                   </p>
                   <span className="text-[10px] text-muted-foreground font-mono">
-                    {invoice.cancelled_at ? new Date(invoice.cancelled_at).toLocaleString('en-IN') : 'Recent'}
+                    {invoice.cancelled_at ? formatAppDateTime(invoice.cancelled_at) : 'Recent'}
                   </span>
                 </div>
               )}

@@ -13,7 +13,9 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConfirmDialog } from '@/components/ui/dialog';
+import { DatePicker } from '@/components/ui/date-picker';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface RecycleBinItem {
   id: string;
@@ -65,6 +67,7 @@ export function RecycleBinPanel({
   const [endDate, setEndDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showDateFilters, setShowDateFilters] = useState<boolean>(false);
+  useUserDateTimePreferences();
 
   // Selection keyed by `${module}::${id}`
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -388,23 +391,13 @@ export function RecycleBinPanel({
 
         {(showDateFilters || startDate || endDate) && (
           <div className="flex flex-wrap items-end gap-3 pt-2.5 border-t border-border/60 text-xs">
-            <div>
+            <div className="w-44">
               <label className="block text-[11px] text-muted-foreground mb-1">From Date</label>
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
+              <DatePicker value={startDate} onChange={setStartDate} size="sm" placeholder="From date" />
             </div>
-            <div>
+            <div className="w-44">
               <label className="block text-[11px] text-muted-foreground mb-1">To Date</label>
-              <input
-                type="date"
-                value={endDate}
-                onChange={(e) => setEndDate(e.target.value)}
-                className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
+              <DatePicker value={endDate} onChange={setEndDate} size="sm" placeholder="To date" />
             </div>
             <div className="flex items-center gap-1.5">
               <button
@@ -570,7 +563,7 @@ export function RecycleBinPanel({
                         {it.subtitle || '—'}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap text-muted-foreground font-mono text-[11px]">
-                        {it.deletedAt ? new Date(it.deletedAt).toLocaleString() : '—'}
+                        {it.deletedAt ? formatAppDateTime(it.deletedAt) : '—'}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap text-muted-foreground">
                         {it.deletedByName || it.deletedByEmail || 'System / Admin'}

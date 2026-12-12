@@ -39,6 +39,7 @@ import {
   SWIPE_GRID_TEMPLATE_CSS,
   SWIPE_GRID_SAMPLE_DATA,
 } from '@/lib/defaultInvoiceTemplate';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface DocumentTemplate {
   id: string;
@@ -295,6 +296,7 @@ export function TemplateBuilderView({
   initialCreate,
   initialEdit,
 }: TemplateBuilderViewProps) {
+  useUserDateTimePreferences();
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
 
   // Main tabs: Document Templates, Email Templates, Inventory Templates
@@ -1230,11 +1232,7 @@ export function TemplateBuilderView({
                          (tmpl.public_id && highlightedTemplateId === tmpl.public_id))
                       );
                       const modifiedDate = tmpl.updated_at
-                        ? new Date(tmpl.updated_at).toLocaleDateString(undefined, {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })
+                        ? formatAppDate(tmpl.updated_at)
                         : 'Recent';
 
                       return (

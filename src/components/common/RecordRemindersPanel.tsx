@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
+import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export type ReminderSourceType =
   | 'INVOICE'
@@ -105,6 +106,7 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
   onReminderCreated,
   onReminderChanged,
 }) => {
+  useUserDateTimePreferences();
   const [selectedSourceType, setSelectedSourceType] = useState<ReminderSourceType>(propSourceType);
   const [selectedSourceId, setSelectedSourceId] = useState<string>(propSourceId);
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(propModuleId);
@@ -643,12 +645,7 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
                     </Badge>
                     <span className="text-[10px] text-muted-foreground font-mono flex items-center gap-1">
                       <Clock className="h-2.5 w-2.5" />
-                      {new Date(rem.remind_at).toLocaleString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatAppDateTime(rem.remind_at)}
                     </span>
                   </div>
                   <p className="text-foreground/90 whitespace-pre-wrap leading-relaxed">

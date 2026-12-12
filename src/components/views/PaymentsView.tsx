@@ -40,6 +40,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface PaymentAllocation {
   id: string;
@@ -121,6 +122,7 @@ export function PaymentsView({
   createTrigger,
   initialPaymentId,
 }: PaymentsViewProps) {
+  useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [payments, setPayments] = useState<Payment[]>([]);
   const [loading, setLoading] = useState(true);
@@ -437,7 +439,7 @@ export function PaymentsView({
         priority: p.status === 'COMPLETED' ? 'normal' : p.status === 'PENDING' ? 'high' : 'low',
         category: p.payment_method,
         icon: 'docs',
-        due: p.payment_date,
+        due: formatAppDate(p.payment_date),
         metadata: {
           payment: p,
         },
@@ -757,7 +759,7 @@ export function PaymentsView({
                 <span>•</span>
                 <span>Method: {selectedPayment.payment_method}</span>
                 <span>•</span>
-                <span>Date: {selectedPayment.payment_date}</span>
+                <span>Date: {formatAppDate(selectedPayment.payment_date)}</span>
                 {selectedPayment.reference_number && (
                   <>
                     <span>•</span>
@@ -831,7 +833,7 @@ export function PaymentsView({
                       <span className="font-bold text-rose-700 dark:text-rose-400">₹{parseFloat(r.amount as any).toFixed(2)}</span>
                     </div>
                     <div className="text-muted-foreground">Reason: {r.reason}</div>
-                    <div className="text-[10px] text-muted-foreground">{r.refund_date}</div>
+                    <div className="text-[10px] text-muted-foreground">{formatAppDate(r.refund_date)}</div>
                   </div>
                 ))}
               </div>
@@ -1423,7 +1425,7 @@ export function PaymentsView({
                             );
                           case 'payment_date':
                             return (
-                              <td key={colKey} className="p-3 text-muted-foreground">{p.payment_date}</td>
+                              <td key={colKey} className="p-3 text-muted-foreground">{formatAppDate(p.payment_date)}</td>
                             );
                           case 'status':
                             return (

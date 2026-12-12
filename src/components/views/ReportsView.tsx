@@ -33,6 +33,7 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { DEFAULT_GST_COMPLIANCE_CONFIG, type GstComplianceConfig } from '@/lib/gst';
 import { EmailReportsSection } from '@/components/common/EmailReportsSection';
+import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface ReportsViewProps {
   token: string;
@@ -64,6 +65,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   onOpenComplianceSettings,
 }) => {
   const complianceCfg = { ...DEFAULT_GST_COMPLIANCE_CONFIG, ...gstComplianceConfig };
+  useUserDateTimePreferences();
   const [activeTab, setActiveTab] = useState<string>('financial');
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -1023,7 +1025,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                         )}
                         {visibleColumns.includes('issue_date') && (
                           <td className="p-3 text-muted-foreground">
-                            {row.issue_date ? new Date(row.issue_date).toLocaleDateString('en-IN') : '—'}
+                            {row.issue_date ? formatAppDate(row.issue_date) : '—'}
                           </td>
                         )}
                         {visibleColumns.includes('customer_name') && (
@@ -1866,7 +1868,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
                       <tr key={idx} className="hover:bg-accent/70">
                         <td className="p-3 font-mono font-semibold text-blue-600">{b.backup_number}</td>
                         <td className="p-3 text-muted-foreground">
-                          {b.created_at ? new Date(b.created_at).toLocaleString() : new Date().toLocaleString()}
+                          {formatAppDateTime(b.created_at || new Date())}
                         </td>
                         <td className="p-3">
                           <Badge tone="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200 text-[10px]">

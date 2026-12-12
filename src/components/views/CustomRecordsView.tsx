@@ -42,6 +42,7 @@ import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface CustomRecord {
   id: string;
@@ -113,6 +114,7 @@ export function CustomRecordsView({
   initialEdit,
   initialDelete,
 }: CustomRecordsViewProps) {
+  useUserDateTimePreferences();
   const [modules, setModules] = useState<CustomModule[]>([]);
   const [selectedModuleApi, setSelectedModuleApi] = useState<string>(initialModuleApi || '');
   const [fields, setFields] = useState<CustomField[]>([]);
@@ -1223,7 +1225,7 @@ export function CustomRecordsView({
                               {f.options?.find((o) => o.value === String(val))?.label || String(val)}
                             </Badge>
                           ) : f.field_type === 'DATE' ? (
-                            <span className="text-foreground">{new Date(val).toLocaleDateString()}</span>
+                            <span className="text-foreground">{formatAppDate(val)}</span>
                           ) : f.field_type === 'BOOLEAN' ? (
                             <Badge tone={val ? 'success' : 'neutral'} size="sm">
                               {val ? 'Yes' : 'No'}
@@ -1327,7 +1329,7 @@ export function CustomRecordsView({
                   {drawerRecord.record_number || drawerRecord.id}
                 </span>
                 <p className="text-xs text-muted-foreground mt-1">
-                  Added on {new Date(drawerRecord.created_at).toLocaleString()}
+                  Added on {formatAppDateTime(drawerRecord.created_at)}
                 </p>
               </div>
 
@@ -1349,7 +1351,7 @@ export function CustomRecordsView({
                           <div className="flex items-center justify-between">
                             <span className="font-bold text-foreground">{c.author_name || 'Staff Member'}</span>
                             <span className="text-[10px] text-muted-foreground">
-                              {new Date(c.created_at).toLocaleDateString()}
+                              {formatAppDateTime(c.created_at)}
                             </span>
                           </div>
                           <p className="text-foreground/90 leading-relaxed">{c.comment_text}</p>

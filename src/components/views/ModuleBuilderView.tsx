@@ -73,6 +73,7 @@ import {
   Lock,
   Save,
 } from 'lucide-react';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -506,6 +507,7 @@ export function ModuleBuilderView({
   onPermanentDeleteCustomModule,
   onModulesChanged,
 }: ModuleBuilderViewProps) {
+  useUserDateTimePreferences();
   const shouldHideBack = hideInnerBackButton ?? (onModeChange !== undefined);
   const [directoryTab, setDirectoryTab] = useState<'list' | 'organize'>('list');
 
@@ -791,7 +793,7 @@ export function ModuleBuilderView({
         shared_to: m.shared_to || 'All Profiles',
         last_modified_by: m.last_modified_by || m.creator_name || 'Admin',
         last_modified: m.updated_at
-          ? new Date(m.updated_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+          ? formatAppDate(m.updated_at)
           : 'Today',
       }));
 

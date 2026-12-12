@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { DatePicker } from '@/components/ui/date-picker';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { RecycleBinPanel } from './RecycleBinPanel';
 import { CopyCustomizationsSection } from './CopyCustomizationsSection';
@@ -1112,22 +1113,12 @@ export function DataAdministrationSection({
 
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-foreground block">From Date (Optional)</label>
-                <input
-                  type="date"
-                  value={exportStartDate}
-                  onChange={(e) => setExportStartDate(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground"
-                />
+                <DatePicker value={exportStartDate} onChange={setExportStartDate} size="md" placeholder="From date" />
               </div>
 
               <div className="space-y-1">
                 <label className="text-[11px] font-semibold text-foreground block">To Date (Optional)</label>
-                <input
-                  type="date"
-                  value={exportEndDate}
-                  onChange={(e) => setExportEndDate(e.target.value)}
-                  className="w-full h-9 rounded-lg border border-border bg-background px-3 text-xs text-foreground"
-                />
+                <DatePicker value={exportEndDate} onChange={setExportEndDate} size="md" placeholder="To date" />
               </div>
             </div>
 

@@ -40,6 +40,7 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface ExpenseCategory {
   id: string;
@@ -100,6 +101,7 @@ export function ExpensesView({
   createTrigger,
   initialExpenseId,
 }: ExpensesViewProps) {
+  useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
@@ -460,7 +462,7 @@ export function ExpensesView({
         priority: e.status === 'PAID' ? 'normal' : e.status === 'DRAFT' ? 'high' : 'low',
         category: e.category_name,
         icon: 'docs',
-        due: e.expense_date,
+        due: formatAppDate(e.expense_date),
         metadata: {
           expense: e,
         },
@@ -711,7 +713,7 @@ export function ExpensesView({
                 <span>•</span>
                 <span>Vendor: {selectedExpense.vendor_name || 'Direct Payee'}</span>
                 <span>•</span>
-                <span>Date: {selectedExpense.expense_date}</span>
+                <span>Date: {formatAppDate(selectedExpense.expense_date)}</span>
                 <span>•</span>
                 <span>Method: {selectedExpense.payment_method}</span>
               </div>
@@ -1286,7 +1288,7 @@ export function ExpensesView({
                             );
                           case 'expense_date':
                             return (
-                              <td key={colKey} className="p-3 text-muted-foreground">{e.expense_date}</td>
+                              <td key={colKey} className="p-3 text-muted-foreground">{formatAppDate(e.expense_date)}</td>
                             );
                           case 'status':
                             return (

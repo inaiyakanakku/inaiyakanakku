@@ -2264,7 +2264,6 @@ export function CreateInvoiceView({
                       clearFieldError('dueDate');
                     }
                   }}
-                  displayFormat="dd/MM/yyyy"
                   presets={[
                     { label: "Today", daysOffset: 0 },
                     { label: "Yesterday", daysOffset: -1 },
@@ -2285,7 +2284,6 @@ export function CreateInvoiceView({
                     setDueDateEdited(true);
                     clearFieldError('dueDate');
                   }}
-                  displayFormat="dd/MM/yyyy"
                   presets={[
                     { label: "+1 Day", daysOffset: 1 },
                     { label: "+7 Days", daysOffset: 7 },

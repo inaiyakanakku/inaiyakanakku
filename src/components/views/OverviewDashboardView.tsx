@@ -27,6 +27,7 @@ import {
   DonutBreakdown,
   type DonutSlice,
 } from '@/components/ui/chart';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface DashboardMetricsData {
   invoicesSummary?: {
@@ -106,9 +107,8 @@ function formatMoney(amount: number, currency: string): string {
 
 function formatShortDate(raw?: string | null): string {
   if (!raw) return '—';
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return String(raw);
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const formatted = formatAppDate(raw);
+  return formatted || String(raw);
 }
 
 export function OverviewDashboardView({
@@ -122,6 +122,7 @@ export function OverviewDashboardView({
   onCreateTask,
   onRecordPayment,
 }: OverviewDashboardProps) {
+  useUserDateTimePreferences();
   const [dashboardMode, setDashboardMode] = useState<'business' | 'operations'>('business');
   const [dateRange, setDateRange] = useState('this-month');
   const [trendMetric, setTrendMetric] = useState<'6m' | '12m'>('6m');

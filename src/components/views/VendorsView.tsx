@@ -34,6 +34,7 @@ import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface Vendor {
   id: string;
@@ -59,6 +60,7 @@ interface VendorsViewProps {
 }
 
 export function VendorsView({ token, companyId, initialVendorId }: VendorsViewProps) {
+  useUserDateTimePreferences();
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const {
     page: venPage,
@@ -600,7 +602,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                   <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                     <span className="text-muted-foreground font-medium">Registered Date</span>
                     <span className="font-medium text-foreground">
-                      {new Date(selectedVendor.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                      {formatAppDate(selectedVendor.created_at)}
                     </span>
                   </div>
                 </div>
@@ -850,7 +852,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
               </div>
 
               <div className="flex items-center justify-between pt-4 mt-3 border-t border-border/50 text-[11px] text-muted-foreground">
-                <span>Registered {new Date(vendor.created_at).toLocaleDateString()}</span>
+                <span>Registered {formatAppDate(vendor.created_at)}</span>
                 {vendor.pan && <span>PAN: {vendor.pan}</span>}
               </div>
             </div>

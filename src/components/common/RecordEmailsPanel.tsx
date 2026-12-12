@@ -21,6 +21,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { notifyError, notifySuccess } from '@/lib/notify';
+import { formatAppDateTime, formatAppTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import {
   formatEmailStatusLabel,
   getEmailStatusBadgeClass,
@@ -144,6 +145,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   refreshSignal = 0,
   compact = false,
 }) => {
+  useUserDateTimePreferences();
   const [emails, setEmails] = useState<RecordEmailItem[]>([]);
   const [summary, setSummary] = useState<RecordEmailsSummary>({
     total: 0,
@@ -780,7 +782,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
                           : `To: ${item.recipient}`}
                       </span>
                       {item.cc_emails && <span>· CC: {item.cc_emails}</span>}
-                      <span>· {new Date(timestamp).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                      <span>· {formatAppDateTime(timestamp)}</span>
                     </div>
 
                     {(item.bounce_reason || item.error_details) && (
@@ -846,10 +848,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
                             >
                               <strong>{formatEmailStatusLabel(ev.event_type)}</strong>
                               <span className="text-muted-foreground">
-                                {new Date(ev.occurred_at).toLocaleTimeString('en-IN', {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
+                                {formatAppTime(ev.occurred_at)}
                               </span>
                             </span>
                           ))}

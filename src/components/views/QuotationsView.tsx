@@ -49,6 +49,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface QuotationItem {
   id: string;
@@ -141,6 +142,7 @@ export function QuotationsView({
   isGstRegistered = true,
   onNavigateToInvoice,
 }: QuotationsViewProps) {
+  useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [loading, setLoading] = useState(true);
@@ -506,7 +508,7 @@ export function QuotationsView({
                 : 'normal',
         category: quo.status,
         icon: 'docs',
-        due: new Date(quo.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        due: formatAppDate(quo.issue_date),
         metadata: {
           quotation: quo,
         },
@@ -1038,9 +1040,9 @@ export function QuotationsView({
               <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
                 <span className="font-mono text-primary font-semibold">Estimate #: {selectedQuotation.quotation_number}</span>
                 <span>•</span>
-                <span>Issued: {new Date(selectedQuotation.issue_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
+                <span>Issued: {formatAppDate(selectedQuotation.issue_date)}</span>
                 <span>•</span>
-                <span>Valid Until: {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) : '—'}</span>
+                <span>Valid Until: {selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : '—'}</span>
                 <span>•</span>
                 <span>Place of Supply: {selectedQuotation.place_of_supply || '33-Tamil Nadu'}</span>
               </div>
@@ -1102,7 +1104,7 @@ export function QuotationsView({
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Expiry Period</span>
                   <span className="font-medium text-foreground">
-                    {selectedQuotation.expiry_date ? new Date(selectedQuotation.expiry_date).toLocaleDateString('en-IN') : 'Open'}
+                    {selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : 'Open'}
                   </span>
                 </div>
               </div>
@@ -1829,13 +1831,13 @@ export function QuotationsView({
                           case 'issue_date':
                             return (
                               <td key={colKey} className="py-3 px-4 text-muted-foreground">
-                                {new Date(quo.issue_date).toLocaleDateString('en-IN')}
+                                {formatAppDate(quo.issue_date)}
                               </td>
                             );
                           case 'expiry_date':
                             return (
                               <td key={colKey} className="py-3 px-4 text-muted-foreground">
-                                {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : '—'}
+                                {quo.expiry_date ? formatAppDate(quo.expiry_date) : '—'}
                               </td>
                             );
                           case 'subtotal':
@@ -1969,7 +1971,7 @@ export function QuotationsView({
                   {quo.customer_name}
                 </h4>
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Valid until: {quo.expiry_date ? new Date(quo.expiry_date).toLocaleDateString('en-IN') : 'Open'}
+                  Valid until: {quo.expiry_date ? formatAppDate(quo.expiry_date) : 'Open'}
                 </p>
               </div>
 

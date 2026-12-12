@@ -3,6 +3,7 @@
 import * as React from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useFieldProps } from "@/components/ui/field";
+import { formatAppDate, useUserDateTimePreferences, type UserDateFormat } from "@/lib/dateTimeFormat";
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
 
@@ -80,19 +81,18 @@ function formatDateToIso(d: Date): string {
   return `${year}-${month}-${day}`;
 }
 
-function formatDateDisplay(d: Date, format: string = "dd/MM/yyyy"): string {
-  const day = String(d.getDate()).padStart(2, "0");
-  const monthNum = String(d.getMonth() + 1).padStart(2, "0");
-  const monthShort = MONTH_NAMES[d.getMonth()].slice(0, 3);
-  const year = d.getFullYear();
-
-  if (format === "d MMM yyyy") {
-    return `${d.getDate()} ${monthShort} ${year}`;
-  }
-  if (format === "yyyy-MM-dd") {
-    return `${year}-${monthNum}-${day}`;
-  }
-  return `${day}/${monthNum}/${year}`;
+function formatDateDisplay(d: Date, format: string = "DD/MM/YYYY"): string {
+  const normalized: UserDateFormat =
+    format === "d MMM yyyy" || format === "DD MMM YYYY"
+      ? "DD MMM YYYY"
+      : format === "yyyy-MM-dd" || format === "YYYY-MM-DD"
+      ? "YYYY-MM-DD"
+      : format === "MM/DD/YYYY"
+      ? "MM/DD/YYYY"
+      : format === "DD-MM-YYYY"
+      ? "DD-MM-YYYY"
+      : "DD/MM/YYYY";
+  return formatAppDate(d, normalized);
 }
 
 export interface DatePickerPreset {
@@ -109,7 +109,7 @@ export interface DatePickerProps {
   size?: ControlSize;
   disabled?: boolean;
   clearable?: boolean;
-  displayFormat?: "d MMM yyyy" | "dd/MM/yyyy" | "yyyy-MM-dd";
+  displayFormat?: UserDateFormat | "d MMM yyyy" | "dd/MM/yyyy" | "yyyy-MM-dd";
   presets?: DatePickerPreset[];
   className?: string;
   id?: string;
@@ -127,7 +127,7 @@ export function DatePicker({
   size = "sm",
   disabled = false,
   clearable = true,
-  displayFormat = "dd/MM/yyyy",
+  displayFormat,
   presets = [
     { label: "Today", daysOffset: 0 },
     { label: "+7 Days", daysOffset: 7 },
@@ -138,6 +138,8 @@ export function DatePicker({
   ...aria
 }: DatePickerProps) {
   const fieldProps = useFieldProps(aria);
+  const { dateFormat: userDateFormat } = useUserDateTimePreferences();
+  const effectiveDisplayFormat = displayFormat || userDateFormat;
   const [open, setOpen] = React.useState(false);
   const containerRef = React.useRef<HTMLDivElement>(null);
 
@@ -269,7 +271,7 @@ export function DatePicker({
         <span className="flex items-center gap-2 truncate">
           <CalendarDays className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
           <span className="truncate">
-            {selectedDate ? formatDateDisplay(selectedDate, displayFormat) : placeholder}
+            {selectedDate ? formatDateDisplay(selectedDate, effectiveDisplayFormat) : placeholder}
           </span>
         </span>
 

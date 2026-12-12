@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { appConfirm } from '@/lib/appDialog';
 import { cn } from '@/lib/utils';
+import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface SaasPlan {
   id: 'starter' | 'growth' | 'enterprise' | string;
@@ -170,9 +171,8 @@ const COMPARISON_ROWS: Array<{
 
 function formatDate(raw?: string | null): string {
   if (!raw) return '—';
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const formatted = formatAppDate(raw);
+  return formatted || '—';
 }
 
 function formatInr(amount: number): string {
@@ -189,6 +189,7 @@ export function SubscriptionView({
   onSubscriptionChanged,
   showToast,
 }: SubscriptionViewProps) {
+  useUserDateTimePreferences();
   const [section, setSection] = useState<SubscriptionSubSection>(initialSection);
   const [plans, setPlans] = useState<SaasPlan[]>([]);
   const [snapshot, setSnapshot] = useState<SubscriptionSnapshot | null>(initialSnapshot);
