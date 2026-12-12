@@ -876,6 +876,7 @@ export function CreateInvoiceView({
   const handleBulkDiscountChange = (valStr: string) => {
     if (valStr === '') {
       setBulkDiscount('');
+      applyBulkDiscountToAll(0);
       return;
     }
     const val = Math.min(100, Math.max(0, parseFloat(valStr) || 0));
@@ -983,17 +984,13 @@ export function CreateInvoiceView({
 
   const applySelectedCustomer = (custObj: any) => {
     setSelectedCustomer(custObj);
-    if (custObj) {
-      const custDiscountPct = Math.min(
-        100,
-        Math.max(0, Number(custObj.default_discount_percent ?? 0) || 0)
-      );
-      setExtraDiscountMode('PERCENT');
-      setExtraDiscount(custDiscountPct);
-    } else {
-      setExtraDiscountMode('PERCENT');
-      setExtraDiscount(0);
-    }
+    const custDiscountPct = custObj
+      ? Math.min(100, Math.max(0, Number(custObj.default_discount_percent ?? 0) || 0))
+      : 0;
+    setBulkDiscount(custDiscountPct > 0 ? custDiscountPct : '');
+    applyBulkDiscountToAll(custDiscountPct);
+    setExtraDiscountMode('PERCENT');
+    setExtraDiscount(0);
   };
 
   // Calculations (GST After Discount, respecting inclusive "with Tax" prices without adding extra GST on top)

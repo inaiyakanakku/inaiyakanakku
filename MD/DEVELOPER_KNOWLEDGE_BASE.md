@@ -7994,3 +7994,11 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 - **Record Details, List View Selections & Inbox Management ([`NotificationsRemindersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/NotificationsRemindersView.tsx), [`RecordRemindersPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/RecordRemindersPanel.tsx), list & detail views)**:
   - Wired **"Add Reminder"** into list-view selection bulk action bars (`InvoicesView`, `CustomersView`, `VendorsView`, `OrdersView`, `QuotationsView`, `PaymentsView`, `ExpensesView`, `ProductsView`, `TasksView`, `CustomRecordsView`) and record detail headers/panels.
   - Verified with [`notifications_and_recurring_reminders.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/notifications_and_recurring_reminders.test.js) and [`notifications_ui.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/notifications_ui.test.tsx).
+
+---
+
+## 147. Customer Default Discount Prepopulation in `Apply discount(%) to all items` (`CreateInvoiceView.tsx`)
+- **Behavior ([`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx))**:
+  - Updated `applySelectedCustomer()` so selecting or creating a customer prepopulates `bulkDiscount` (**Apply discount(%) to all items**) with the customer's `default_discount_percent` and applies it across existing and newly added line items (without double-applying into `extraDiscount`), while clearing the customer or selecting a 0% customer resets `bulkDiscount` and item discounts to 0%.
+  - Updated `handleBulkDiscountChange()` so clearing the bulk discount field also resets line-item discounts to 0%. Users can modify either the bulk discount input or individual item discount percentages at any time.
+  - Verified with [`customer_default_discount_ui.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount_ui.test.tsx) and [`customer_default_discount.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/customer_default_discount.test.ts).
