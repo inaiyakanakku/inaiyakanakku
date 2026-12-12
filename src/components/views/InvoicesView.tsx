@@ -40,7 +40,9 @@ import {
   ExternalLink,
   Sparkles,
   Store,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -3167,6 +3169,23 @@ export function InvoicesView({
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>Bulk Delete</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const selected = filteredAndSortedInvoices.filter((i) => selectedInvoiceIds.has(i.id));
+                openQuickReminder({
+                  targets: selected.map((i) => ({
+                    sourceType: 'INVOICE',
+                    sourceId: i.id,
+                    recordLabel: `${i.invoice_number} · ${i.customer_name}`,
+                  })),
+                });
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-700 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <BellPlus className="h-3.5 w-3.5" />
+              <span>Add Reminder</span>
             </button>
             <button
               type="button"

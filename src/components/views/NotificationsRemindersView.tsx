@@ -9,11 +9,14 @@ import {
   Clock,
   ExternalLink,
   Gauge,
+  MailOpen,
   Play,
   Plus,
   RefreshCw,
+  Repeat,
   ServerCog,
   Trash2,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -24,6 +27,7 @@ import {
 } from '@/components/common/RecordRemindersPanel';
 import { cn } from '@/lib/utils';
 import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { formatRecurrenceLabel } from '@/lib/quickReminder';
 
 interface UsageMetricSummary {
   key: string;
@@ -82,6 +86,10 @@ function resolveRecordRoute(rem: RecordReminderItem): string | null {
       return '#products';
     case 'CUSTOM_RECORD':
       return rem.module_id ? `#custom/${rem.module_id}` : '#dashboard';
+    case 'EXPENSE':
+      return '#expenses';
+    case 'TASK':
+      return '#tasks';
     default:
       return null;
   }
@@ -97,6 +105,7 @@ export function NotificationsRemindersView({
   useUserDateTimePreferences();
   const [activeSubTab, setActiveSubTab] = useState<'reminders' | 'notifications' | 'scheduler'>(initialSubView);
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | 'USAGE_ALERT' | 'REMINDER' | 'SYSTEM'>('ALL');
+  const [readFilter, setReadFilter] = useState<'ALL' | 'UNREAD' | 'READ'>('ALL');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [reminders, setReminders] = useState<RecordReminderItem[]>([]);
   const [usageSummary, setUsageSummary] = useState<UsageMetricSummary[]>([]);
@@ -226,6 +235,79 @@ export function NotificationsRemindersView({
     }
   };
 
+  const handleToggleNotificationRead = async (notif: NotificationItem) => {
+    const endpoint = notif.is_read ? 'unread' : 'read';
+    try {
+      const res = await fetch(`/api/v1/notifications/${notif.id}/${endpoint}`, {
+        method: 'PATCH',
+        headers,
+      });
+      if (res.ok) {
+        setNotifications((prev) =>
+          prev.map((n) => (n.id === notif.id ? { ...n, is_read: !notif.is_read } : n))
+        );
+        setUnreadCount((c) => (notif.is_read ? c + 1 : Math.max(0, c - 1)));
+        onNotificationsSyncedRef.current?.();
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDismissNotification = async (notif: NotificationItem) => {
+    try {
+      const res = await fetch(`/api/v1/notifications/${notif.id}/dismiss`, {
+        method: 'POST',
+        headers,
+      });
+      if (res.ok) {
+        setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+        if (!notif.is_read) {
+          setUnreadCount((c) => Math.max(0, c - 1));
+        }
+        onNotificationsSyncedRef.current?.();
+        showToastRef.current?.('Notification dismissed.');
+      }
+    } catch {
+      showToastRef.current?.('Failed to dismiss notification.', true);
+    }
+  };
+
+  const handleSnoozeNotification = async (notif: NotificationItem, minutes: number) => {
+    try {
+      const res = await fetch(`/api/v1/notifications/${notif.id}/snooze`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ minutes }),
+      });
+      if (res.ok) {
+        setNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+        if (!notif.is_read) {
+          setUnreadCount((c) => Math.max(0, c - 1));
+        }
+        await loadAll(true);
+        onNotificationsSyncedRef.current?.();
+        const label = minutes >= 1440 ? '1 day' : minutes >= 60 ? '1 hour' : `${minutes}m`;
+        showToastRef.current?.(`Reminder snoozed for ${label}.`);
+      }
+    } catch {
+      showToastRef.current?.('Failed to snooze reminder.', true);
+    }
+  };
+
+  const handleClearReadNotifications = async () => {
+    try {
+      const res = await fetch('/api/v1/notifications/clear-read', { method: 'POST', headers });
+      if (res.ok) {
+        setNotifications((prev) => prev.filter((n) => !n.is_read));
+        onNotificationsSyncedRef.current?.();
+        showToastRef.current?.('Cleared read notifications.');
+      }
+    } catch {
+      showToastRef.current?.('Failed to clear read notifications.', true);
+    }
+  };
+
   const handleMarkRead = async (id: string) => {
     try {
       await fetch(`/api/v1/notifications/${id}/read`, { method: 'PATCH', headers });
@@ -283,11 +365,16 @@ export function NotificationsRemindersView({
   };
 
   const filteredNotifications = notifications.filter((n) => {
+    if (readFilter === 'UNREAD' && n.is_read) return false;
+    if (readFilter === 'READ' && !n.is_read) return false;
     const cat = String(n.category || n.type || 'SYSTEM').toUpperCase();
     if (categoryFilter === 'ALL') return true;
     if (categoryFilter === 'SYSTEM') return cat !== 'USAGE_ALERT' && cat !== 'REMINDER';
     return cat === categoryFilter;
   });
+
+  const readCount = notifications.filter((n) => n.is_read).length;
+  const unreadTabCount = notifications.filter((n) => !n.is_read).length;
 
   const dueOrPendingReminders = reminders.filter(
     (r) => r.status === 'TRIGGERED' || r.status === 'PENDING'
@@ -493,6 +580,12 @@ export function NotificationsRemindersView({
                         <Badge tone={rem.status === 'TRIGGERED' ? 'warning' : 'info'} className="text-[10px]">
                           {rem.status === 'TRIGGERED' ? 'DUE / ALERTED' : 'SCHEDULED'}
                         </Badge>
+                        {formatRecurrenceLabel(rem.recurrence_rule) && (
+                          <Badge tone="outline" className="text-[10px] gap-1">
+                            <Repeat className="h-2.5 w-2.5" />
+                            {formatRecurrenceLabel(rem.recurrence_rule)}
+                          </Badge>
+                        )}
                         {rem.record_label && (
                           <Badge tone="outline" className="text-[10px] font-mono">
                             {rem.source_type}: {rem.record_label}
@@ -522,7 +615,7 @@ export function NotificationsRemindersView({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                       <Button
                         type="button"
                         size="sm"
@@ -531,7 +624,19 @@ export function NotificationsRemindersView({
                         className="h-8 text-xs gap-1"
                       >
                         <Check className="h-3.5 w-3.5 text-emerald-600" />
-                        Mark Done
+                        Done
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+                          handleReminderStatus(rem.id, { status: 'PENDING', remindAt: later });
+                        }}
+                        className="h-8 text-xs"
+                      >
+                        Snooze +1h
                       </Button>
                       <Button
                         type="button"
@@ -544,6 +649,15 @@ export function NotificationsRemindersView({
                         className="h-8 text-xs"
                       >
                         Snooze +1d
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleReminderStatus(rem.id, { status: 'DISMISSED' })}
+                        className="h-8 text-xs"
+                      >
+                        Dismiss
                       </Button>
                       <Button
                         type="button"
@@ -601,30 +715,59 @@ export function NotificationsRemindersView({
         </div>
       ) : (
         <div className="space-y-4">
-          {/* Notification Category Filter */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(
-              [
-                { id: 'ALL', label: 'All Notifications' },
-                { id: 'USAGE_ALERT', label: 'Usage Alerts (80%–100%)' },
-                { id: 'REMINDER', label: 'Record Reminders' },
-                { id: 'SYSTEM', label: 'System & Workflows' },
-              ] as const
-            ).map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setCategoryFilter(f.id)}
-                className={cn(
-                  'px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
-                  categoryFilter === f.id
-                    ? 'border-primary bg-primary text-primary-foreground'
-                    : 'border-border bg-card text-muted-foreground hover:text-foreground'
-                )}
+          {/* Read/Unread Filter + Category Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { id: 'ALL', label: `All (${notifications.length})` },
+                  { id: 'UNREAD', label: `Unread (${unreadTabCount})` },
+                  { id: 'READ', label: `Read (${readCount})` },
+                ] as const
+              ).map((rf) => (
+                <button
+                  key={rf.id}
+                  type="button"
+                  onClick={() => setReadFilter(rf.id)}
+                  className={cn(
+                    'px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer',
+                    readFilter === rf.id
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                  )}
+                >
+                  {rf.label}
+                </button>
+              ))}
+              <select
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value as any)}
+                className="h-8 rounded-xl border border-border bg-card px-2.5 text-xs text-foreground"
+                aria-label="Filter notifications by category"
               >
-                {f.label}
-              </button>
-            ))}
+                <option value="ALL">All Categories</option>
+                <option value="REMINDER">Reminders</option>
+                <option value="USAGE_ALERT">Usage Alerts</option>
+                <option value="SYSTEM">System &amp; Workflows</option>
+              </select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {readCount > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleClearReadNotifications}
+                  className="h-8 text-xs text-muted-foreground hover:text-rose-600"
+                >
+                  Clear Read
+                </Button>
+              )}
+              <span className="text-[11px] text-muted-foreground">
+                Auto-clears 7 days after notified
+              </span>
+            </div>
           </div>
 
           {filteredNotifications.length === 0 ? (
@@ -691,20 +834,56 @@ export function NotificationsRemindersView({
                         )}
                       </div>
                     </div>
-                    {!notif.is_read && (
+                    <div
+                      className="flex flex-wrap items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {cat === 'REMINDER' && notif.reminder_id && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSnoozeNotification(notif, 15)}
+                            className="h-7 px-2 text-[11px]"
+                            title="Snooze reminder 15 minutes"
+                          >
+                            Snooze 15m
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleSnoozeNotification(notif, 60)}
+                            className="h-7 px-2 text-[11px]"
+                            title="Snooze reminder 1 hour"
+                          >
+                            +1h
+                          </Button>
+                        </>
+                      )}
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleMarkRead(notif.id);
-                        }}
-                        className="h-7 text-[11px] shrink-0"
+                        onClick={() => handleToggleNotificationRead(notif)}
+                        className="h-7 px-2 text-[11px] gap-1"
                       >
-                        Mark read
+                        <MailOpen className="h-3 w-3" />
+                        {notif.is_read ? 'Mark unread' : 'Mark read'}
                       </Button>
-                    )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => handleDismissNotification(notif)}
+                        className="h-7 px-2 text-[11px] text-muted-foreground hover:text-rose-600 gap-1"
+                        title="Dismiss notification"
+                      >
+                        <X className="h-3 w-3" />
+                        Dismiss
+                      </Button>
+                    </div>
                   </div>
                 );
               })}

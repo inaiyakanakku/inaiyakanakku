@@ -41,7 +41,9 @@ import {
   Sliders,
   Search,
   Bell,
-  HelpCircle,
+  BellPlus,
+  BookOpen,
+  MailOpen,
   PanelLeft,
   ChevronDown,
   ChevronRight,
@@ -148,6 +150,13 @@ import { NotificationsRemindersView } from '@/components/views/NotificationsRemi
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage } from '@/lib/notify';
 import { GlobalToastHost } from '@/components/common/ToastHost';
+import { QuickReminderDrawer } from '@/components/common/QuickReminderDrawer';
+import { UserManualModal } from '@/components/common/UserManualModal';
+import {
+  NOTIFICATIONS_UPDATED_EVENT,
+  OPEN_QUICK_REMINDER_EVENT,
+  type OpenQuickReminderOptions,
+} from '@/lib/quickReminder';
 import { appConfirm } from '@/lib/appDialog';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
 import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
@@ -914,8 +923,12 @@ export default function App() {
     return route.isCreate ? route.tab : null;
   });
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationCenterFilter, setNotificationCenterFilter] = useState<'ALL' | 'UNREAD' | 'READ'>('ALL');
   const [inAppNotifications, setInAppNotifications] = useState<any[]>([]);
   const [unreadNotificationsCount, setUnreadNotificationsCount] = useState<number>(0);
+  const [quickReminderOpen, setQuickReminderOpen] = useState(false);
+  const [quickReminderContext, setQuickReminderContext] = useState<OpenQuickReminderOptions | null>(null);
+  const [userManualOpen, setUserManualOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [setupBannerDismissed, setSetupBannerDismissed] = useState(false);
@@ -1643,12 +1656,32 @@ export default function App() {
     [token, activeCompany?.id]
   );
 
+  useEffect(() => {
+    const onOpenReminder = (e: Event) => {
+      const detail = (e as CustomEvent<OpenQuickReminderOptions>).detail || { sourceType: 'GENERAL' };
+      setQuickReminderContext(detail);
+      setQuickReminderOpen(true);
+    };
+    const onNotificationsUpdated = () => {
+      void loadNotifications();
+    };
+    window.addEventListener(OPEN_QUICK_REMINDER_EVENT, onOpenReminder);
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
+    return () => {
+      window.removeEventListener(OPEN_QUICK_REMINDER_EVENT, onOpenReminder);
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onNotificationsUpdated);
+    };
+  }, [loadNotifications]);
+
   const markNotificationRead = async (id: string) => {
     if (!token) return;
     try {
       await fetch(`/api/v1/notifications/${id}/read`, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
       });
       setInAppNotifications((prev) =>
         prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
@@ -1659,12 +1692,80 @@ export default function App() {
     }
   };
 
+  const markNotificationUnread = async (id: string) => {
+    if (!token) return;
+    try {
+      await fetch(`/api/v1/notifications/${id}/unread`, {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
+      });
+      setInAppNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, is_read: false } : n))
+      );
+      setUnreadNotificationsCount((prev) => prev + 1);
+    } catch (err) {
+      console.error('Failed to mark notification unread:', err);
+    }
+  };
+
+  const dismissNotification = async (notif: any) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/v1/notifications/${notif.id}/dismiss`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
+      });
+      if (res.ok) {
+        setInAppNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+        if (!notif.is_read) {
+          setUnreadNotificationsCount((prev) => Math.max(0, prev - 1));
+        }
+      }
+    } catch (err) {
+      console.error('Failed to dismiss notification:', err);
+    }
+  };
+
+  const snoozeNotification = async (notif: any, minutes: number) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/v1/notifications/${notif.id}/snooze`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
+        body: JSON.stringify({ minutes }),
+      });
+      if (res.ok) {
+        setInAppNotifications((prev) => prev.filter((n) => n.id !== notif.id));
+        if (!notif.is_read) {
+          setUnreadNotificationsCount((prev) => Math.max(0, prev - 1));
+        }
+        const label = minutes >= 1440 ? '1 day' : minutes >= 60 ? '1 hour' : `${minutes}m`;
+        notifySuccess(`Reminder snoozed for ${label}`);
+      }
+    } catch (err) {
+      console.error('Failed to snooze reminder notification:', err);
+    }
+  };
+
   const markAllNotificationsRead = async () => {
     if (!token) return;
     try {
       await fetch('/api/v1/notifications/mark-all-read', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(activeCompany?.id ? { 'X-Company-Id': activeCompany.id } : {}),
+        },
       });
       setInAppNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
       setUnreadNotificationsCount(0);
@@ -3333,7 +3434,7 @@ export default function App() {
                 <>
                   <div className="fixed inset-0 z-40" onClick={() => setNotificationsOpen(false)} />
                   <div className="absolute right-0 top-10 w-80 sm:w-96 bg-card rounded-2xl border border-border shadow-2xl p-4 z-50 animate-in fade-in zoom-in-95 duration-150">
-                    <div className="flex items-center justify-between pb-3 border-b border-border">
+                    <div className="flex items-center justify-between pb-2.5 border-b border-border">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-bold text-foreground">Notifications</span>
                         {unreadNotificationsCount > 0 && (
@@ -3346,55 +3447,141 @@ export default function App() {
                         <button
                           type="button"
                           onClick={markAllNotificationsRead}
-                          className="text-[11px] text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 font-medium transition-colors"
+                          className="text-[11px] text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 font-medium transition-colors cursor-pointer"
                         >
-                          Mark all as read
+                          Mark all read
                         </button>
                       )}
                     </div>
 
-                    <div className="space-y-2 mt-3 max-h-80 overflow-y-auto pr-1">
-                      {inAppNotifications.length > 0 ? (
-                        inAppNotifications.map((notif) => (
-                          <div
-                            key={notif.id}
-                            onClick={() => {
-                              if (!notif.is_read) {
-                                markNotificationRead(notif.id);
-                              }
-                              const targetUrl = notif.action_url || notif.link_url;
-                              if (targetUrl) {
-                                window.location.hash = targetUrl;
-                              }
-                              setNotificationsOpen(false);
-                            }}
-                            className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${notif.is_read
-                                ? 'bg-muted/40 border-border/40 opacity-75 hover:opacity-100'
-                                : 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200/60 dark:border-indigo-800/40 shadow-sm'
+                    {/* All / Unread / Read filter inside Notification Center */}
+                    <div className="flex items-center gap-1 pt-2.5">
+                      {(
+                        [
+                          { id: 'ALL', label: 'All' },
+                          { id: 'UNREAD', label: `Unread (${unreadNotificationsCount})` },
+                          { id: 'READ', label: 'Read' },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setNotificationCenterFilter(tab.id)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
+                            notificationCenterFilter === tab.id
+                              ? 'bg-primary text-primary-foreground'
+                              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="space-y-2 mt-2.5 max-h-80 overflow-y-auto pr-1">
+                      {(() => {
+                        const filteredCenterNotifs = inAppNotifications.filter((n) => {
+                          if (notificationCenterFilter === 'UNREAD') return !n.is_read;
+                          if (notificationCenterFilter === 'READ') return Boolean(n.is_read);
+                          return true;
+                        });
+                        if (filteredCenterNotifs.length === 0) {
+                          return (
+                            <div className="py-8 text-center text-xs text-muted-foreground italic">
+                              {notificationCenterFilter === 'UNREAD'
+                                ? 'No unread notifications.'
+                                : notificationCenterFilter === 'READ'
+                                ? 'No read notifications.'
+                                : 'No notifications at this time.'}
+                            </div>
+                          );
+                        }
+                        return filteredCenterNotifs.map((notif) => {
+                          const cat = String(notif.type || notif.category || 'SYSTEM').toUpperCase();
+                          const isReminder = cat === 'REMINDER' && Boolean(notif.reminder_id);
+                          return (
+                            <div
+                              key={notif.id}
+                              onClick={() => {
+                                if (!notif.is_read) {
+                                  markNotificationRead(notif.id);
+                                }
+                                const targetUrl = notif.action_url || notif.link_url;
+                                if (targetUrl) {
+                                  window.location.hash = targetUrl;
+                                }
+                                setNotificationsOpen(false);
+                              }}
+                              className={`p-3 rounded-xl border text-xs cursor-pointer transition-all ${
+                                notif.is_read
+                                  ? 'bg-muted/40 border-border/40 opacity-80 hover:opacity-100'
+                                  : 'bg-indigo-50/50 dark:bg-indigo-950/20 border-indigo-200/60 dark:border-indigo-800/40 shadow-sm'
                               }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="font-semibold text-foreground">
-                                {notif.title}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="font-semibold text-foreground">{notif.title}</div>
+                                {!notif.is_read && (
+                                  <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0 mt-1" />
+                                )}
                               </div>
-                              {!notif.is_read && (
-                                <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0 mt-1" />
-                              )}
+                              <div className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
+                                {notif.message}
+                              </div>
+                              <div className="text-[10px] text-muted-foreground mt-1.5 flex items-center justify-between gap-2">
+                                <span>{formatAppTime(notif.notified_at || notif.created_at)}</span>
+                                <span className="font-mono text-[9px] uppercase tracking-wider">{cat}</span>
+                              </div>
+                              <div
+                                className="mt-2 pt-1.5 border-t border-border/50 flex flex-wrap items-center justify-between gap-1.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="flex items-center gap-1">
+                                  {isReminder && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => snoozeNotification(notif, 15)}
+                                        className="px-2 py-0.5 rounded-md border border-border bg-background hover:bg-accent text-[10px] font-medium text-foreground cursor-pointer"
+                                      >
+                                        Snooze 15m
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => snoozeNotification(notif, 60)}
+                                        className="px-2 py-0.5 rounded-md border border-border bg-background hover:bg-accent text-[10px] font-medium text-foreground cursor-pointer"
+                                      >
+                                        +1h
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-1.5 ml-auto">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      notif.is_read
+                                        ? markNotificationUnread(notif.id)
+                                        : markNotificationRead(notif.id)
+                                    }
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                                  >
+                                    <MailOpen className="h-2.5 w-2.5" />
+                                    {notif.is_read ? 'Unread' : 'Read'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => dismissNotification(notif)}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                  >
+                                    <X className="h-2.5 w-2.5" />
+                                    Dismiss
+                                  </button>
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">
-                              {notif.message}
-                            </div>
-                            <div className="text-[10px] text-muted-foreground mt-1.5 flex items-center justify-between">
-                              <span>{formatAppTime(notif.created_at)}</span>
-                              <span className="font-mono text-[9px] uppercase tracking-wider">{notif.type || notif.category || 'SYSTEM'}</span>
-                            </div>
-                          </div>
-                        ))
-                      ) : (
-                        <div className="py-8 text-center text-xs text-muted-foreground italic">
-                          No notifications at this time.
-                        </div>
-                      )}
+                          );
+                        });
+                      })()}
                     </div>
 
                     <div className="pt-3 mt-2 border-t border-border flex items-center justify-between gap-2">
@@ -3406,7 +3593,7 @@ export default function App() {
                         }}
                         className="w-full py-1.5 px-3 rounded-lg bg-primary/10 hover:bg-primary/15 text-primary text-xs font-semibold transition-colors text-center cursor-pointer"
                       >
-                        Open Notifications &amp; Add Record Reminder
+                        Manage Notifications
                       </button>
                     </div>
                   </div>
@@ -3414,14 +3601,18 @@ export default function App() {
               )}
             </div>
 
-            {/* Help / Support Icon */}
+            {/* Quick General Reminder Button (replaced Help button location) */}
             <button
               type="button"
-              onClick={() => showToast('Billing + CRM Help Center & User Guides')}
+              onClick={() => {
+                setQuickReminderContext({ sourceType: 'GENERAL' });
+                setQuickReminderOpen(true);
+              }}
               className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
-              title="Help & Support"
+              title="Add General Reminder"
+              aria-label="Add General Reminder"
             >
-              <HelpCircle className="h-4 w-4" />
+              <BellPlus className="h-4 w-4" />
             </button>
 
             {/* User Profile Avatar with Details */}
@@ -3507,6 +3698,17 @@ export default function App() {
                           {subscriptionSnapshot?.plan?.name || 'Active'}
                         </span>
                       )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserManualOpen(true);
+                        setUserMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left cursor-pointer"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                      <span>User Manual</span>
                     </button>
                     {(subscriptionSnapshot?.isCouponAdmin || user?.email?.toLowerCase() === 'inaiyakanakku@gmail.com') && (
                       <button
@@ -4736,6 +4938,22 @@ export default function App() {
 
       {/* Floating Toast Notification Stack in Top Middle of Page (Auto-dismiss in 3-5 seconds) */}
       <GlobalToastHost />
+
+      {token && activeCompany?.id && (
+        <QuickReminderDrawer
+          open={quickReminderOpen}
+          onOpenChange={setQuickReminderOpen}
+          token={token}
+          companyId={activeCompany.id}
+          initialContext={quickReminderContext}
+          onCreated={(count) => {
+            void loadNotifications();
+            showToast(count > 1 ? `Created ${count} reminders.` : 'Reminder saved.');
+          }}
+        />
+      )}
+
+      <UserManualModal open={userManualOpen} onClose={() => setUserManualOpen(false)} />
     </div>
   );
 }

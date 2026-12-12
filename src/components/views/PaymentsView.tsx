@@ -20,7 +20,9 @@ import {
   Settings,
   Download,
   Trash2,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -733,6 +735,22 @@ export function PaymentsView({
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Void Payment</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openQuickReminder({
+                    sourceType: 'PAYMENT',
+                    sourceId: selectedPayment.id,
+                    recordLabel: `${selectedPayment.payment_number} · ${selectedPayment.customer_name}`,
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="h-3.5 w-3.5" />
+                <span>Add Reminder</span>
               </Button>
               <Button
                 variant="outline"
@@ -1641,6 +1659,23 @@ export function PaymentsView({
         entityLabel="payments"
         onClearSelection={() => setSelectedPaymentIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = displayedPayments.filter((p) => selectedPaymentIds.has(p.id));
+            openQuickReminder({
+              targets: selected.map((p) => ({
+                sourceType: 'PAYMENT',
+                sourceId: p.id,
+                recordLabel: `${p.payment_number} · ${p.customer_name}`,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="destructive"
           icon={<Trash2 className="h-3.5 w-3.5" />}

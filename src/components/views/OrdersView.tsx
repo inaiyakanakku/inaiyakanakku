@@ -24,7 +24,9 @@ import {
   Trash2,
   Edit,
   ShoppingCart,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
@@ -683,6 +685,22 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openQuickReminder({
+                    sourceType: 'ORDER',
+                    sourceId: selectedOrder.id,
+                    recordLabel: `${selectedOrder.order_number} · ${selectedOrder.customer_name}`,
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="h-3.5 w-3.5" />
+                <span>Add Reminder</span>
+              </Button>
               <Button
                 size="sm"
                 variant="outline"
@@ -1446,6 +1464,23 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
         entityLabel="orders"
         onClearSelection={() => setSelectedOrderIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = displayedOrders.filter((o) => selectedOrderIds.has(o.id));
+            openQuickReminder({
+              targets: selected.map((o) => ({
+                sourceType: 'ORDER',
+                sourceId: o.id,
+                recordLabel: `${o.order_number} · ${o.customer_name}`,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="primary"
           icon={<CheckCircle className="h-3.5 w-3.5" />}

@@ -30,7 +30,9 @@ import {
   Download,
   CheckCircle,
   Edit,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -1014,6 +1016,22 @@ export function QuotationsView({
                   <span>Convert to Invoice</span>
                 </Button>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openQuickReminder({
+                    sourceType: 'QUOTATION',
+                    sourceId: selectedQuotation.id,
+                    recordLabel: `${selectedQuotation.quotation_number} · ${selectedQuotation.customer_name}`,
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="h-3.5 w-3.5" />
+                <span>Add Reminder</span>
+              </Button>
               <Button
                 size="sm"
                 onClick={() => {
@@ -2013,6 +2031,23 @@ export function QuotationsView({
         entityLabel="quotations"
         onClearSelection={() => setSelectedQuotationIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = displayedQuotations.filter((q) => selectedQuotationIds.has(q.id));
+            openQuickReminder({
+              targets: selected.map((q) => ({
+                sourceType: 'QUOTATION',
+                sourceId: q.id,
+                recordLabel: `${q.quotation_number} · ${q.customer_name}`,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="success"
           icon={<CheckCircle className="h-3.5 w-3.5" />}

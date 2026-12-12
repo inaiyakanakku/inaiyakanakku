@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Plus,
+  Repeat,
   Search,
   Sparkles,
   Trash2,
@@ -15,6 +16,12 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import {
+  NOTIFICATIONS_UPDATED_EVENT,
+  RECURRENCE_OPTIONS,
+  formatRecurrenceLabel,
+  type RecurrenceRule,
+} from '@/lib/quickReminder';
 
 export type ReminderSourceType =
   | 'INVOICE'
@@ -24,6 +31,8 @@ export type ReminderSourceType =
   | 'ORDER'
   | 'PAYMENT'
   | 'PRODUCT'
+  | 'EXPENSE'
+  | 'TASK'
   | 'CUSTOM_RECORD'
   | 'GENERAL';
 
@@ -44,6 +53,7 @@ export interface RecordReminderItem {
   message_template: string;
   rendered_message: string;
   remind_at: string;
+  recurrence_rule?: RecurrenceRule | string;
   status: 'PENDING' | 'TRIGGERED' | 'COMPLETED' | 'DISMISSED';
   notified_at: string | null;
   completed_at: string | null;
@@ -64,17 +74,20 @@ interface RecordRemindersPanelProps {
   onReminderChanged?: () => void;
 }
 
-const SOURCE_OPTIONS: { value: ReminderSourceType; label: string }[] = [
+export const SOURCE_TYPE_OPTIONS: { value: ReminderSourceType; label: string }[] = [
+  { value: 'GENERAL', label: 'General Reminder' },
   { value: 'INVOICE', label: 'Invoice' },
   { value: 'CUSTOMER', label: 'Customer' },
   { value: 'QUOTATION', label: 'Quotation' },
   { value: 'ORDER', label: 'Order' },
   { value: 'PAYMENT', label: 'Payment' },
+  { value: 'EXPENSE', label: 'Expense' },
   { value: 'VENDOR', label: 'Vendor' },
   { value: 'PRODUCT', label: 'Product' },
+  { value: 'TASK', label: 'Task' },
   { value: 'CUSTOM_RECORD', label: 'Custom Record' },
-  { value: 'GENERAL', label: 'General Note' },
 ];
+const SOURCE_OPTIONS = SOURCE_TYPE_OPTIONS;
 
 function toLocalDatetimeInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -128,6 +141,7 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
   const [messageTemplate, setMessageTemplate] = useState('');
   const [schedulePreset, setSchedulePreset] = useState<'NOW' | '1H' | 'TOMORROW' | 'CUSTOM'>('NOW');
   const [customRemindAt, setCustomRemindAt] = useState(() => toLocalDatetimeInput(new Date()));
+  const [recurrenceRule, setRecurrenceRule] = useState<RecurrenceRule>('NONE');
   const [notifyEmail, setNotifyEmail] = useState(false);
   const [notifyEmailTo, setNotifyEmailTo] = useState('');
 
@@ -196,6 +210,14 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
 
   useEffect(() => {
     fetchReminders();
+  }, [fetchReminders]);
+
+  useEffect(() => {
+    const onUpdated = () => {
+      void fetchReminders();
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
+    return () => window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
   }, [fetchReminders]);
 
   useEffect(() => {
@@ -286,6 +308,7 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
             (selectedRecordLabel ? `Follow up: ${selectedRecordLabel}` : 'Custom Record Reminder'),
           messageTemplate: messageTemplate.trim(),
           remindAt: resolveRemindAtIso(),
+          recurrenceRule,
           recordFields: fieldValues,
           notifyEmail,
           notifyEmailTo: notifyEmailTo.trim() || null,
@@ -296,6 +319,7 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
 
       setTitle('');
       setMessageTemplate('');
+      setRecurrenceRule('NONE');
       setNotifyEmail(false);
       setNotifyEmailTo('');
       if (!allowRecordPicker) setComposerOpen(false);
@@ -517,6 +541,24 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
             </div>
           </div>
 
+          <div>
+            <label className="text-[11px] font-semibold text-foreground flex items-center gap-1 mb-1">
+              <Repeat className="h-3 w-3 text-muted-foreground" />
+              Repeat
+            </label>
+            <select
+              value={recurrenceRule}
+              onChange={(e) => setRecurrenceRule(e.target.value as RecurrenceRule)}
+              className="w-full sm:w-56 h-8 rounded-lg border border-border bg-background px-2.5 text-xs text-foreground"
+            >
+              {RECURRENCE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {/* Clickable Record Fields Toolbar */}
           {fields.length > 0 && (
             <div className="space-y-1.5">
@@ -643,6 +685,12 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
                     >
                       {rem.status === 'TRIGGERED' ? 'DUE NOW' : rem.status}
                     </Badge>
+                    {formatRecurrenceLabel(rem.recurrence_rule) && (
+                      <Badge tone="outline" className="text-[10px] gap-1">
+                        <Repeat className="h-2.5 w-2.5" />
+                        {formatRecurrenceLabel(rem.recurrence_rule)}
+                      </Badge>
+                    )}
                     <span className="text-[10px] text-muted-foreground font-mono flex items-center gap-1">
                       <Clock className="h-2.5 w-2.5" />
                       {formatAppDateTime(rem.remind_at)}
@@ -654,17 +702,43 @@ export const RecordRemindersPanel: React.FC<RecordRemindersPanelProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1 shrink-0">
-                  {rem.status !== 'COMPLETED' && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => handleUpdateReminderStatus(rem.id, { status: 'COMPLETED' })}
-                      className="h-7 px-2 text-[11px] gap-1"
-                    >
-                      <Check className="h-3 w-3 text-emerald-600" />
-                      Done
-                    </Button>
+                  {rem.status !== 'COMPLETED' && rem.status !== 'DISMISSED' && (
+                    <>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          handleUpdateReminderStatus(rem.id, {
+                            status: 'PENDING',
+                            remindAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+                          })
+                        }
+                        className="h-7 px-2 text-[11px]"
+                        title="Snooze +1 hour"
+                      >
+                        Snooze +1h
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleUpdateReminderStatus(rem.id, { status: 'DISMISSED' })}
+                        className="h-7 px-2 text-[11px]"
+                      >
+                        Dismiss
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleUpdateReminderStatus(rem.id, { status: 'COMPLETED' })}
+                        className="h-7 px-2 text-[11px] gap-1"
+                      >
+                        <Check className="h-3 w-3 text-emerald-600" />
+                        Done
+                      </Button>
+                    </>
                   )}
                   <Button
                     type="button"

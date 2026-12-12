@@ -1,6 +1,83 @@
 import { getCompanySubscriptionAndUsage } from './subscriptionService.js';
 
 export const USAGE_ALERT_THRESHOLDS = [80, 90, 95, 100];
+export const ALLOWED_RECURRENCE_RULES = ['NONE', 'DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'];
+export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 7;
+
+export function normalizeRecurrenceRule(rule) {
+  const clean = String(rule || 'NONE').trim().toUpperCase();
+  return ALLOWED_RECURRENCE_RULES.includes(clean) ? clean : null;
+}
+
+/**
+ * Computes the next scheduled timestamp for a recurring reminder, stepping forward
+ * until strictly after `afterDate` so missed windows never trigger in a tight loop.
+ */
+export function computeNextRecurrenceDate(fromInput, recurrenceRule, afterDate = new Date()) {
+  const rule = normalizeRecurrenceRule(recurrenceRule);
+  if (!rule || rule === 'NONE') return null;
+
+  const base = fromInput ? new Date(fromInput) : new Date(afterDate);
+  if (Number.isNaN(base.getTime())) return null;
+
+  const floorMs = new Date(afterDate).getTime();
+  const next = new Date(base.getTime());
+
+  const stepOnce = (d) => {
+    if (rule === 'DAILY') {
+      d.setUTCDate(d.getUTCDate() + 1);
+    } else if (rule === 'WEEKLY') {
+      d.setUTCDate(d.getUTCDate() + 7);
+    } else if (rule === 'MONTHLY') {
+      const targetDay = d.getUTCDate();
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      const lastDay = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(targetDay, lastDay));
+    } else if (rule === 'YEARLY') {
+      const targetMonth = d.getUTCMonth();
+      const targetDay = d.getUTCDate();
+      d.setUTCDate(1);
+      d.setUTCFullYear(d.getUTCFullYear() + 1);
+      d.setUTCMonth(targetMonth);
+      const lastDay = new Date(Date.UTC(d.getUTCFullYear(), targetMonth + 1, 0)).getUTCDate();
+      d.setUTCDate(Math.min(targetDay, lastDay));
+    }
+  };
+
+  stepOnce(next);
+  let guard = 0;
+  while (next.getTime() <= floorMs && guard < 1000) {
+    stepOnce(next);
+    guard += 1;
+  }
+
+  return next.toISOString();
+}
+
+/**
+ * Permanently clears notifications whose `notified_at` (or `created_at`) is older than
+ * `retentionDays` (7 days by default).
+ */
+export async function purgeExpiredNotifications(
+  db,
+  { retentionDays = DEFAULT_NOTIFICATION_RETENTION_DAYS } = {}
+) {
+  if (!db) return 0;
+  const days = Math.max(1, parseInt(String(retentionDays || DEFAULT_NOTIFICATION_RETENTION_DAYS), 10) || 7);
+  try {
+    const delRes = await db.query(
+      `DELETE FROM in_app_notifications
+       WHERE COALESCE(notified_at, created_at) < now() - ($1::text || ' days')::interval
+       RETURNING id;`,
+      [String(days)]
+    );
+    return delRes.rows.length;
+  } catch (err) {
+    console.warn('[NotificationService] Expired notification purge skipped:', err.message);
+    return 0;
+  }
+}
 
 const RECORD_FIELD_SCHEMAS = {
   INVOICE: {
@@ -91,6 +168,27 @@ const RECORD_FIELD_SCHEMAS = {
       { key: 'sale_status', label: 'Status' },
     ],
   },
+  EXPENSE: {
+    label: 'Expense',
+    defaultFields: [
+      { key: 'expense_number', label: 'Expense Number' },
+      { key: 'category_name', label: 'Category' },
+      { key: 'vendor_name', label: 'Vendor Name' },
+      { key: 'total_amount', label: 'Total Amount (₹)' },
+      { key: 'expense_date', label: 'Expense Date' },
+      { key: 'payment_method', label: 'Method' },
+      { key: 'status', label: 'Status' },
+    ],
+  },
+  TASK: {
+    label: 'Task',
+    defaultFields: [
+      { key: 'title', label: 'Task Title' },
+      { key: 'priority', label: 'Priority' },
+      { key: 'due_date', label: 'Due Date' },
+      { key: 'status', label: 'Status' },
+    ],
+  },
   CUSTOM_RECORD: {
     label: 'Custom Record',
     defaultFields: [
@@ -145,6 +243,10 @@ export function resolveRecordActionUrl(sourceType, sourceId, moduleId = null) {
       return '#payments';
     case 'PRODUCT':
       return '#products';
+    case 'EXPENSE':
+      return '#expenses';
+    case 'TASK':
+      return '#tasks';
     case 'CUSTOM_RECORD':
       return moduleId ? `#custom/${moduleId}` : '#dashboard';
     default:
@@ -257,6 +359,26 @@ export async function getRecordFieldsAndValues(
         if (res.rows[0]) {
           values = res.rows[0];
           recordLabel = res.rows[0].name || '';
+        }
+      } else if (st === 'EXPENSE') {
+        const res = await db.query(
+          `SELECT expense_number, category_name, vendor_name, expense_date, total_amount, payment_method, status
+           FROM expenses WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2) LIMIT 1;`,
+          [companyId, String(sourceId)]
+        );
+        if (res.rows[0]) {
+          values = res.rows[0];
+          recordLabel = `${res.rows[0].expense_number || ''} · ${res.rows[0].category_name || ''}`.replace(/^ · | · $/g, '');
+        }
+      } else if (st === 'TASK') {
+        const res = await db.query(
+          `SELECT title, priority, due_date, status
+           FROM tasks WHERE company_id = $1 AND (id::text = $2 OR public_id::text = $2) LIMIT 1;`,
+          [companyId, String(sourceId)]
+        );
+        if (res.rows[0]) {
+          values = res.rows[0];
+          recordLabel = res.rows[0].title || '';
         }
       } else if (st === 'CUSTOM_RECORD') {
         const recRes = await db.query(
@@ -455,10 +577,10 @@ export async function syncUsageThresholdNotifications(
         const ins = await db.query(
           `INSERT INTO in_app_notifications (
              company_id, user_id, title, message, category,
-             link_url, action_url, event_key, metadata_json, is_read
+             link_url, action_url, event_key, metadata_json, is_read, notified_at
            ) VALUES (
              $1, $2, $3, $4, 'USAGE_ALERT',
-             $5, $5, $6, $7::jsonb, false
+             $5, $5, $6, $7::jsonb, false, now()
            )
            ON CONFLICT (company_id, event_key) WHERE event_key IS NOT NULL DO NOTHING
            RETURNING *;`,
@@ -504,6 +626,7 @@ export async function syncDueRecordReminders(db, { companyId }) {
       `UPDATE record_reminders
        SET status = 'TRIGGERED',
            notified_at = COALESCE(notified_at, now()),
+           occurrence_count = COALESCE(occurrence_count, 0) + 1,
            updated_at = now()
        WHERE company_id = $1
          AND status = 'PENDING'
@@ -517,15 +640,16 @@ export async function syncDueRecordReminders(db, { companyId }) {
       const actionUrl = resolveRecordActionUrl(rem.source_type, rem.source_id, rem.module_id);
       const prefix = rem.record_label ? `[${rem.record_label}] ` : '';
       const notifTitle = rem.title ? `${prefix}${rem.title}` : `${prefix}Record Reminder`;
-      const eventKey = `reminder:${rem.id}`;
+      const occ = Number(rem.occurrence_count || 1);
+      const eventKey = `reminder:${rem.id}:${occ}`;
 
       const ins = await db.query(
         `INSERT INTO in_app_notifications (
            company_id, user_id, title, message, category,
-           link_url, action_url, source_type, source_id, reminder_id, event_key, metadata_json, is_read
+           link_url, action_url, source_type, source_id, reminder_id, event_key, metadata_json, is_read, notified_at
          ) VALUES (
            $1, $2, $3, $4, 'REMINDER',
-           $5, $5, $6, $7, $8, $9, $10::jsonb, false
+           $5, $5, $6, $7, $8, $9, $10::jsonb, false, now()
          )
          ON CONFLICT (company_id, event_key) WHERE event_key IS NOT NULL DO NOTHING
          RETURNING *;`,
@@ -545,6 +669,8 @@ export async function syncDueRecordReminders(db, { companyId }) {
             sourceId: rem.source_id,
             moduleId: rem.module_id || null,
             recordLabel: rem.record_label || null,
+            recurrenceRule: rem.recurrence_rule || 'NONE',
+            occurrenceCount: occ,
           }),
         ]
       );

@@ -1,7 +1,11 @@
 import { ensureMonthlyPartitions } from './partitionManager.js';
 import { processPendingOutboxEvents } from './outboxService.js';
 import { dispatchTrackedEmail } from './emailService.js';
-import { syncDueRecordReminders, syncUsageThresholdNotifications } from './notificationService.js';
+import {
+  purgeExpiredNotifications,
+  syncDueRecordReminders,
+  syncUsageThresholdNotifications,
+} from './notificationService.js';
 import { executeWorkflowDefinition } from './workflowExecutor.js';
 
 let workerTimer = null;
@@ -139,10 +143,10 @@ export async function syncOverdueInvoices(db, { companyId = null } = {}) {
       await db.query(
         `INSERT INTO in_app_notifications (
            company_id, user_id, title, message, category,
-           link_url, action_url, source_type, source_id, event_key, is_read
+           link_url, action_url, source_type, source_id, event_key, is_read, notified_at
          ) VALUES (
            $1, NULL, $2, $3, 'INVOICE',
-           $4, $4, 'INVOICE', $5, $6, false
+           $4, $4, 'INVOICE', $5, $6, false, now()
          )
          ON CONFLICT (company_id, event_key) WHERE event_key IS NOT NULL DO NOTHING;`,
         [
@@ -359,6 +363,7 @@ export async function runScheduledBackgroundTick(
       scheduledWorkflowsRun,
       queuedEmailsFlushed,
       outboxResult,
+      expiredNotificationsCleared,
     ] = await Promise.all([
       dispatchDueReminderEmails(db, { companyId }),
       syncOverdueInvoices(db, { companyId }),
@@ -370,6 +375,7 @@ export async function runScheduledBackgroundTick(
         failed: 0,
         deadLettered: 0,
       })),
+      purgeExpiredNotifications(db, { retentionDays: 7 }),
     ]);
 
     // Once per UTC day, pre-provision monthly table partitions
@@ -389,6 +395,7 @@ export async function runScheduledBackgroundTick(
       scheduledWorkflowsRun,
       queuedEmailsFlushed,
       outboxProcessed: outboxResult?.completed || 0,
+      expiredNotificationsCleared,
     };
 
     if (runLogId) {

@@ -21,7 +21,10 @@ import {
   Edit,
   Trash2,
   FileText,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
+import { RecordRemindersPanel } from '@/components/common/RecordRemindersPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -686,6 +689,22 @@ export function ExpensesView({
                 <span>Delete</span>
               </Button>
               <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openQuickReminder({
+                    sourceType: 'EXPENSE',
+                    sourceId: selectedExpense.id,
+                    recordLabel: `${selectedExpense.expense_number} · ${selectedExpense.category_name}`,
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="h-3.5 w-3.5" />
+                <span>Add Reminder</span>
+              </Button>
+              <Button
                 size="sm"
                 onClick={() => {
                   const toEdit = selectedExpense;
@@ -773,6 +792,14 @@ export function ExpensesView({
               </div>
             </div>
           </div>
+
+          <RecordRemindersPanel
+            token={token}
+            companyId={companyId}
+            sourceType="EXPENSE"
+            sourceId={selectedExpense.id}
+            recordLabel={`${selectedExpense.expense_number} · ${selectedExpense.category_name}`}
+          />
         </div>
       </div>
     );
@@ -1399,6 +1426,23 @@ export function ExpensesView({
         entityLabel="expenses"
         onClearSelection={() => setSelectedExpenseIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = displayedExpenses.filter((e) => selectedExpenseIds.has(e.id));
+            openQuickReminder({
+              targets: selected.map((e) => ({
+                sourceType: 'EXPENSE',
+                sourceId: e.id,
+                recordLabel: `${e.expense_number} · ${e.category_name}`,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="destructive"
           icon={<Trash2 className="h-3.5 w-3.5" />}

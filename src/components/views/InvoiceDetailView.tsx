@@ -34,7 +34,9 @@ import {
   Copy,
   Check,
   MessageSquare,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -1119,6 +1121,23 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             >
               <Share2 className="h-3.5 w-3.5" />
               <span>Share &amp; Pay</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                openQuickReminder({
+                  sourceType: 'INVOICE',
+                  sourceId: invoice.id,
+                  recordLabel: `${invoice.invoice_number} · ${invoice.customer_name || ''}`.replace(/ · $/, ''),
+                })
+              }
+              className="h-8 px-2.5 text-xs gap-1.5"
+            >
+              <BellPlus className="h-3.5 w-3.5" />
+              <span>Add Reminder</span>
             </Button>
 
             <Button

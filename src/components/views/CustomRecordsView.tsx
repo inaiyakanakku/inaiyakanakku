@@ -28,7 +28,9 @@ import {
   FileSpreadsheet,
   ChevronDown,
   FileText,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -1688,6 +1690,24 @@ export function CustomRecordsView({
         entityLabel={activeModule?.label_plural?.toLowerCase() || 'records'}
         onClearSelection={() => setSelectedRecordIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = records.filter((r) => selectedRecordIds.has(r.id));
+            openQuickReminder({
+              targets: selected.map((r) => ({
+                sourceType: 'CUSTOM_RECORD',
+                sourceId: r.id,
+                moduleId: activeModule?.id || null,
+                recordLabel: r.record_number || `${activeModule?.label_singular || 'Record'} ${r.id.slice(0, 6)}`,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="destructive"
           icon={<Trash2 className="h-3.5 w-3.5" />}

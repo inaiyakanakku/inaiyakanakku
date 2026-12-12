@@ -20,7 +20,9 @@ import {
   ArrowLeft,
   ShieldCheck,
   Clock,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -487,6 +489,22 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openQuickReminder({
+                    sourceType: 'VENDOR',
+                    sourceId: selectedVendor.id,
+                    recordLabel: selectedVendor.display_name,
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <BellPlus className="h-3.5 w-3.5" />
+                <span>Add Reminder</span>
               </Button>
               <Button
                 size="sm"
@@ -1028,6 +1046,23 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
         entityLabel="vendors"
         onClearSelection={() => setSelectedVendorIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = vendors.filter((v) => selectedVendorIds.has(v.id));
+            openQuickReminder({
+              targets: selected.map((v) => ({
+                sourceType: 'VENDOR',
+                sourceId: v.id,
+                recordLabel: v.display_name,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="success"
           icon={<CheckCircle className="h-3.5 w-3.5" />}

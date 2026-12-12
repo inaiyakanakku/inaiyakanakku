@@ -32,7 +32,9 @@ import {
   Download,
   CheckCircle,
   Ban,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -2150,6 +2152,23 @@ export function ProductsView({
         entityLabel="products"
         onClearSelection={() => setSelectedProductIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = filteredProducts.filter((p) => selectedProductIds.has(p.id));
+            openQuickReminder({
+              targets: selected.map((p) => ({
+                sourceType: 'PRODUCT',
+                sourceId: p.id,
+                recordLabel: p.name,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="success"
           icon={<CheckCircle className="h-3.5 w-3.5" />}

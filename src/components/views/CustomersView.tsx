@@ -27,7 +27,9 @@ import {
   Trash2,
   Eye,
   FileText,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -926,6 +928,22 @@ if (drawerCustomer && !isCreating) {
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                openQuickReminder({
+                  sourceType: 'CUSTOMER',
+                  sourceId: drawerCustomer.id,
+                  recordLabel: drawerCustomer.display_name,
+                })
+              }
+              className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <BellPlus className="h-3.5 w-3.5" />
+              <span>Add Reminder</span>
             </Button>
             <Button
               type="button"
@@ -1963,6 +1981,23 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                     entityLabel="customers"
                     onClearSelection={() => setSelectedCustomerIds(new Set())}
                   >
+                    <BulkActionButton
+                      variant="outline"
+                      icon={<BellPlus className="h-3.5 w-3.5" />}
+                      onClick={() => {
+                        const selected = displayedCustomers.filter((c) => selectedCustomerIds.has(c.id));
+                        openQuickReminder({
+                          targets: selected.map((c) => ({
+                            sourceType: 'CUSTOMER',
+                            sourceId: c.id,
+                            recordLabel: c.display_name,
+                          })),
+                        });
+                      }}
+                      disabled={bulkProcessing}
+                    >
+                      Add Reminder
+                    </BulkActionButton>
                     <BulkActionButton
                       variant="destructive"
                       icon={<Trash2 className="h-3.5 w-3.5" />}

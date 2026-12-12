@@ -19,7 +19,9 @@ import {
   Play,
   Trash2,
   ArrowLeft,
+  BellPlus,
 } from 'lucide-react';
+import { openQuickReminder } from '@/lib/quickReminder';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -1016,6 +1018,23 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
         entityLabel="tasks"
         onClearSelection={() => setSelectedTaskIds(new Set())}
       >
+        <BulkActionButton
+          variant="outline"
+          icon={<BellPlus className="h-3.5 w-3.5" />}
+          onClick={() => {
+            const selected = filteredTasks.filter((t) => selectedTaskIds.has(t.id));
+            openQuickReminder({
+              targets: selected.map((t) => ({
+                sourceType: 'TASK',
+                sourceId: t.id,
+                recordLabel: t.title,
+              })),
+            });
+          }}
+          disabled={bulkProcessing}
+        >
+          Add Reminder
+        </BulkActionButton>
         <BulkActionButton
           variant="success"
           icon={<CheckCircle className="h-3.5 w-3.5" />}

@@ -38,7 +38,11 @@ import {
   isCouponAdminEmail,
 } from '../services/subscriptionService.js';
 import {
+  computeNextRecurrenceDate,
+  DEFAULT_NOTIFICATION_RETENTION_DAYS,
   getRecordFieldsAndValues,
+  normalizeRecurrenceRule,
+  purgeExpiredNotifications,
   renderReminderMessage,
   resolveRecordActionUrl,
   syncDueRecordReminders,
@@ -2181,6 +2185,7 @@ export function createNotificationsRouter(db, authenticate) {
 
   // Helper: sync usage thresholds (80/90/95/100%) and due reminders
   async function syncCompanyAlerts(companyId, userId) {
+    await purgeExpiredNotifications(db, { retentionDays: DEFAULT_NOTIFICATION_RETENTION_DAYS });
     const [usageResult] = await Promise.all([
       syncUsageThresholdNotifications(db, { companyId, userId }),
       syncDueRecordReminders(db, { companyId }),
@@ -2188,34 +2193,50 @@ export function createNotificationsRouter(db, authenticate) {
     return usageResult;
   }
 
-  // 1. GET /api/v1/notifications - List user's notifications, unread count, and usage threshold summary
+  // 1. GET /api/v1/notifications - List user's notifications, unread/read counts, and usage threshold summary
   router.get('/', async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
       const categoryFilter = req.query.category ? String(req.query.category).trim().toUpperCase() : null;
+      const readStatusFilter = req.query.status ? String(req.query.status).trim().toUpperCase() : 'ALL';
 
       const usageResult = await syncCompanyAlerts(companyId, userId);
 
       const listParams = [companyId, userId];
-      let catSql = '';
+      const conds = ['n.company_id = $1', '(n.user_id = $2 OR n.user_id IS NULL)'];
       if (categoryFilter && categoryFilter !== 'ALL') {
         listParams.push(categoryFilter);
-        catSql = ` AND category = $3`;
+        conds.push(`n.category = $${listParams.length}`);
+      }
+      if (readStatusFilter === 'UNREAD') {
+        conds.push('n.is_read = false');
+      } else if (readStatusFilter === 'READ') {
+        conds.push('n.is_read = true');
       }
 
-      const [listRes, unreadRes, dueRemRes] = await Promise.all([
+      const [listRes, countsRes, dueRemRes] = await Promise.all([
         db.query(
-          `SELECT *, COALESCE(action_url, link_url) AS action_url, category AS type
-           FROM in_app_notifications
-           WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL)${catSql}
-           ORDER BY created_at DESC
+          `SELECT n.*,
+                  COALESCE(n.action_url, n.link_url) AS action_url,
+                  n.category AS type,
+                  COALESCE(n.notified_at, n.created_at) AS notified_at,
+                  rr.recurrence_rule AS reminder_recurrence_rule,
+                  rr.remind_at AS reminder_remind_at,
+                  rr.status AS reminder_status
+           FROM in_app_notifications n
+           LEFT JOIN record_reminders rr ON rr.id = n.reminder_id AND rr.company_id = n.company_id
+           WHERE ${conds.join(' AND ')}
+           ORDER BY COALESCE(n.notified_at, n.created_at) DESC
            LIMIT 60;`,
           listParams
         ),
         db.query(
-          `SELECT COUNT(*) FROM in_app_notifications
-           WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL) AND is_read = false;`,
+          `SELECT
+             COUNT(*) FILTER (WHERE is_read = false) AS unread_count,
+             COUNT(*) FILTER (WHERE is_read = true) AS read_count
+           FROM in_app_notifications
+           WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL);`,
           [companyId, userId]
         ),
         db
@@ -2230,8 +2251,10 @@ export function createNotificationsRouter(db, authenticate) {
       return res.status(200).json({
         data: {
           notifications: listRes.rows,
-          unreadCount: parseInt(unreadRes.rows[0].count || '0', 10),
+          unreadCount: parseInt(countsRes.rows[0]?.unread_count || '0', 10),
+          readCount: parseInt(countsRes.rows[0]?.read_count || '0', 10),
           dueRemindersCount: parseInt(dueRemRes.rows[0].count || '0', 10),
+          retentionDays: DEFAULT_NOTIFICATION_RETENTION_DAYS,
           usageSummary: usageResult?.usageSummary || [],
         },
       });
@@ -2393,6 +2416,38 @@ export function createNotificationsRouter(db, authenticate) {
           })),
         });
       }
+      if (sourceType === 'EXPENSE') {
+        const r = await db.query(
+          `SELECT id, expense_number AS primary_label, COALESCE(category_name, vendor_name, '') AS secondary_label, total_amount
+           FROM expenses
+           WHERE company_id = $1 AND deleted_at IS NULL
+             AND ($2 = '%%' OR LOWER(expense_number) LIKE $2 OR LOWER(COALESCE(category_name, '')) LIKE $2 OR LOWER(COALESCE(vendor_name, '')) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: `${x.primary_label} · ${x.secondary_label} (₹${Number(x.total_amount || 0).toLocaleString('en-IN')})`,
+          })),
+        });
+      }
+      if (sourceType === 'TASK') {
+        const r = await db.query(
+          `SELECT id, title AS primary_label, COALESCE(priority, status, '') AS secondary_label
+           FROM tasks
+           WHERE company_id = $1 AND deleted_at IS NULL
+             AND ($2 = '%%' OR LOWER(title) LIKE $2)
+           ORDER BY created_at DESC LIMIT 20;`,
+          [companyId, likeQ]
+        );
+        return res.status(200).json({
+          data: r.rows.map((x) => ({
+            id: x.id,
+            label: x.secondary_label ? `${x.primary_label} (${x.secondary_label})` : x.primary_label,
+          })),
+        });
+      }
       if (sourceType === 'CUSTOM_RECORD') {
         const r = await db.query(
           `SELECT cr.id, cr.module_id, cr.record_number, cm.label_singular, cr.data
@@ -2461,21 +2516,28 @@ export function createNotificationsRouter(db, authenticate) {
     }
   });
 
-  // 1f. POST /api/v1/notifications/reminders - Create a custom record-linked reminder with interpolated fields
+  // 1f. POST /api/v1/notifications/reminders - Create single or batch custom/general/recurring reminders
   router.post('/reminders', async (req, res) => {
     try {
       const companyId = req.company.id;
       const userId = req.user?.id || null;
       const body = req.body || {};
 
-      const sourceType = String(body.sourceType || 'GENERAL').trim().toUpperCase();
-      const sourceId = body.sourceId ? String(body.sourceId).trim() : null;
-      const moduleId = body.moduleId ? String(body.moduleId).trim() : null;
       const title = String(body.title || '').trim() || 'Follow-up Reminder';
       const messageTemplate = String(body.messageTemplate || body.message || '').trim();
       if (!messageTemplate) {
         return res.status(400).json({
           error: { code: 'VALIDATION_ERROR', message: 'Reminder message text is required.' },
+        });
+      }
+
+      const recurrenceRule = normalizeRecurrenceRule(body.recurrenceRule || body.recurrence_rule || 'NONE');
+      if (!recurrenceRule) {
+        return res.status(400).json({
+          error: {
+            code: 'INVALID_RECURRENCE_RULE',
+            message: 'Recurrence must be one of NONE, DAILY, WEEKLY, MONTHLY, or YEARLY.',
+          },
         });
       }
 
@@ -2486,61 +2548,93 @@ export function createNotificationsRouter(db, authenticate) {
         });
       }
 
-      // Resolve authoritative record values from DB, allowing caller-supplied preview fields cleanly
-      const fieldInfo = await getRecordFieldsAndValues(db, {
-        companyId,
-        sourceType,
-        sourceId,
-        moduleId,
-      });
-      const mergedValues = {
-        ...(body.recordFields && typeof body.recordFields === 'object' ? body.recordFields : {}),
-        ...fieldInfo.values,
-      };
-      const recordLabel = String(body.recordLabel || fieldInfo.recordLabel || '').trim() || null;
-      const renderedMessage = renderReminderMessage(messageTemplate, mergedValues);
       const notifyEmail = Boolean(body.notifyEmail);
       const notifyEmailTo = body.notifyEmailTo ? String(body.notifyEmailTo).trim() : null;
 
-      const insRes = await db.query(
-        `INSERT INTO record_reminders (
-           company_id, user_id, source_type, source_id, module_id, record_label,
-           title, message_template, rendered_message, remind_at, status,
-           notify_email, notify_email_to
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING', $11, $12)
-         RETURNING *;`,
-        [
+      const rawTargets =
+        Array.isArray(body.targets) && body.targets.length > 0
+          ? body.targets
+          : [
+              {
+                sourceType: body.sourceType || 'GENERAL',
+                sourceId: body.sourceId || null,
+                moduleId: body.moduleId || null,
+                recordLabel: body.recordLabel || null,
+                recordFields: body.recordFields || null,
+              },
+            ];
+
+      const createdReminders = [];
+      let triggeredNow = false;
+
+      for (const target of rawTargets.slice(0, 50)) {
+        const sourceType = String(target.sourceType || body.sourceType || 'GENERAL').trim().toUpperCase();
+        const sourceId = target.sourceId ? String(target.sourceId).trim() : null;
+        const moduleId = target.moduleId ? String(target.moduleId).trim() : null;
+
+        const fieldInfo = await getRecordFieldsAndValues(db, {
           companyId,
-          userId,
           sourceType,
           sourceId,
           moduleId,
-          recordLabel,
-          title,
-          messageTemplate,
-          renderedMessage,
-          remindAtDate.toISOString(),
-          notifyEmail,
-          notifyEmailTo,
-        ]
-      );
+        });
+        const mergedValues = {
+          ...(body.recordFields && typeof body.recordFields === 'object' ? body.recordFields : {}),
+          ...(target.recordFields && typeof target.recordFields === 'object' ? target.recordFields : {}),
+          ...fieldInfo.values,
+        };
+        const recordLabel =
+          String(target.recordLabel || fieldInfo.recordLabel || '').trim() || null;
+        const renderedMessage = renderReminderMessage(messageTemplate, mergedValues);
 
-      let createdReminder = insRes.rows[0];
-      // Immediately trigger notification if scheduled for now or in the past
-      if (remindAtDate.getTime() <= Date.now()) {
-        await syncDueRecordReminders(db, { companyId });
-        const refreshed = await db.query(
-          `SELECT * FROM record_reminders WHERE id = $1 AND company_id = $2;`,
-          [createdReminder.id, companyId]
+        const insRes = await db.query(
+          `INSERT INTO record_reminders (
+             company_id, user_id, source_type, source_id, module_id, record_label,
+             title, message_template, rendered_message, remind_at, status,
+             recurrence_rule, notify_email, notify_email_to
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING', $11, $12, $13)
+           RETURNING *;`,
+          [
+            companyId,
+            userId,
+            sourceType,
+            sourceId,
+            moduleId,
+            recordLabel,
+            title,
+            messageTemplate,
+            renderedMessage,
+            remindAtDate.toISOString(),
+            recurrenceRule,
+            notifyEmail,
+            notifyEmailTo,
+          ]
         );
-        if (refreshed.rows[0]) {
-          createdReminder = refreshed.rows[0];
+        createdReminders.push(insRes.rows[0]);
+      }
+
+      if (remindAtDate.getTime() <= Date.now()) {
+        triggeredNow = true;
+        await syncDueRecordReminders(db, { companyId });
+        const ids = createdReminders.map((r) => r.id);
+        const refreshed = await db.query(
+          `SELECT * FROM record_reminders WHERE id = ANY($1::uuid[]) AND company_id = $2;`,
+          [ids, companyId]
+        );
+        const refreshedMap = new Map(refreshed.rows.map((r) => [r.id, r]));
+        for (let i = 0; i < createdReminders.length; i += 1) {
+          const fresh = refreshedMap.get(createdReminders[i].id);
+          if (fresh) createdReminders[i] = fresh;
         }
       }
 
+      const primary = createdReminders[0];
       return res.status(201).json({
-        data: createdReminder,
-        actionUrl: resolveRecordActionUrl(sourceType, sourceId, moduleId),
+        data: primary,
+        createdCount: createdReminders.length,
+        items: createdReminders,
+        triggeredNow,
+        actionUrl: resolveRecordActionUrl(primary.source_type, primary.source_id, primary.module_id),
       });
     } catch (err) {
       console.error('[NotificationsRoute] Create reminder error:', err);
@@ -2564,7 +2658,20 @@ export function createNotificationsRouter(db, authenticate) {
       }
       const cur = curRes.rows[0];
 
-      const nextStatus = body.status
+      const requestedRecurrence =
+        body.recurrenceRule !== undefined || body.recurrence_rule !== undefined
+          ? normalizeRecurrenceRule(body.recurrenceRule ?? body.recurrence_rule)
+          : cur.recurrence_rule || 'NONE';
+      if (!requestedRecurrence) {
+        return res.status(400).json({
+          error: {
+            code: 'INVALID_RECURRENCE_RULE',
+            message: 'Recurrence must be NONE, DAILY, WEEKLY, MONTHLY, or YEARLY.',
+          },
+        });
+      }
+
+      let nextStatus = body.status
         ? String(body.status).trim().toUpperCase()
         : body.remindAt
         ? 'PENDING'
@@ -2589,8 +2696,27 @@ export function createNotificationsRouter(db, authenticate) {
         nextRendered = renderReminderMessage(nextTemplate, fieldInfo.values);
       }
 
-      const nextRemindAt = body.remindAt ? new Date(body.remindAt).toISOString() : cur.remind_at;
-      const completedAt = nextStatus === 'COMPLETED' ? new Date().toISOString() : cur.completed_at;
+      let nextRemindAt = body.remindAt ? new Date(body.remindAt).toISOString() : cur.remind_at;
+      let nextNotifiedAt = body.remindAt ? null : cur.notified_at;
+      let nextEmailDispatchedAt = body.remindAt ? null : cur.email_dispatched_at;
+      let completedAt = nextStatus === 'COMPLETED' ? new Date().toISOString() : cur.completed_at;
+      let nextOccurrenceScheduled = false;
+
+      // Auto-advance recurring reminders when finishing/dismissing an occurrence (unless stopping series)
+      if (
+        (nextStatus === 'COMPLETED' || nextStatus === 'DISMISSED') &&
+        requestedRecurrence !== 'NONE' &&
+        !body.stopRecurrence
+      ) {
+        const computedNext = computeNextRecurrenceDate(cur.remind_at, requestedRecurrence);
+        if (computedNext) {
+          nextStatus = 'PENDING';
+          nextRemindAt = computedNext;
+          nextNotifiedAt = null;
+          nextEmailDispatchedAt = null;
+          nextOccurrenceScheduled = true;
+        }
+      }
 
       const updRes = await db.query(
         `UPDATE record_reminders
@@ -2600,21 +2726,39 @@ export function createNotificationsRouter(db, authenticate) {
              rendered_message = $4,
              remind_at = $5,
              completed_at = $6,
+             recurrence_rule = $7,
+             notified_at = $8,
+             email_dispatched_at = $9,
              updated_at = now()
-         WHERE id = $7 AND company_id = $8
+         WHERE id = $10 AND company_id = $11
          RETURNING *;`,
-        [nextStatus, nextTitle, nextTemplate, nextRendered, nextRemindAt, completedAt, id, companyId]
+        [
+          nextStatus,
+          nextTitle,
+          nextTemplate,
+          nextRendered,
+          nextRemindAt,
+          completedAt,
+          requestedRecurrence,
+          nextNotifiedAt,
+          nextEmailDispatchedAt,
+          id,
+          companyId,
+        ]
       );
 
-      // Mark linked notification read when completing or dismissing
-      if (nextStatus === 'COMPLETED' || nextStatus === 'DISMISSED') {
+      // Clear/read linked active notifications when resolved or rescheduled
+      if (body.status === 'COMPLETED' || body.status === 'DISMISSED' || body.remindAt) {
         await db.query(
-          `UPDATE in_app_notifications SET is_read = true WHERE company_id = $1 AND reminder_id = $2;`,
+          `DELETE FROM in_app_notifications WHERE company_id = $1 AND reminder_id = $2;`,
           [companyId, id]
         ).catch(() => {});
       }
 
-      return res.status(200).json({ data: updRes.rows[0] });
+      return res.status(200).json({
+        data: updRes.rows[0],
+        nextOccurrenceScheduled,
+      });
     } catch (err) {
       console.error('[NotificationsRoute] Update reminder error:', err);
       return res.status(500).json({ error: { code: 'REMINDER_UPDATE_ERROR', message: 'Failed to update reminder.' } });
@@ -2660,7 +2804,163 @@ export function createNotificationsRouter(db, authenticate) {
     }
   });
 
-  // 3. POST /api/v1/notifications/mark-all-read - Mark all as read
+  // 2b. PATCH /api/v1/notifications/:id/unread - Mark single as unread
+  router.patch('/:id/unread', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const updateRes = await db.query(
+        `UPDATE in_app_notifications SET is_read = false WHERE id = $1 AND company_id = $2 RETURNING *;`,
+        [id, companyId]
+      );
+      return res.status(200).json({ data: updateRes.rows[0] });
+    } catch (err) {
+      console.error('[NotificationsRoute] Mark unread error:', err);
+      return res.status(500).json({ error: { code: 'NOTIFICATIONS_UPDATE_ERROR', message: 'Failed to mark notification unread.' } });
+    }
+  });
+
+  // 2c. POST /api/v1/notifications/:id/snooze - Snooze a reminder notification and clear the active alert until due again
+  router.post('/:id/snooze', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const body = req.body || {};
+
+      const notifRes = await db.query(
+        `SELECT * FROM in_app_notifications WHERE id = $1 AND company_id = $2;`,
+        [id, companyId]
+      );
+      if (notifRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Notification not found.' } });
+      }
+      const notif = notifRes.rows[0];
+      if (!notif.reminder_id) {
+        return res.status(400).json({
+          error: { code: 'NOT_A_REMINDER', message: 'Only reminder notifications can be snoozed.' },
+        });
+      }
+
+      let snoozeDate;
+      if (body.remindAt) {
+        snoozeDate = new Date(body.remindAt);
+      } else {
+        const mins = Math.max(1, parseInt(String(body.minutes ?? '15'), 10) || 15);
+        snoozeDate = new Date(Date.now() + mins * 60 * 1000);
+      }
+      if (Number.isNaN(snoozeDate.getTime())) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid snooze timestamp.' } });
+      }
+
+      const remUpd = await db.query(
+        `UPDATE record_reminders
+         SET status = 'PENDING',
+             remind_at = $1,
+             notified_at = NULL,
+             email_dispatched_at = NULL,
+             updated_at = now()
+         WHERE id = $2 AND company_id = $3
+         RETURNING *;`,
+        [snoozeDate.toISOString(), notif.reminder_id, companyId]
+      );
+
+      await db.query(
+        `DELETE FROM in_app_notifications WHERE id = $1 AND company_id = $2;`,
+        [id, companyId]
+      );
+
+      return res.status(200).json({
+        snoozed: true,
+        remindAt: snoozeDate.toISOString(),
+        reminder: remUpd.rows[0] || null,
+      });
+    } catch (err) {
+      console.error('[NotificationsRoute] Snooze error:', err);
+      return res.status(500).json({ error: { code: 'SNOOZE_ERROR', message: 'Failed to snooze reminder notification.' } });
+    }
+  });
+
+  // 2d. Dismiss a notification (and resolve/advance linked reminder occurrence if applicable)
+  async function handleDismissNotification(req, res) {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+
+      const delRes = await db.query(
+        `DELETE FROM in_app_notifications WHERE id = $1 AND company_id = $2 RETURNING id, reminder_id;`,
+        [id, companyId]
+      );
+      if (delRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Notification not found.' } });
+      }
+
+      const deleted = delRes.rows[0];
+      let nextReminder = null;
+      if (deleted.reminder_id) {
+        const remRes = await db.query(
+          `SELECT * FROM record_reminders WHERE id = $1 AND company_id = $2;`,
+          [deleted.reminder_id, companyId]
+        );
+        const rem = remRes.rows[0];
+        if (rem && rem.status === 'TRIGGERED') {
+          const rule = normalizeRecurrenceRule(rem.recurrence_rule || 'NONE');
+          if (rule && rule !== 'NONE') {
+            const nextIso = computeNextRecurrenceDate(rem.remind_at, rule);
+            const upd = await db.query(
+              `UPDATE record_reminders
+               SET status = 'PENDING',
+                   remind_at = $1,
+                   notified_at = NULL,
+                   email_dispatched_at = NULL,
+                   updated_at = now()
+               WHERE id = $2 AND company_id = $3
+               RETURNING *;`,
+              [nextIso, rem.id, companyId]
+            );
+            nextReminder = upd.rows[0] || null;
+          } else {
+            const upd = await db.query(
+              `UPDATE record_reminders
+               SET status = 'DISMISSED', updated_at = now()
+               WHERE id = $1 AND company_id = $2
+               RETURNING *;`,
+              [rem.id, companyId]
+            );
+            nextReminder = upd.rows[0] || null;
+          }
+        }
+      }
+
+      return res.status(200).json({ dismissed: true, id: deleted.id, reminder: nextReminder });
+    } catch (err) {
+      console.error('[NotificationsRoute] Dismiss notification error:', err);
+      return res.status(500).json({ error: { code: 'NOTIFICATIONS_DISMISS_ERROR', message: 'Failed to dismiss notification.' } });
+    }
+  }
+
+  router.post('/:id/dismiss', handleDismissNotification);
+  router.delete('/:id', handleDismissNotification);
+
+  // 3. POST /api/v1/notifications/clear-read - Clear all read notifications
+  router.post('/clear-read', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id;
+      const delRes = await db.query(
+        `DELETE FROM in_app_notifications
+         WHERE company_id = $1 AND (user_id = $2 OR user_id IS NULL) AND is_read = true
+         RETURNING id;`,
+        [companyId, userId]
+      );
+      return res.status(200).json({ cleared: delRes.rows.length });
+    } catch (err) {
+      console.error('[NotificationsRoute] Clear read error:', err);
+      return res.status(500).json({ error: { code: 'NOTIFICATIONS_CLEAR_ERROR', message: 'Failed to clear read notifications.' } });
+    }
+  });
+
+  // 4. POST /api/v1/notifications/mark-all-read - Mark all as read
   router.post('/mark-all-read', async (req, res) => {
     try {
       const companyId = req.company.id;
