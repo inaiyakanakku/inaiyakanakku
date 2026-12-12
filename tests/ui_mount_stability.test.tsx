@@ -9,6 +9,7 @@ import { EmailSettingsSection } from '../src/components/views/settings/EmailSett
 import { RecycleBinPanel } from '../src/components/views/settings/RecycleBinPanel';
 import { GlobalToastHost } from '../src/components/common/ToastHost';
 import { PublicInvoicePortalView } from '../src/components/views/PublicInvoicePortalView';
+import { AuditTimelinePanel } from '../src/components/views/settings/AuditTimelinePanel';
 import { notifyError, notifySuccess } from '../src/lib/notify';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -386,6 +387,76 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
     expect(fetchSpy.mock.calls.length).toBe(1);
     expect(container.textContent).toContain('INV-2026-009');
     expect(container.textContent).toContain('akmillets@upi');
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
+
+    expect(fetchSpy.mock.calls.length).toBe(1);
+  });
+
+  it('7. AuditTimelinePanel renders chronological timeline once without fetch loops across parent re-renders', async () => {
+    const fetchSpy = vi.fn(() =>
+      makeJsonResponse({
+        data: [
+          {
+            id: 'evt-1',
+            actor_user_id: 'usr-1',
+            actor_name: 'Sundar R',
+            actor_email: 'sundar@example.com',
+            action: 'CUSTOMER_UPDATE',
+            target_type: 'customer',
+            target_id: 'cust-1',
+            details: { displayName: 'Alpha Traders' },
+            occurred_at: new Date().toISOString(),
+          },
+          {
+            id: 'evt-2',
+            actor_user_id: null,
+            actor_name: null,
+            action: 'SCHEDULER_RUN',
+            target_type: 'scheduler',
+            target_id: 'daily-tick',
+            details: { title: 'Overdue Check' },
+            occurred_at: new Date().toISOString(),
+          },
+        ],
+        pagination: { total: 2, limit: 50, offset: 0, hasMore: false },
+        facets: {
+          actors: [{ id: 'usr-1', name: 'Sundar R', email: 'sundar@example.com' }],
+          hasSystemEvents: true,
+          targetTypes: ['customer', 'scheduler'],
+        },
+      })
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    let forceParentRender!: () => void;
+    function Harness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return (
+        <AuditTimelinePanel
+          token="tok-1"
+          activeCompany={{ id: 'comp-1' }}
+          showToast={() => {}}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<Harness />);
+      await flushMicrotasks();
+    });
+
+    expect(fetchSpy.mock.calls.length).toBe(1);
+    expect(container.textContent).toContain('Today ·');
+    expect(container.textContent).toContain('Sundar R');
+    expect(container.textContent).toContain('Alpha Traders');
+    expect(container.textContent).toContain('System');
 
     for (let i = 0; i < 3; i += 1) {
       await act(async () => {

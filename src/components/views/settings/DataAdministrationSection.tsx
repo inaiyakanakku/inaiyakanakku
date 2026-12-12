@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Upload,
   Download,
-  ShieldCheck,
   FileSpreadsheet,
   CheckCircle2,
   AlertCircle,
@@ -12,7 +11,6 @@ import {
   Wand2,
   Sparkles,
   FileUp,
-  Search,
   Check,
   Database,
   Trash2,
@@ -22,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { RecycleBinPanel } from './RecycleBinPanel';
 import { CopyCustomizationsSection } from './CopyCustomizationsSection';
+import { AuditTimelinePanel } from './AuditTimelinePanel';
 import type { CustomModuleSummary } from '@/lib/modulesConfig';
 import {
   SYSTEM_IMPORT_TARGETS,
@@ -122,9 +121,6 @@ export function DataAdministrationSection({
   const [exporting, setExporting] = useState(false);
   const [exportHistory, setExportHistory] = useState<any[]>([]);
   const [loadingExportHistory, setLoadingExportHistory] = useState(false);
-
-  // Audit Log State
-  const [auditSearch, setAuditSearch] = useState('');
 
   const selectedTargetOption = useMemo(
     () => targetOptions.find((t) => t.id === selectedTargetId) || SYSTEM_IMPORT_TARGETS[0],
@@ -516,15 +512,6 @@ export function DataAdministrationSection({
       setExporting(false);
     }
   };
-
-  const filteredAuditEvents = useMemo(() => {
-    const q = auditSearch.trim().toLowerCase();
-    if (!q) return auditEvents;
-    return auditEvents.filter((evt: any) => {
-      const hay = `${evt.action || ''} ${evt.actor_name || ''} ${evt.actor_email || ''} ${evt.target_type || ''} ${JSON.stringify(evt.details || {})}`.toLowerCase();
-      return hay.includes(q);
-    });
-  }, [auditEvents, auditSearch]);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -1209,90 +1196,16 @@ export function DataAdministrationSection({
       )}
 
       {/* ============================================================ */}
-      {/* TAB 3: AUDIT LOG                                             */}
+      {/* TAB 3: AUDIT LOG TIMELINE                                    */}
       {/* ============================================================ */}
       {activeTab === 'audit' && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 bg-card border border-border rounded-xl p-3 shadow-2xs">
-            <div className="relative w-full sm:w-80">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-              <input
-                type="text"
-                value={auditSearch}
-                onChange={(e) => setAuditSearch(e.target.value)}
-                placeholder="Filter audit log by action, actor, module..."
-                className="w-full pl-9 pr-3 py-1.5 text-xs bg-background border border-border rounded-lg focus:outline-hidden focus:ring-1 focus:ring-primary text-foreground placeholder:text-muted-foreground"
-              />
-            </div>
-
-            {onRefreshAudit && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={onRefreshAudit}
-                className="h-8 text-xs gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Refresh Audit Log</span>
-              </Button>
-            )}
-          </div>
-
-          <div className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50 text-muted-foreground font-semibold">
-                    <th className="py-2.5 px-4">Timestamp</th>
-                    <th className="py-2.5 px-4">Action</th>
-                    <th className="py-2.5 px-4">Actor</th>
-                    <th className="py-2.5 px-4">Target</th>
-                    <th className="py-2.5 px-4">Details</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/40">
-                  {filteredAuditEvents.map((evt: any) => (
-                    <tr key={evt.id} className="hover:bg-muted/20 transition-colors">
-                      <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] whitespace-nowrap">
-                        {new Date(evt.occurred_at || Date.now()).toLocaleString([], {
-                          month: 'short',
-                          day: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <span className="font-semibold text-primary font-mono text-[11px] bg-primary/10 px-1.5 py-0.5 rounded">
-                          {evt.action}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-4 text-foreground font-medium">
-                        {evt.actor_name || evt.actor_email || 'System Admin'}
-                      </td>
-                      <td className="py-2.5 px-4 text-muted-foreground font-mono text-[11px]">
-                        {evt.target_type}:{evt.target_id ? String(evt.target_id).slice(0, 8) : 'company'}
-                      </td>
-                      <td
-                        className="py-2.5 px-4 text-muted-foreground font-mono text-[11px] max-w-xs truncate"
-                        title={JSON.stringify(evt.details || {})}
-                      >
-                        {JSON.stringify(evt.details || {})}
-                      </td>
-                    </tr>
-                  ))}
-                  {filteredAuditEvents.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                        No audit events matched for this company.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <AuditTimelinePanel
+          token={token}
+          activeCompany={activeCompany}
+          customModules={customModules}
+          initialEvents={auditEvents}
+          showToast={showToast}
+        />
       )}
 
       {/* ============================================================ */}

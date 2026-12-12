@@ -7957,3 +7957,9 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
 
 
 
+
+---
+
+## 144. Chronological Audit Log Timeline & Server Filters (`audit.js`, `AuditTimelinePanel.tsx`)
+- **Backend Filter & Facets API ([`audit.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/audit.js#L1-L162))**: Extended `GET /api/v1/audit-events` with server-side filters for `module` (mapping normalized modules and custom `target_type` names), `operation` (`CREATED`, `UPDATED`, `DELETED`, `RESTORED`, `SENT`, `EXECUTED`, `IMPORT_EXPORT`, `SECURITY`), `actor` (`SYSTEM` for `actor_user_id IS NULL` or specific user UUID), `date`/`startDate`/`endDate`/`startAt`/`endAt`, free-text `search`, pagination (`offset`/`hasMore`), and `includeFacets=1` (`actors`, `hasSystemEvents`, `targetTypes`).
+- **Chronological Timeline UI ([`AuditTimelinePanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/AuditTimelinePanel.tsx), [`DataAdministrationSection.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/settings/DataAdministrationSection.tsx))**: Replaced the static audit table with a date-grouped activity timeline (`Today`, `Yesterday`, `DD MMM YYYY`), left-column timestamps, operation indicator dots, human-readable actor/verb/module/record sentences with clickable record links, expandable inline details, compact single-row filters (`Search`, `Module`, `Operation`, `Performed By`, `Date / Range`), and `Load Older Events` pagination (`tests/audit_timeline_filters.test.js`, `tests/ui_mount_stability.test.tsx`).

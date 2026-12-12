@@ -2259,15 +2259,6 @@ export function SettingsView({
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">{meta.subtitle}</p>
               </div>
-
-              {currentSection === 'audit' && onRefreshAudit && (
-                <div className="flex items-center gap-2 w-full sm:w-auto">
-                  <Button size="sm" variant="outline" onClick={onRefreshAudit} className="cursor-pointer h-8 text-xs gap-1.5">
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    <span>Refresh Log</span>
-                  </Button>
-                </div>
-              )}
             </div>
           </div>
         );
