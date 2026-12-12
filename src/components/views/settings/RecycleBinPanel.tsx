@@ -8,7 +8,6 @@ import {
   AlertTriangle,
   CheckSquare,
   Square,
-  Layers,
   X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -65,6 +64,7 @@ export function RecycleBinPanel({
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [showDateFilters, setShowDateFilters] = useState<boolean>(false);
 
   // Selection keyed by `${module}::${id}`
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
@@ -239,37 +239,95 @@ export function RecycleBinPanel({
   };
 
   return (
-    <div className="space-y-5">
-      {/* Header Summary & Global Purge Controls */}
-      <div className="bg-card border border-border rounded-xl p-5 shadow-2xs space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                <Trash2 className="h-4 w-4" />
-              </div>
-              <h2 className="text-base font-bold text-foreground">Recycle Bin</h2>
-              <Badge tone="outline" className="font-mono text-xs">
-                {totalCount} item{totalCount === 1 ? '' : 's'}
-              </Badge>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              Deleted records are moved here and hidden from all module lists, reports, and exports. Restore them at any time or permanently purge by selection, module, date range, search query, or all data.
-            </p>
+    <div className="space-y-4">
+      {/* Compact Search, Module & Action Toolbar */}
+      <div className="bg-card border border-border rounded-xl p-3.5 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[200px]">
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search deleted records..."
+              className="w-full h-8 pl-9 pr-8 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label="Clear search"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Filter by module"
+            value={selectedModule}
+            onChange={(e) => setSelectedModule(e.target.value)}
+            className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg text-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 cursor-pointer"
+          >
+            <option value="ALL">All Modules ({totalCount})</option>
+            {availableModules.map((mod) => {
+              const cnt = countsByModule[mod.key] || 0;
+              return (
+                <option key={mod.key} value={mod.key}>
+                  {mod.label} ({cnt})
+                </option>
+              );
+            })}
+          </select>
+
+          <Button
+            type="button"
+            variant={showDateFilters || startDate || endDate ? 'secondary' : 'outline'}
+            size="sm"
+            onClick={() => setShowDateFilters((v) => !v)}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            <span>Date Range</span>
+            {(startDate || endDate) && (
+              <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+            )}
+          </Button>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={fetchItems}
+            disabled={loading || acting}
+            className="h-8 gap-1.5 text-xs"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </Button>
+
+          {hasActiveFilter && (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
-              onClick={fetchItems}
-              disabled={loading || acting}
-              className="gap-1.5 text-xs"
+              onClick={() => {
+                setSelectedModule('ALL');
+                setStartDate('');
+                setEndDate('');
+                setSearchQuery('');
+              }}
+              className="h-8 text-xs px-2.5"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
+              Reset
             </Button>
+          )}
+
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <span className="text-xs text-muted-foreground font-mono">
+              {totalCount} item{totalCount === 1 ? '' : 's'}
+            </span>
 
             {totalMatching > 0 && hasActiveFilter && (
               <>
@@ -279,10 +337,10 @@ export function RecycleBinPanel({
                   size="sm"
                   disabled={acting}
                   onClick={() => handleRestore({ scope: 'FILTERED' })}
-                  className="gap-1.5 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800"
+                  className="h-8 gap-1.5 text-xs text-emerald-700 border-emerald-300 hover:bg-emerald-50 dark:text-emerald-400 dark:border-emerald-800"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
-                  Restore Matching ({totalMatching})
+                  Restore ({totalMatching})
                 </Button>
                 <Button
                   type="button"
@@ -297,7 +355,7 @@ export function RecycleBinPanel({
                       description: `This will permanently delete all ${totalMatching} matching record(s) from the database. This action cannot be undone.`,
                     })
                   }
-                  className="gap-1.5 text-xs"
+                  className="h-8 gap-1.5 text-xs"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                   Delete Matching ({totalMatching})
@@ -319,180 +377,72 @@ export function RecycleBinPanel({
                     description: `This will permanently delete ALL ${totalCount} record(s) in the Recycle Bin across every module. This action cannot be undone.`,
                   })
                 }
-                className="gap-1.5 text-xs"
+                className="h-8 gap-1.5 text-xs"
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
-                Empty Recycle Bin (All {totalCount})
+                Empty Bin
               </Button>
             )}
           </div>
         </div>
 
-        {/* Module-Wise Filter Strip */}
-        <div className="space-y-2 pt-2 border-t border-border/60">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-            <Layers className="h-3.5 w-3.5" />
-            <span>Filter Scope (All Data / Module-Wise)</span>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSelectedModule('ALL')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                selectedModule === 'ALL'
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground'
-              }`}
-            >
-              All Data ({totalCount})
-            </button>
-            {availableModules.map((mod) => {
-              const cnt = countsByModule[mod.key] || 0;
-              const active = selectedModule === mod.key;
-              return (
-                <button
-                  key={mod.key}
-                  type="button"
-                  onClick={() => setSelectedModule(mod.key)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
-                    active
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'bg-background text-muted-foreground border-border hover:bg-muted/60 hover:text-foreground'
-                  }`}
-                >
-                  <span>{mod.label}</span>
-                  <span
-                    className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                      active
-                        ? 'bg-primary-foreground/20 text-primary-foreground'
-                        : cnt > 0
-                          ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
-                          : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {cnt}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Date Range + Search Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 pt-2 border-t border-border/60 items-end">
-          <div className="md:col-span-5">
-            <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-              Search Deleted Records (Name, Number, Details, User)
-            </label>
-            <div className="relative">
-              <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search e.g. INV-2026, customer name, SKU..."
-                className="w-full pl-9 pr-8 py-2 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="md:col-span-3">
-            <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-              Deleted From Date
-            </label>
-            <div className="relative">
-              <Calendar className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        {(showDateFilters || startDate || endDate) && (
+          <div className="flex flex-wrap items-end gap-3 pt-2.5 border-t border-border/60 text-xs">
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1">From Date</label>
               <input
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-2 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
-          </div>
-
-          <div className="md:col-span-3">
-            <label className="block text-[11px] font-semibold text-muted-foreground mb-1">
-              Deleted To Date
-            </label>
-            <div className="relative">
-              <Calendar className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <div>
+              <label className="block text-[11px] text-muted-foreground mb-1">To Date</label>
               <input
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
-                className="w-full pl-8 pr-2.5 py-2 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
+                className="h-8 px-2.5 text-xs bg-background border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/30"
               />
             </div>
-          </div>
-
-          <div className="md:col-span-1 flex md:justify-end">
-            {hasActiveFilter && (
-              <Button
+            <div className="flex items-center gap-1.5">
+              <button
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setSelectedModule('ALL');
-                  setStartDate('');
-                  setEndDate('');
-                  setSearchQuery('');
-                }}
-                className="text-xs px-2.5"
+                onClick={() => applyQuickDateRange(0)}
+                className="h-8 px-2.5 rounded-lg border border-border hover:bg-muted text-foreground cursor-pointer"
               >
-                Reset
-              </Button>
-            )}
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickDateRange(7)}
+                className="h-8 px-2.5 rounded-lg border border-border hover:bg-muted text-foreground cursor-pointer"
+              >
+                Last 7 Days
+              </button>
+              <button
+                type="button"
+                onClick={() => applyQuickDateRange(30)}
+                className="h-8 px-2.5 rounded-lg border border-border hover:bg-muted text-foreground cursor-pointer"
+              >
+                Last 30 Days
+              </button>
+              {(startDate || endDate) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="h-8 px-2 text-rose-600 hover:underline cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-
-        {/* Date Presets */}
-        <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-          <span>Quick Range:</span>
-          <button
-            type="button"
-            onClick={() => applyQuickDateRange(0)}
-            className="px-2 py-0.5 rounded border border-border hover:bg-muted text-foreground cursor-pointer"
-          >
-            Today
-          </button>
-          <button
-            type="button"
-            onClick={() => applyQuickDateRange(7)}
-            className="px-2 py-0.5 rounded border border-border hover:bg-muted text-foreground cursor-pointer"
-          >
-            Last 7 Days
-          </button>
-          <button
-            type="button"
-            onClick={() => applyQuickDateRange(30)}
-            className="px-2 py-0.5 rounded border border-border hover:bg-muted text-foreground cursor-pointer"
-          >
-            Last 30 Days
-          </button>
-          {(startDate || endDate) && (
-            <button
-              type="button"
-              onClick={() => {
-                setStartDate('');
-                setEndDate('');
-              }}
-              className="px-2 py-0.5 rounded text-rose-600 hover:underline cursor-pointer"
-            >
-              Clear Dates
-            </button>
-          )}
-        </div>
+        )}
       </div>
 
       {/* Selected Bulk Actions Strip */}
