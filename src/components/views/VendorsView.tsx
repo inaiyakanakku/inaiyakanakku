@@ -23,6 +23,7 @@ import {
   BellPlus,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -513,6 +514,26 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Delete</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openEmailCompose({
+                    entrySource: 'record',
+                    moduleApiName: 'vendors',
+                    sourceType: 'VENDOR',
+                    sourceId: selectedVendor.id,
+                    recordLabel: selectedVendor.display_name,
+                    defaultRecipientEmail: selectedVendor.email || '',
+                    defaultRecipientName: selectedVendor.display_name || '',
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Compose Email</span>
               </Button>
               <Button
                 type="button"

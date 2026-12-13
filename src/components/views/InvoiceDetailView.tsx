@@ -37,6 +37,7 @@ import {
   BellPlus,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -149,17 +150,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   const [loadingPreview, setLoadingPreview] = useState<boolean>(false);
   const [isPreviewModalOpen, setIsPreviewModalOpen] = useState<boolean>(false);
 
-  // Email Invoice State
-  const [emailModalOpen, setEmailModalOpen] = useState<boolean>(false);
-  const [emailRecipient, setEmailRecipient] = useState<string>(invoice.customer_email || '');
-  const [emailSubject, setEmailSubject] = useState<string>(`Tax Invoice ${invoice.invoice_number} from ${activeCompany?.displayName || 'AK Enterprises'}`);
-  const [emailMessage, setEmailMessage] = useState<string>(
-    `Dear ${invoice.customer_name},\n\nPlease find attached tax invoice ${invoice.invoice_number} for ₹${Number(invoice.grand_total).toFixed(2)} with due date ${invoice.due_date ? formatAppDate(invoice.due_date) : 'immediate'}.\n\nThank you for your business!\n${activeCompany?.displayName || 'Billing Team'}`
-  );
-  const [sendingEmail, setSendingEmail] = useState<boolean>(false);
-  const [emailSuccess, setEmailSuccess] = useState<string | null>(null);
-  const [emailError, setEmailError] = useState<string | null>(null);
-
   // Share & Collection Portal State
   const [shareModalOpen, setShareModalOpen] = useState<boolean>(false);
   const [loadingPortalLink, setLoadingPortalLink] = useState<boolean>(false);
@@ -260,9 +250,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
       const json = await res.json();
       if (res.ok && json.data) {
         setInvoice((prev) => ({ ...prev, ...json.data }));
-        if (json.data.customer_email) {
-          setEmailRecipient(json.data.customer_email);
-        }
       }
     } catch (err) {
       console.error('Failed to fetch full invoice details:', err);
@@ -784,66 +771,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     }
   };
 
-  // 5. Send invoice email
-  const handleSendEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSendingEmail(true);
-    setEmailError(null);
-    setEmailSuccess(null);
-
-    try {
-      const res = await fetch('/api/v1/communications/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'X-Company-Id': companyId,
-        },
-        body: JSON.stringify({
-          channel: 'EMAIL',
-          recipient: emailRecipient,
-          recipientName: invoice.customer_name || '',
-          subject: emailSubject,
-          bodyText: emailMessage,
-          sourceType: 'INVOICE',
-          sourceId: invoice.id,
-          customerId: invoice.customer_id || undefined,
-          variables: {
-            customer_name: invoice.customer_name,
-            invoice_number: invoice.invoice_number,
-            grand_total: Number(invoice.grand_total).toFixed(2),
-            due_date: invoice.due_date ? formatAppDate(invoice.due_date) : 'immediate',
-            company_name: activeCompany?.displayName || 'AK Enterprises',
-          },
-          metadata: {
-            invoiceId: invoice.id,
-            templateId: selectedTemplateId,
-          },
-        }),
-      });
-
-      const json = await res.json();
-      if (!res.ok) {
-        throw new Error(json.error?.message || 'Failed to dispatch email');
-      }
-
-      const msg = `Invoice email sent successfully to ${emailRecipient}! Dispatch Ref: ${json.data?.dispatch_number || 'OK'}`;
-      setEmailSuccess(msg);
-      notifySuccess(msg);
-      setEmailsRefreshSignal((n) => n + 1);
-      setTimeout(() => {
-        setEmailModalOpen(false);
-        setEmailSuccess(null);
-      }, 2000);
-    } catch (err: any) {
-      const errMsg = err.message || 'Failed to dispatch email';
-      setEmailError(errMsg);
-      notifyError(errMsg);
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
   // 5b. Open Share & Collect modal (generates public Invoice Portal URL)
   const handleOpenShareModal = async () => {
     setShareModalOpen(true);
@@ -1158,7 +1085,20 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               type="button"
               variant="save"
               size="sm"
-              onClick={() => setEmailModalOpen(true)}
+              onClick={() =>
+                openEmailCompose({
+                  entrySource: 'record',
+                  moduleApiName: 'invoices',
+                  sourceType: 'INVOICE',
+                  sourceId: invoice.id,
+                  customerId: invoice.customer_id || null,
+                  recordLabel: `${invoice.invoice_number} · ${invoice.customer_name || ''}`.replace(/ · $/, ''),
+                  defaultRecipientEmail: invoice.customer_email || '',
+                  defaultRecipientName: invoice.customer_name || '',
+                  defaultTemplateKey: 'INVOICE_FOLLOW_UP',
+                  onSent: () => setEmailsRefreshSignal((n) => n + 1),
+                })
+              }
               className="h-8 px-3 text-xs gap-1.5"
             >
               <Mail className="h-3.5 w-3.5" />
@@ -1816,7 +1756,20 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 type="button"
                 variant="save"
                 size="sm"
-                onClick={() => setEmailModalOpen(true)}
+                onClick={() =>
+                  openEmailCompose({
+                    entrySource: 'record',
+                    moduleApiName: 'invoices',
+                    sourceType: 'INVOICE',
+                    sourceId: invoice.id,
+                    customerId: invoice.customer_id || null,
+                    recordLabel: `${invoice.invoice_number} · ${invoice.customer_name || ''}`.replace(/ · $/, ''),
+                    defaultRecipientEmail: invoice.customer_email || '',
+                    defaultRecipientName: invoice.customer_name || '',
+                    defaultTemplateKey: 'INVOICE_FOLLOW_UP',
+                    onSent: () => setEmailsRefreshSignal((n) => n + 1),
+                  })
+                }
                 className="gap-1.5 text-xs"
               >
                 <Mail className="h-4 w-4" />
@@ -2414,111 +2367,6 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
         </div>
       )}
 
-      {/* ==================================================== */}
-      {/* EMAIL INVOICE MODAL */}
-      {/* ==================================================== */}
-      {emailModalOpen && (
-        <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-4 animate-in fade-in duration-150">
-          <div className="bg-card border border-border rounded-xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between border-b border-border pb-3">
-              <div className="flex items-center gap-2">
-                <Mail className="h-5 w-5 text-primary" />
-                <h3 className="font-bold text-base text-foreground">Email Invoice to Customer</h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEmailModalOpen(false)}
-                className="p-1 hover:bg-muted rounded text-muted-foreground"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {emailSuccess && (
-              <div className="p-3 bg-emerald-50 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-emerald-900 dark:text-emerald-100 flex items-center gap-2 shadow-sm animate-in fade-in">
-                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span className="font-medium">{emailSuccess}</span>
-              </div>
-            )}
-
-            {emailError && (
-              <div className="p-3 bg-rose-50 dark:bg-rose-950/90 border border-rose-300 dark:border-rose-700 rounded-lg text-xs text-rose-900 dark:text-rose-100 flex items-center gap-2 shadow-sm animate-in fade-in">
-                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
-                <span className="font-medium">{emailError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSendEmail} className="space-y-4 text-xs">
-              <div>
-                <label className="font-semibold text-foreground block mb-1">Recipient Email Address *</label>
-                <Input
-                  type="email"
-                  required
-                  value={emailRecipient}
-                  onChange={(e) => setEmailRecipient(e.target.value)}
-                  placeholder="accounts@customer.com"
-                  className="text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-foreground block mb-1">Subject *</label>
-                <Input
-                  type="text"
-                  required
-                  value={emailSubject}
-                  onChange={(e) => setEmailSubject(e.target.value)}
-                  className="text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-foreground block mb-1">Message Body *</label>
-                <textarea
-                  rows={4}
-                  required
-                  value={emailMessage}
-                  onChange={(e) => setEmailMessage(e.target.value)}
-                  className="w-full border border-border rounded-lg p-2.5 text-xs bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-                />
-              </div>
-
-              <div className="p-3 bg-muted/40 rounded-lg border border-border flex items-center justify-between text-[11px]">
-                <div className="flex items-center gap-2 text-muted-foreground">
-                  <FileCheck2 className="h-4 w-4 text-primary" />
-                  <span>
-                    Attached template: <strong>{templates.find((t) => t.id === selectedTemplateId)?.name || 'Modern Tax Invoice'}</strong>
-                  </span>
-                </div>
-                <span className="text-emerald-600 font-semibold font-mono">PDF Attachment</span>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-                <Button
-                  type="submit"
-                  variant="save"
-                  size="sm"
-                  disabled={sendingEmail || !emailRecipient.trim()}
-                  className="text-xs gap-1.5"
-                >
-                  <Send className={`h-3.5 w-3.5 ${sendingEmail ? 'animate-spin' : ''}`} />
-                  <span>{sendingEmail ? 'Sending...' : 'Send Invoice Email'}</span>
-                </Button>
-                <Button
-                  type="button"
-                  variant="cancel"
-                  size="sm"
-                  onClick={() => setEmailModalOpen(false)}
-                  disabled={sendingEmail}
-                  className="text-xs"
-                >
-                  Cancel
-                </Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
       {/* Invoice Preview Modal (identical to list view preview) */}
       {isPreviewModalOpen && (
         <InvoicePreviewModal

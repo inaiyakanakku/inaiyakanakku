@@ -5,6 +5,20 @@ import QRCode from 'qrcode';
 import { withTransaction } from '../db/connection.js';
 import { requirePermission } from '../middleware/auth.js';
 import { buildUpiUri } from '../lib/upiHelper.js';
+import { validateEmailInput } from '../lib/fieldValidation.js';
+import {
+  buildMergeContextForRecord,
+  ensureDefaultEmailTemplates,
+  getComposeContext,
+  htmlToPlainText,
+  hydrateOutboundAttachments,
+  listContextualEmailTemplates,
+  normalizeModuleAndSourceType,
+  renderComposeTemplate,
+  sanitizeComposeHtml,
+  storeEmailAttachmentAsset,
+  validateComposeLinks,
+} from '../services/emailComposeService.js';
 import {
   TRACKING_PIXEL_GIF,
   isSafeHttpUrl,
@@ -1566,7 +1580,10 @@ export function createCommunicationsRouter(db, authenticate) {
       const {
         channel = 'EMAIL',
         recipient,
+        to = null,
         recipientName = '',
+        fromEmail = null,
+        fromName = '',
         cc = [],
         bcc = [],
         inReplyTo = null,
@@ -1574,19 +1591,73 @@ export function createCommunicationsRouter(db, authenticate) {
         bodyText = req.body.bodyText || req.body.body || req.body.message || '',
         bodyHtml = '',
         templateKey = null,
+        templateId = null,
+        templateSource = null,
+        resolvedSnapshot = null,
+        draftId = null,
+        scheduledAt = null,
+        attachments = [],
         variables = {},
+        moduleApiName = null,
         sourceType: rawSourceType = null,
         sourceId: rawSourceId = null,
         customerId: rawCustomerId = null,
         idempotencyKey = null,
       } = req.body;
 
-      const sourceType = rawSourceType || (req.body?.metadata?.invoiceId ? 'INVOICE' : null);
+      const normalizedContext = normalizeModuleAndSourceType(
+        moduleApiName,
+        rawSourceType || (req.body?.metadata?.invoiceId ? 'INVOICE' : null)
+      );
+      const sourceType = rawSourceType || (req.body?.metadata?.invoiceId ? 'INVOICE' : normalizedContext.sourceType !== 'GENERAL' ? normalizedContext.sourceType : null);
       const sourceId = rawSourceId || req.body?.metadata?.invoiceId || null;
       const customerId = rawCustomerId || req.body?.metadata?.customerId || null;
 
-      if (!recipient || (!bodyText && !templateKey)) {
+      // Normalize To recipients (multi-chip array or comma string)
+      const rawToList = Array.isArray(to)
+        ? to
+        : to
+          ? String(to).split(',').map((s) => s.trim()).filter(Boolean)
+          : recipient
+            ? String(recipient).split(',').map((s) => s.trim()).filter(Boolean)
+            : [];
+      const toEmails = Array.from(new Set(rawToList.map((s) => String(s || '').trim()).filter(Boolean)));
+      const primaryRecipient = toEmails[0] || String(recipient || '').trim();
+
+      const normalizeList = (v) =>
+        Array.isArray(v)
+          ? v.map((s) => String(s || '').trim()).filter(Boolean)
+          : String(v || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+      const ccList = normalizeList(cc);
+      const bccList = normalizeList(bcc);
+
+      if (!primaryRecipient || (!bodyText && !bodyHtml && !templateKey)) {
         return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Recipient and message content/template are required.' } });
+      }
+
+      if (channel === 'EMAIL') {
+        for (const emailCandidate of [...toEmails, ...ccList, ...bccList]) {
+          const check = validateEmailInput(emailCandidate, { required: true });
+          if (!check.valid) {
+            return res.status(400).json({
+              error: { code: 'INVALID_EMAIL', message: `Invalid email address "${emailCandidate}": ${check.error}` },
+            });
+          }
+        }
+      }
+
+      let parsedScheduledIso = null;
+      let isFutureSchedule = false;
+      if (scheduledAt) {
+        const d = new Date(scheduledAt);
+        if (Number.isNaN(d.getTime())) {
+          return res.status(400).json({ error: { code: 'INVALID_SCHEDULE_DATE', message: 'Invalid scheduled send date/time.' } });
+        }
+        parsedScheduledIso = d.toISOString();
+        isFutureSchedule = d.getTime() > Date.now() + 5000;
       }
 
       // 1. Idempotency check: Don't resend if already dispatched
@@ -1606,9 +1677,10 @@ export function createCommunicationsRouter(db, authenticate) {
 
       // 2. Resolve content from template if specified
       let finalSubject = subject;
-      let finalBody = bodyText;
+      let sanitizedBodyHtml = bodyHtml ? sanitizeComposeHtml(bodyHtml) : '';
+      let finalBody = bodyText || (sanitizedBodyHtml ? htmlToPlainText(sanitizedBodyHtml) : '');
 
-      if (templateKey) {
+      if (templateKey && !sanitizedBodyHtml && !bodyText) {
         const tmplRes = await db.query(
           `SELECT * FROM communication_templates WHERE company_id = $1 AND template_key = $2;`,
           [companyId, templateKey]
@@ -1626,6 +1698,20 @@ export function createCommunicationsRouter(db, authenticate) {
           const regex = new RegExp(`{{${k}}}`, 'g');
           if (finalSubject) finalSubject = finalSubject.replace(regex, String(v));
           if (finalBody) finalBody = finalBody.replace(regex, String(v));
+          if (sanitizedBodyHtml) sanitizedBodyHtml = sanitizedBodyHtml.replace(regex, String(v));
+        }
+      }
+
+      if (channel === 'EMAIL' && sanitizedBodyHtml) {
+        const invalidLinks = validateComposeLinks(sanitizedBodyHtml);
+        if (invalidLinks.length > 0) {
+          return res.status(400).json({
+            error: {
+              code: 'UNSAFE_EMAIL_LINKS',
+              message: `Invalid or unsafe link URL detected: ${invalidLinks[0]}`,
+              invalidLinks,
+            },
+          });
         }
       }
 
@@ -1644,7 +1730,7 @@ export function createCommunicationsRouter(db, authenticate) {
       let whatsappError = null;
 
       if (channel === 'EMAIL') {
-        const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED');
+        const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED' || isFutureSchedule);
         const simFailureFlag = Boolean(req.body.simulateFailure || req.body.status === 'FAILED');
         if (!queueOnlyFlag && !simFailureFlag) {
           const emailQuota = await checkPlanQuota(db, companyId, userId, 'emails');
@@ -1662,18 +1748,51 @@ export function createCommunicationsRouter(db, authenticate) {
           }
         }
 
+        const safeAttachments = Array.isArray(attachments) ? attachments : [];
+        const attachmentsMeta = safeAttachments.map((att) => ({
+          id: att.id || crypto.randomUUID(),
+          name: String(att.name || att.filename || 'attachment').slice(0, 160),
+          mimeType: String(att.mimeType || att.contentType || 'application/octet-stream'),
+          size: Number(att.size || 0),
+          url: String(att.url || ''),
+          inline: Boolean(att.inline),
+          isExternalLink: Boolean(att.isExternalLink),
+        }));
+        const outboundAttachments = queueOnlyFlag ? [] : await hydrateOutboundAttachments(safeAttachments);
+
         const result = await dispatchTrackedEmail(db, {
           companyId,
           dispatchNumber,
-          recipient,
+          recipient: primaryRecipient,
+          toEmails,
           recipientName,
-          cc,
-          bcc,
+          fromEmail: fromEmail || null,
+          fromName: fromName || '',
+          cc: ccList,
+          bcc: bccList,
           inReplyTo,
           subject: finalSubject,
           bodyText: finalBody,
-          bodyHtml,
+          bodyHtml: sanitizedBodyHtml,
           templateKey,
+          templateId,
+          templateSource,
+          resolvedSnapshot:
+            resolvedSnapshot ||
+            (templateId || templateKey
+              ? {
+                  templateId: templateId || null,
+                  templateKey: templateKey || null,
+                  templateSource: templateSource || null,
+                  moduleApiName: moduleApiName || normalizedContext.moduleApiName,
+                  subject: finalSubject,
+                  resolvedAt: new Date().toISOString(),
+                }
+              : null),
+          draftId: draftId || null,
+          scheduledAt: parsedScheduledIso,
+          attachments: outboundAttachments,
+          attachmentsMeta,
           sourceType,
           sourceId,
           customerId,
@@ -1701,6 +1820,15 @@ export function createCommunicationsRouter(db, authenticate) {
         dispatch = result.dispatch;
         emailSent = result.emailSent;
         emailError = result.emailError;
+
+        if (draftId && dispatch && result.status !== 'FAILED') {
+          await db
+            .query(
+              `UPDATE email_drafts SET status = $1, scheduled_at = $2, updated_at = now() WHERE id = $3 AND company_id = $4;`,
+              [isFutureSchedule ? 'SCHEDULED' : 'SENT', parsedScheduledIso, draftId, companyId]
+            )
+            .catch(() => {});
+        }
       } else if (channel === 'WHATSAPP') {
         const queueOnlyFlag = Boolean(req.body.queue || req.body.status === 'QUEUED');
         const simFailureFlag = Boolean(req.body.simulateFailure || req.body.status === 'FAILED');
@@ -2176,6 +2304,281 @@ export function createCommunicationsRouter(db, authenticate) {
     }
   });
 
+  // 14. GET /api/v1/communications/compose/context - Load sender accounts, templates, merge fields, recipients & drafts
+  router.get('/compose/context', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const moduleApiName = req.query.moduleApiName ? String(req.query.moduleApiName).trim() : 'general';
+      const sourceType = req.query.sourceType ? String(req.query.sourceType).trim().toUpperCase() : 'GENERAL';
+      const sourceId = req.query.sourceId ? String(req.query.sourceId).trim() : null;
+      const baseUrl = resolveAppBaseUrl(req);
+
+      await ensureDefaultEmailTemplates(db, companyId);
+      const data = await getComposeContext(db, {
+        companyId,
+        userId,
+        moduleApiName,
+        sourceType,
+        sourceId,
+        baseUrl,
+      });
+      return res.status(200).json({ data });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Compose context error:', err);
+      return res.status(500).json({ error: { code: 'COMPOSE_CONTEXT_ERROR', message: 'Failed to load email compose context.' } });
+    }
+  });
+
+  // 15. POST /api/v1/communications/compose/resolve-template - Resolve merge placeholders for selected template & record
+  router.post('/compose/resolve-template', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const {
+        templateId = null,
+        templateSource = null,
+        templateKey = null,
+        subject: rawSubject = '',
+        bodyHtml: rawBodyHtml = '',
+        moduleApiName = 'general',
+        sourceType = 'GENERAL',
+        sourceId = null,
+      } = req.body || {};
+
+      await ensureDefaultEmailTemplates(db, companyId);
+
+      let tplSubject = String(rawSubject || '');
+      let tplHtml = String(rawBodyHtml || '');
+      let resolvedTemplateMeta = null;
+
+      if (templateId || templateKey) {
+        const templates = await listContextualEmailTemplates(db, companyId, moduleApiName || 'general');
+        const matched = templates.find(
+          (t) =>
+            (templateId && t.id === templateId) ||
+            (templateKey && t.templateKey && t.templateKey === templateKey)
+        );
+        if (!matched) {
+          return res.status(404).json({ error: { code: 'TEMPLATE_NOT_FOUND', message: 'Email template not found.' } });
+        }
+        tplSubject = matched.subject || '';
+        tplHtml = matched.bodyHtml || '';
+        resolvedTemplateMeta = {
+          id: matched.id,
+          name: matched.name,
+          templateKey: matched.templateKey || null,
+          source: templateSource || matched.source || 'communication_templates',
+          moduleApiName: matched.moduleApiName || moduleApiName || 'general',
+        };
+      }
+
+      const baseUrl = resolveAppBaseUrl(req);
+      const ctx = await buildMergeContextForRecord(db, {
+        companyId,
+        userId,
+        moduleApiName,
+        sourceType,
+        sourceId,
+        baseUrl,
+      });
+
+      const rendered = renderComposeTemplate({
+        subject: tplSubject,
+        bodyHtml: tplHtml,
+        mergeMap: ctx.mergeMap,
+      });
+
+      return res.status(200).json({
+        data: {
+          ...rendered,
+          recipientEmail: ctx.recipientEmail,
+          recipientName: ctx.recipientName,
+          recordLabel: ctx.recordLabel,
+          templateMeta: resolvedTemplateMeta,
+        },
+      });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Resolve template error:', err);
+      return res.status(500).json({ error: { code: 'TEMPLATE_RESOLVE_ERROR', message: 'Failed to resolve template merge fields.' } });
+    }
+  });
+
+  // 16. POST /api/v1/communications/attachments - Persist attachment / inline image to Cloudflare R2
+  router.post('/attachments', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { fileName, mimeType, size, dataUrl, inline = false } = req.body || {};
+      if (!dataUrl || typeof dataUrl !== 'string') {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Attachment file payload is required.' } });
+      }
+      const saved = await storeEmailAttachmentAsset({
+        companyId,
+        fileName,
+        mimeType,
+        size,
+        dataUrl,
+        inline: Boolean(inline),
+      });
+      return res.status(201).json({ data: saved });
+    } catch (err) {
+      const status = err.statusCode || 500;
+      return res.status(status).json({
+        error: { code: err.code || 'ATTACHMENT_UPLOAD_ERROR', message: err.message || 'Failed to upload attachment.' },
+      });
+    }
+  });
+
+  // 17. Email Drafts CRUD (GET / POST / PATCH / DELETE /api/v1/communications/drafts)
+  router.get('/drafts', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const status = req.query.status ? String(req.query.status).trim().toUpperCase() : 'DRAFT';
+      const sourceType = req.query.sourceType ? String(req.query.sourceType).trim().toUpperCase() : null;
+      const sourceId = req.query.sourceId ? String(req.query.sourceId).trim() : null;
+
+      const params = [companyId];
+      const conds = ['company_id = $1'];
+      if (status !== 'ALL') {
+        params.push(status);
+        conds.push(`status = $${params.length}`);
+      }
+      if (sourceType) {
+        params.push(sourceType);
+        conds.push(`source_type = $${params.length}`);
+      }
+      if (sourceId) {
+        params.push(sourceId);
+        conds.push(`source_id = $${params.length}`);
+      }
+
+      const r = await db.query(
+        `SELECT * FROM email_drafts WHERE ${conds.join(' AND ')} ORDER BY updated_at DESC LIMIT 30;`,
+        params
+      );
+      return res.status(200).json({ data: r.rows });
+    } catch (err) {
+      console.error('[CommunicationsRoute] List drafts error:', err);
+      return res.status(500).json({ error: { code: 'DRAFTS_LIST_ERROR', message: 'Failed to list email drafts.' } });
+    }
+  });
+
+  router.post('/drafts', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const b = req.body || {};
+      const toList = Array.isArray(b.toEmails) ? b.toEmails : [];
+      const ccList = Array.isArray(b.ccEmails) ? b.ccEmails : [];
+      const bccList = Array.isArray(b.bccEmails) ? b.bccEmails : [];
+      const sanitizedHtml = b.bodyHtml ? sanitizeComposeHtml(b.bodyHtml) : '';
+      const attachmentsJson = Array.isArray(b.attachments) ? b.attachments : [];
+
+      const ins = await db.query(
+        `INSERT INTO email_drafts (
+          company_id, user_id, module_api_name, source_type, source_id,
+          from_email, to_emails, cc_emails, bcc_emails, subject, body_html, body_text,
+          template_id, template_source, attachments, status, scheduled_at
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,$12,$13,$14,$15::jsonb,'DRAFT',$16)
+        RETURNING *;`,
+        [
+          companyId,
+          userId,
+          b.moduleApiName || 'general',
+          b.sourceType ? String(b.sourceType).toUpperCase() : null,
+          b.sourceId ? String(b.sourceId) : null,
+          b.fromEmail || null,
+          JSON.stringify(toList),
+          JSON.stringify(ccList),
+          JSON.stringify(bccList),
+          String(b.subject || ''),
+          sanitizedHtml,
+          String(b.bodyText || htmlToPlainText(sanitizedHtml)),
+          b.templateId || null,
+          b.templateSource || null,
+          JSON.stringify(attachmentsJson),
+          b.scheduledAt || null,
+        ]
+      );
+      return res.status(201).json({ data: ins.rows[0] });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Create draft error:', err);
+      return res.status(500).json({ error: { code: 'DRAFT_SAVE_ERROR', message: 'Failed to save draft.' } });
+    }
+  });
+
+  router.patch('/drafts/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const b = req.body || {};
+      const sanitizedHtml = b.bodyHtml !== undefined ? sanitizeComposeHtml(b.bodyHtml) : undefined;
+      const upd = await db.query(
+        `UPDATE email_drafts
+         SET module_api_name = COALESCE($1, module_api_name),
+             source_type = COALESCE($2, source_type),
+             source_id = COALESCE($3, source_id),
+             from_email = COALESCE($4, from_email),
+             to_emails = COALESCE($5::jsonb, to_emails),
+             cc_emails = COALESCE($6::jsonb, cc_emails),
+             bcc_emails = COALESCE($7::jsonb, bcc_emails),
+             subject = COALESCE($8, subject),
+             body_html = COALESCE($9, body_html),
+             body_text = COALESCE($10, body_text),
+             template_id = COALESCE($11, template_id),
+             template_source = COALESCE($12, template_source),
+             attachments = COALESCE($13::jsonb, attachments),
+             scheduled_at = $14,
+             updated_at = now()
+         WHERE id = $15 AND company_id = $16
+         RETURNING *;`,
+        [
+          b.moduleApiName ?? null,
+          b.sourceType ? String(b.sourceType).toUpperCase() : null,
+          b.sourceId !== undefined ? (b.sourceId ? String(b.sourceId) : null) : null,
+          b.fromEmail ?? null,
+          Array.isArray(b.toEmails) ? JSON.stringify(b.toEmails) : null,
+          Array.isArray(b.ccEmails) ? JSON.stringify(b.ccEmails) : null,
+          Array.isArray(b.bccEmails) ? JSON.stringify(b.bccEmails) : null,
+          b.subject !== undefined ? String(b.subject) : null,
+          sanitizedHtml !== undefined ? sanitizedHtml : null,
+          b.bodyText !== undefined ? String(b.bodyText) : sanitizedHtml !== undefined ? htmlToPlainText(sanitizedHtml) : null,
+          b.templateId ?? null,
+          b.templateSource ?? null,
+          Array.isArray(b.attachments) ? JSON.stringify(b.attachments) : null,
+          b.scheduledAt || null,
+          id,
+          companyId,
+        ]
+      );
+      if (upd.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
+      }
+      return res.status(200).json({ data: upd.rows[0] });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Update draft error:', err);
+      return res.status(500).json({ error: { code: 'DRAFT_UPDATE_ERROR', message: 'Failed to update draft.' } });
+    }
+  });
+
+  router.delete('/drafts/:id', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const { id } = req.params;
+      const del = await db.query(
+        `DELETE FROM email_drafts WHERE id = $1 AND company_id = $2 RETURNING id;`,
+        [id, companyId]
+      );
+      if (del.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Draft not found.' } });
+      }
+      return res.status(200).json({ deleted: true, id: del.rows[0].id });
+    } catch (err) {
+      console.error('[CommunicationsRoute] Delete draft error:', err);
+      return res.status(500).json({ error: { code: 'DRAFT_DELETE_ERROR', message: 'Failed to delete draft.' } });
+    }
+  });
+
   return router;
 }
 
@@ -2453,7 +2856,7 @@ export function createNotificationsRouter(db, authenticate) {
           `SELECT cr.id, cr.module_id, cr.record_number, cm.label_singular, cr.data
            FROM custom_records cr
            LEFT JOIN custom_modules cm ON cm.id = cr.module_id
-           WHERE cr.company_id = $1
+           WHERE cr.company_id = $1 AND cr.deleted_at IS NULL
              AND ($2::text IS NULL OR cr.module_id::text = $2)
              AND ($3 = '%%' OR LOWER(COALESCE(cr.record_number, '')) LIKE $3 OR LOWER(COALESCE(cr.data::text, '')) LIKE $3)
            ORDER BY cr.created_at DESC LIMIT 20;`,

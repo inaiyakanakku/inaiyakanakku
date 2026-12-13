@@ -1,6 +1,7 @@
 import { ensureMonthlyPartitions } from './partitionManager.js';
 import { processPendingOutboxEvents } from './outboxService.js';
 import { dispatchTrackedEmail } from './emailService.js';
+import { hydrateOutboundAttachments } from './emailComposeService.js';
 import {
   purgeExpiredNotifications,
   syncDueRecordReminders,
@@ -278,7 +279,7 @@ async function runScheduledWorkflows(db, { companyId = null, now = new Date() } 
 /**
  * Processes QUEUED outbound emails respecting per-plan daily email quotas.
  */
-async function flushQueuedEmails(db, { companyId = null } = {}) {
+export async function flushQueuedEmails(db, { companyId = null } = {}) {
   let flushed = 0;
   try {
     const queuedRes = await db.query(
@@ -287,28 +288,44 @@ async function flushQueuedEmails(db, { companyId = null } = {}) {
          AND channel = 'EMAIL'
          AND COALESCE(direction, 'OUTBOUND') = 'OUTBOUND'
          AND status = 'QUEUED'
+         AND (scheduled_at IS NULL OR scheduled_at <= now())
        ORDER BY created_at ASC
        LIMIT 15;`,
       [companyId]
     );
 
     for (const item of queuedRes.rows) {
+      const attachments = await hydrateOutboundAttachments(
+        Array.isArray(item.attachments_json) ? item.attachments_json : []
+      );
       const res = await dispatchTrackedEmail(db, {
         companyId: item.company_id,
         dispatchNumber: item.dispatch_number,
         recipient: item.recipient,
+        toEmails: item.to_emails ? item.to_emails.split(',').map((s) => s.trim()).filter(Boolean) : [item.recipient],
         recipientName: item.recipient_name || '',
+        fromEmail: item.from_email || item.sender_email || '',
+        cc: item.cc_emails || '',
+        bcc: item.bcc_emails || '',
+        inReplyTo: item.in_reply_to || null,
         subject: item.subject || '',
         bodyText: item.body_text || '',
         bodyHtml: item.body_html || '',
         templateKey: item.template_key,
         sourceType: item.source_type,
         sourceId: item.source_id,
+        attachments,
         existingDispatchId: item.id,
         providerIdPrefix: 'sched_msg',
       });
-      if (res.emailSent || res.status === 'DELIVERED') {
+      if (res.emailSent || res.status === 'DELIVERED' || res.status === 'SENT') {
         flushed += 1;
+        if (item.draft_id) {
+          await db.query(
+            `UPDATE email_drafts SET status = 'SENT', updated_at = now() WHERE id = $1 AND company_id = $2;`,
+            [item.draft_id, item.company_id]
+          ).catch(() => {});
+        }
       }
     }
   } catch (err) {

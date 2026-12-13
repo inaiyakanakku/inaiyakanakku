@@ -41,6 +41,7 @@ import { cn, exportToCSV } from '@/lib/utils';
 import { EmailReportsSection } from '@/components/common/EmailReportsSection';
 import { getEmailStatusBadgeClass } from '@/lib/emailStatus';
 import { formatAppDateTime, formatAppTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { openEmailCompose } from '@/lib/emailCompose';
 
 type DispatchStatus =
   | 'QUEUED'
@@ -1414,6 +1415,15 @@ export function CommunicationsView({ token, companyId, initialCreate = false, cr
           >
             <Plus className="w-3.5 h-3.5 text-primary" />
             New Template
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => openEmailCompose({ entrySource: 'global' })}
+            className="h-9 gap-1.5 text-xs font-semibold shadow-2xs border-border"
+          >
+            <Mail className="w-3.5 h-3.5 text-blue-600" />
+            New Email
           </Button>
           <Button
             size="sm"

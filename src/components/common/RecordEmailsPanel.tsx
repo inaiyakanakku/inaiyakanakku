@@ -28,9 +28,36 @@ import {
   isEmailFailedOrBounced,
 } from '@/lib/emailStatus';
 import {
+  EMAIL_SENT_EVENT,
+  openEmailCompose,
+  type EmailComposeModule,
+  type EmailComposeSentDetail,
+} from '@/lib/emailCompose';
+import {
   RecordRemindersPanel,
   type ReminderSourceType,
 } from '@/components/common/RecordRemindersPanel';
+
+function mapSourceTypeToComposeModule(st: EmailRecordSourceType): EmailComposeModule {
+  switch (st) {
+    case 'INVOICE':
+      return 'invoices';
+    case 'CUSTOMER':
+      return 'customers';
+    case 'QUOTATION':
+      return 'quotations';
+    case 'ORDER':
+      return 'orders';
+    case 'PAYMENT':
+      return 'payments';
+    case 'VENDOR':
+      return 'vendors';
+    case 'CUSTOM_RECORD':
+      return 'custom_records';
+    default:
+      return 'general';
+  }
+}
 
 export type EmailRecordSourceType =
   | 'INVOICE'
@@ -162,17 +189,6 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   const [eventsByDispatch, setEventsByDispatch] = useState<Record<string, EmailTimelineEvent[]>>({});
   const [retryingId, setRetryingId] = useState<string | null>(null);
 
-  // Compose outbound email state
-  const [composeOpen, setComposeOpen] = useState<boolean>(false);
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>('');
-  const [toEmail, setToEmail] = useState<string>(defaultRecipientEmail);
-  const [ccEmails, setCcEmails] = useState<string>('');
-  const [subject, setSubject] = useState<string>(defaultSubject);
-  const [bodyText, setBodyText] = useState<string>(defaultBody);
-  const [inReplyTo, setInReplyTo] = useState<string | null>(null);
-  const [sending, setSending] = useState<boolean>(false);
-
   // Log inbound email state
   const [inboundOpen, setInboundOpen] = useState<boolean>(false);
   const [inboundFrom, setInboundFrom] = useState<string>(defaultRecipientEmail);
@@ -184,7 +200,6 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   const [loggingInbound, setLoggingInbound] = useState<boolean>(false);
 
   useEffect(() => {
-    setToEmail(defaultRecipientEmail);
     setInboundFrom(defaultRecipientEmail);
   }, [defaultRecipientEmail, sourceId]);
 
@@ -193,13 +208,8 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   }, [defaultRecipientName, sourceId]);
 
   useEffect(() => {
-    setSubject(defaultSubject);
     setInboundSubject(defaultSubject ? `Re: ${defaultSubject}` : '');
   }, [defaultSubject, sourceId]);
-
-  useEffect(() => {
-    setBodyText(defaultBody);
-  }, [defaultBody, sourceId]);
 
   const loadEmails = useCallback(async () => {
     if (!token || !sourceId) return;
@@ -236,23 +246,16 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
     loadEmails();
   }, [loadEmails, refreshSignal]);
 
-  const loadTemplates = useCallback(async () => {
-    if (!token || templates.length > 0) return;
-    try {
-      const res = await fetch('/api/v1/communications/templates?channel=EMAIL', {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'X-Company-Id': companyId,
-        },
-      });
-      const json = await res.json().catch(() => ({}));
-      if (res.ok && Array.isArray(json.data)) {
-        setTemplates(json.data);
+  useEffect(() => {
+    const handler = (ev: Event) => {
+      const detail = (ev as CustomEvent<EmailComposeSentDetail>).detail;
+      if (!detail || !detail.sourceId || detail.sourceId === sourceId) {
+        void loadEmails();
       }
-    } catch {
-      // optional template loading
-    }
-  }, [token, companyId, templates.length]);
+    };
+    window.addEventListener(EMAIL_SENT_EVENT, handler);
+    return () => window.removeEventListener(EMAIL_SENT_EVENT, handler);
+  }, [loadEmails, sourceId]);
 
   const toggleExpand = async (item: RecordEmailItem) => {
     if (expandedId === item.id) {
@@ -279,89 +282,48 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
   };
 
   const handleOpenCompose = (replyItem?: RecordEmailItem) => {
-    void loadTemplates();
     setInboundOpen(false);
-    setComposeOpen(true);
     if (replyItem) {
       const targetEmail =
         replyItem.direction === 'INBOUND'
           ? replyItem.sender_email || defaultRecipientEmail
           : replyItem.recipient || defaultRecipientEmail;
-      setToEmail(targetEmail);
       const rawSub = replyItem.subject || defaultSubject || 'Follow-up';
-      setSubject(rawSub.toLowerCase().startsWith('re:') ? rawSub : `Re: ${rawSub}`);
-      setInReplyTo(replyItem.provider_message_id || replyItem.dispatch_number || null);
-      setBodyText(
-        defaultBody ||
-          `Hello ${defaultRecipientName || ''},\n\nFollowing up regarding ${recordLabel || sourceType}.\n`
-      );
-    } else {
-      setInReplyTo(null);
-      if (!toEmail) setToEmail(defaultRecipientEmail);
-      if (!subject) setSubject(defaultSubject);
-      if (!bodyText) setBodyText(defaultBody);
-    }
-  };
-
-  const handleTemplateSelect = (key: string) => {
-    setSelectedTemplateKey(key);
-    const tpl = templates.find((t) => t.template_key === key);
-    if (tpl) {
-      if (tpl.subject) setSubject(tpl.subject);
-      if (tpl.body_content) setBodyText(tpl.body_content);
-    }
-  };
-
-  const handleSendEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!toEmail.trim() || !bodyText.trim()) return;
-    setSending(true);
-    try {
-      const res = await fetch('/api/v1/communications/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-          'X-Company-Id': companyId,
-        },
-        body: JSON.stringify({
-          channel: 'EMAIL',
-          recipient: toEmail.trim(),
-          recipientName: defaultRecipientName || '',
-          cc: ccEmails
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean),
-          subject: subject.trim() || `Update on ${recordLabel || sourceType}`,
-          bodyText: bodyText.trim(),
-          templateKey: selectedTemplateKey || null,
-          sourceType,
-          sourceId,
-          customerId: customerId || undefined,
-          inReplyTo,
-        }),
+      const replySubject = rawSub.toLowerCase().startsWith('re:') ? rawSub : `Re: ${rawSub}`;
+      const replyBody = defaultBody
+        ? `<p>${defaultBody.replace(/\n/g, '<br/>')}</p>`
+        : `<p>Hello ${defaultRecipientName || ''},</p><p>Following up regarding ${recordLabel || sourceType}.</p>`;
+      openEmailCompose({
+        entrySource: 'record',
+        moduleApiName: mapSourceTypeToComposeModule(sourceType),
+        sourceType,
+        sourceId,
+        customerId: customerId || null,
+        recordLabel: recordLabel || sourceType,
+        defaultRecipientEmail: targetEmail,
+        defaultRecipientName,
+        defaultSubject: replySubject,
+        defaultBodyHtml: replyBody,
+        inReplyTo: replyItem.provider_message_id || replyItem.dispatch_number || null,
+        onSent: () => void loadEmails(),
       });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(json.error?.message || 'Failed to send email.');
-      }
-
-      const d = json.data;
-      if (json.emailError && d?.status === 'FAILED') {
-        notifyError(`Email logged as FAILED: ${json.emailError}`);
-      } else {
-        notifySuccess(`Email ${d?.dispatch_number || ''} sent to ${toEmail.trim()} (${formatEmailStatusLabel(d?.status || 'SENT')}).`);
-      }
-
-      setComposeOpen(false);
-      setCcEmails('');
-      setInReplyTo(null);
-      await loadEmails();
-    } catch (err: any) {
-      notifyError(err?.message || 'Failed to send email.');
-    } finally {
-      setSending(false);
+      return;
     }
+
+    openEmailCompose({
+      entrySource: 'record',
+      moduleApiName: mapSourceTypeToComposeModule(sourceType),
+      sourceType,
+      sourceId,
+      customerId: customerId || null,
+      recordLabel: recordLabel || sourceType,
+      defaultRecipientEmail,
+      defaultRecipientName,
+      defaultSubject: defaultSubject || undefined,
+      defaultBodyHtml: defaultBody ? `<p>${defaultBody.replace(/\n/g, '<br/>')}</p>` : undefined,
+      defaultTemplateKey: sourceType === 'INVOICE' ? 'INVOICE_FOLLOW_UP' : undefined,
+      onSent: () => void loadEmails(),
+    });
   };
 
   const handleLogInbound = async (e: React.FormEvent) => {
@@ -468,10 +430,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => {
-              setComposeOpen(false);
-              setInboundOpen((v) => !v);
-            }}
+            onClick={() => setInboundOpen((v) => !v)}
             className="h-7 text-xs gap-1"
           >
             <MailPlus className="h-3.5 w-3.5" />
@@ -484,7 +443,7 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
             className="h-7 text-xs gap-1"
           >
             <Send className="h-3.5 w-3.5" />
-            <span>Send Email</span>
+            <span>Compose Email</span>
           </Button>
           <Button
             type="button"
@@ -523,102 +482,6 @@ export const RecordEmailsPanel: React.FC<RecordEmailsPanelProps> = ({
           </button>
         ))}
       </div>
-
-      {/* Inline Outbound Email Composer */}
-      {composeOpen && (
-        <form
-          onSubmit={handleSendEmail}
-          className="p-4 rounded-xl border border-primary/30 bg-muted/20 space-y-3 text-xs"
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-foreground flex items-center gap-1.5">
-              <Send className="h-3.5 w-3.5 text-primary" />
-              {inReplyTo ? 'Reply via Email' : `Send Email${recordLabel ? ` (${recordLabel})` : ''}`}
-            </span>
-            <button
-              type="button"
-              onClick={() => setComposeOpen(false)}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div className="space-y-1">
-              <label className="font-semibold text-muted-foreground">To *</label>
-              <Input
-                type="email"
-                required
-                placeholder="customer@example.com"
-                value={toEmail}
-                onChange={(e) => setToEmail(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="font-semibold text-muted-foreground">CC (optional, comma-separated)</label>
-              <Input
-                placeholder="accounts@company.com"
-                value={ccEmails}
-                onChange={(e) => setCcEmails(e.target.value)}
-                className="h-8 text-xs"
-              />
-            </div>
-          </div>
-
-          {templates.length > 0 && (
-            <div className="space-y-1">
-              <label className="font-semibold text-muted-foreground">Use Email Template (optional)</label>
-              <select
-                value={selectedTemplateKey}
-                onChange={(e) => handleTemplateSelect(e.target.value)}
-                className="w-full h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-              >
-                <option value="">Custom message</option>
-                {templates.map((t) => (
-                  <option key={t.id} value={t.template_key}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="space-y-1">
-            <label className="font-semibold text-muted-foreground">Subject *</label>
-            <Input
-              required
-              placeholder="Subject line"
-              value={subject}
-              onChange={(e) => setSubject(e.target.value)}
-              className="h-8 text-xs"
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="font-semibold text-muted-foreground">Message *</label>
-            <textarea
-              required
-              rows={4}
-              value={bodyText}
-              onChange={(e) => setBodyText(e.target.value)}
-              placeholder="Write your message..."
-              className="w-full rounded-md border border-input bg-background p-2.5 text-xs focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-            />
-          </div>
-
-          <div className="flex items-center justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={() => setComposeOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" size="sm" disabled={sending || !toEmail.trim() || !bodyText.trim()} className="gap-1.5">
-              <Send className="h-3.5 w-3.5" />
-              <span>{sending ? 'Sending...' : 'Send Email'}</span>
-            </Button>
-          </div>
-        </form>
-      )}
 
       {/* Inline Log Received Email Form */}
       {inboundOpen && (

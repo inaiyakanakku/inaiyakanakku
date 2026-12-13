@@ -30,6 +30,7 @@ import {
   BellPlus,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -950,6 +951,27 @@ if (drawerCustomer && !isCreating) {
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{drawerCustomer.status === 'ACTIVE' ? 'Archive' : 'Delete'}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                openEmailCompose({
+                  entrySource: 'record',
+                  moduleApiName: 'customers',
+                  sourceType: 'CUSTOMER',
+                  sourceId: drawerCustomer.id,
+                  customerId: drawerCustomer.id,
+                  recordLabel: drawerCustomer.display_name,
+                  defaultRecipientEmail: drawerCustomer.email || '',
+                  defaultRecipientName: drawerCustomer.display_name || '',
+                })
+              }
+              className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+            >
+              <Mail className="h-3.5 w-3.5" />
+              <span>Compose Email</span>
             </Button>
             <Button
               type="button"

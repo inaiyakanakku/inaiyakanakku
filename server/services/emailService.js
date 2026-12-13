@@ -604,7 +604,10 @@ export async function sendEmail(
   {
     companyId,
     to,
+    toList = [],
     toName = '',
+    fromEmail: fromEmailOverride = '',
+    fromName: fromNameOverride = '',
     cc = [],
     bcc = [],
     inReplyTo = null,
@@ -616,6 +619,10 @@ export async function sendEmail(
     attachments = [],
   }
 ) {
+  const normalizedToList = parseEmailList(Array.isArray(toList) && toList.length > 0 ? toList : to)
+    .map((e) => parseSenderIdentity(e).email || stripEnvWrappers(e))
+    .filter(Boolean);
+  const primaryTo = normalizedToList[0] || stripEnvWrappers(to);
   const ccList = parseEmailList(cc)
     .map((e) => parseSenderIdentity(e).email || stripEnvWrappers(e))
     .filter(Boolean);
@@ -625,12 +632,24 @@ export async function sendEmail(
   const cfg = await resolveEmailConfig(db, companyId);
   const fallbackFrom =
     cfg.provider === 'RESEND' ? DEFAULT_RESEND_SENDER_EMAIL : DEFAULT_SENDER_EMAIL;
+  const overrideIdentity = parseSenderIdentity(fromEmailOverride, fromNameOverride);
   const cleanFromIdentity = parseSenderIdentity(cfg.fromEmail, cfg.fromName);
-  const effectiveFromEmail = cleanFromIdentity.email || fallbackFrom;
-  const effectiveFromName = cleanFromIdentity.name;
+  const isResendRelay = cfg.provider === 'RESEND' && cfg.mode !== 'CUSTOM';
+  const effectiveFromEmail =
+    !isResendRelay && overrideIdentity.email
+      ? overrideIdentity.email
+      : cleanFromIdentity.email || fallbackFrom;
+  const effectiveFromName = overrideIdentity.name || cleanFromIdentity.name;
   const formattedFrom = formatEmailAddress(effectiveFromEmail, effectiveFromName) || effectiveFromEmail;
-  const formattedTo = formatEmailAddress(to, toName) || stripEnvWrappers(to);
-  const effectiveReplyTo = parseSenderIdentity(cfg.replyTo).email || effectiveFromEmail;
+  const formattedToList =
+    normalizedToList.length > 0
+      ? normalizedToList.map((addr, idx) =>
+          idx === 0 ? formatEmailAddress(addr, toName) || addr : addr
+        )
+      : [formatEmailAddress(primaryTo, toName) || primaryTo];
+  const formattedTo = formattedToList[0];
+  const effectiveReplyTo =
+    overrideIdentity.email || parseSenderIdentity(cfg.replyTo).email || effectiveFromEmail;
 
   const rawHtml = html || textToEmailHtml(text, subject);
   const trackedHtml = instrumentHtmlForTracking({
@@ -646,7 +665,7 @@ export async function sendEmail(
     try {
       const info = await db._emailTransport.sendMail({
         from: formattedFrom,
-        to: formattedTo,
+        to: formattedToList.join(', '),
         ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
         ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
         ...(inReplyTo ? { inReplyTo } : {}),
@@ -726,13 +745,23 @@ export async function sendEmail(
           },
           body: JSON.stringify({
             sender: { name: effectiveFromName || DEFAULT_SENDER_NAME, email: effectiveFromEmail },
-            to: [{ email: parseSenderIdentity(to).email || stripEnvWrappers(to), ...(sanitizeDisplayName(toName) ? { name: sanitizeDisplayName(toName) } : {}) }],
+            to: (normalizedToList.length > 0 ? normalizedToList : [primaryTo]).map((addr, idx) => ({
+              email: addr,
+              ...(idx === 0 && sanitizeDisplayName(toName) ? { name: sanitizeDisplayName(toName) } : {}),
+            })),
             ...(ccList.length > 0 ? { cc: ccList.map((email) => ({ email })) } : {}),
             ...(bccList.length > 0 ? { bcc: bccList.map((email) => ({ email })) } : {}),
             replyTo: { email: effectiveReplyTo, name: effectiveFromName || DEFAULT_SENDER_NAME },
             subject: subject || '(No Subject)',
             htmlContent: trackedHtml,
             textContent: text || undefined,
+            ...(Array.isArray(attachments) && attachments.some((a) => a?.contentBase64)
+              ? {
+                  attachment: attachments
+                    .filter((a) => a?.contentBase64)
+                    .map((a) => ({ name: a.filename || 'attachment', content: a.contentBase64 })),
+                }
+              : {}),
             tags: trackingToken ? [trackingToken] : undefined,
             headers: {
               ...(trackingToken ? { 'X-Mailin-custom': trackingToken } : {}),
@@ -807,13 +836,20 @@ export async function sendEmail(
           },
           body: JSON.stringify({
             from: formattedFrom,
-            to: [formattedTo],
+            to: formattedToList,
             ...(ccList.length > 0 ? { cc: ccList } : {}),
             ...(bccList.length > 0 ? { bcc: bccList } : {}),
             reply_to: effectiveReplyTo,
             subject: subject || '(No Subject)',
             html: trackedHtml,
             text: text || undefined,
+            ...(Array.isArray(attachments) && attachments.some((a) => a?.contentBase64)
+              ? {
+                  attachments: attachments
+                    .filter((a) => a?.contentBase64)
+                    .map((a) => ({ filename: a.filename || 'attachment', content: a.contentBase64 })),
+                }
+              : {}),
             headers: inReplyTo ? { 'In-Reply-To': inReplyTo } : undefined,
             tags: trackingToken ? [{ name: 'tracking_token', value: trackingToken }] : undefined,
           }),
@@ -895,7 +931,7 @@ export async function sendEmail(
         () =>
           transporter.sendMail({
             from: formattedFrom,
-            to: formattedTo,
+            to: formattedToList.join(', '),
             ...(ccList.length > 0 ? { cc: ccList.join(', ') } : {}),
             ...(bccList.length > 0 ? { bcc: bccList.join(', ') } : {}),
             ...(inReplyTo ? { inReplyTo } : {}),
@@ -903,7 +939,14 @@ export async function sendEmail(
             subject: subject || '(No Subject)',
             text,
             html: trackedHtml,
-            attachments: Array.isArray(attachments) && attachments.length > 0 ? attachments : undefined,
+            attachments:
+              Array.isArray(attachments) && attachments.length > 0
+                ? attachments.map((a) => ({
+                    filename: a.filename || a.name || 'attachment',
+                    content: a.content,
+                    contentType: a.contentType || a.mimeType,
+                  }))
+                : undefined,
           }),
         { maxRetries: 1, baseDelayMs: 250, maxDelayMs: 1000 }
       )
@@ -1227,7 +1270,10 @@ export async function dispatchTrackedEmail(
     companyId,
     dispatchNumber,
     recipient,
+    toEmails = [],
     recipientName = '',
+    fromEmail: requestedFromEmail = null,
+    fromName: requestedFromName = '',
     cc = [],
     bcc = [],
     inReplyTo = null,
@@ -1235,6 +1281,13 @@ export async function dispatchTrackedEmail(
     bodyText = '',
     bodyHtml = '',
     templateKey = null,
+    templateId = null,
+    templateSource = null,
+    resolvedSnapshot = null,
+    draftId = null,
+    scheduledAt = null,
+    attachments = [],
+    attachmentsMeta = [],
     sourceType = null,
     sourceId = null,
     customerId = null,
@@ -1251,7 +1304,9 @@ export async function dispatchTrackedEmail(
   }
 ) {
   const trackingToken = providedTrackingToken || crypto.randomBytes(16).toString('hex');
-  const emailClean = String(recipient || '').trim();
+  const toListNormalized = parseEmailList(Array.isArray(toEmails) && toEmails.length > 0 ? toEmails : recipient);
+  const emailClean = toListNormalized[0] || String(recipient || '').trim();
+  const toEmailsStr = toListNormalized.join(', ') || emailClean;
 
   // Enforce plan-based daily outbound email limit before creating/sending a dispatch
   if (!simulateFailure && forcedStatus !== 'FAILED' && !queueOnly && forcedStatus !== 'QUEUED') {
@@ -1282,7 +1337,7 @@ export async function dispatchTrackedEmail(
   let status = 'QUEUED';
   let provider = null;
   let providerMessageId = null;
-  let fromEmail = null;
+  let fromEmail = requestedFromEmail || null;
   let trackedHtml = bodyHtml || textToEmailHtml(bodyText, subject);
   let bounceType = null;
   let bounceReason = null;
@@ -1315,7 +1370,10 @@ export async function dispatchTrackedEmail(
     const result = await sendEmail(db, {
       companyId,
       to: emailClean,
+      toList: toListNormalized,
       toName: recipientName,
+      fromEmail: requestedFromEmail || '',
+      fromName: requestedFromName || '',
       cc,
       bcc,
       inReplyTo,
@@ -1324,6 +1382,7 @@ export async function dispatchTrackedEmail(
       html: bodyHtml,
       baseUrl,
       trackingToken,
+      attachments,
     });
 
     provider = result.provider;
@@ -1396,31 +1455,40 @@ export async function dispatchTrackedEmail(
   } else {
     const insRes = await db.query(
       `INSERT INTO message_dispatches (
-        company_id, dispatch_number, channel, direction, recipient, recipient_name,
+        company_id, dispatch_number, channel, direction, recipient, to_emails, recipient_name,
         sender_email, sender_name, subject, body_text, body_html, template_key,
+        template_id, template_source, resolved_snapshot, attachments_json, scheduled_at, draft_id,
         source_type, source_id, customer_id, cc_emails, bcc_emails, in_reply_to,
         status, provider, from_email, provider_message_id, idempotency_key,
         tracking_token, error_details, bounce_type, bounce_reason,
         sent_at, delivered_at, bounced_at
       ) VALUES (
-        $1, $2, 'EMAIL', 'OUTBOUND', $3, $4,
-        $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16,
-        $17, $18, $19, $20, $21,
-        $22, $23, $24, $25,
-        $26, $27, $28
+        $1, $2, 'EMAIL', 'OUTBOUND', $3, $4, $5,
+        $6, $7, $8, $9, $10, $11,
+        $12, $13, $14::jsonb, $15::jsonb, $16, $17,
+        $18, $19, $20, $21, $22, $23,
+        $24, $25, $26, $27, $28,
+        $29, $30, $31, $32,
+        $33, $34, $35
       ) RETURNING *;`,
       [
         companyId,
         dispatchNumber,
         emailClean,
+        toEmailsStr,
         String(recipientName || '').trim(),
         fromEmail,
-        null,
+        requestedFromName || null,
         subject || null,
         bodyText,
         trackedHtml,
         templateKey || null,
+        templateId || null,
+        templateSource || null,
+        resolvedSnapshot ? JSON.stringify(resolvedSnapshot) : null,
+        JSON.stringify(Array.isArray(attachmentsMeta) ? attachmentsMeta : []),
+        scheduledAt || null,
+        draftId || null,
         sourceType ? String(sourceType).toUpperCase() : null,
         sourceId ? String(sourceId) : null,
         resolvedCustomerId,

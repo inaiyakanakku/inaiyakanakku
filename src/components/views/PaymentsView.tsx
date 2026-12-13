@@ -21,8 +21,10 @@ import {
   Download,
   Trash2,
   BellPlus,
+  Mail,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { DatePicker } from '@/components/ui/date-picker';
@@ -737,6 +739,26 @@ export function PaymentsView({
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 <span>Void Payment</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  openEmailCompose({
+                    entrySource: 'record',
+                    moduleApiName: 'payments',
+                    sourceType: 'PAYMENT',
+                    sourceId: selectedPayment.id,
+                    customerId: selectedPayment.customer_id || null,
+                    recordLabel: `${selectedPayment.payment_number} · ${selectedPayment.customer_name}`,
+                    defaultRecipientName: selectedPayment.customer_name || '',
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Compose Email</span>
               </Button>
               <Button
                 type="button"

@@ -151,6 +151,8 @@ import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_
 import { notifySuccess, notifyError, sanitizeErrorMessage } from '@/lib/notify';
 import { GlobalToastHost } from '@/components/common/ToastHost';
 import { QuickReminderDrawer } from '@/components/common/QuickReminderDrawer';
+import { UniversalEmailComposerHost } from '@/components/common/UniversalEmailCompose';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { UserManualModal } from '@/components/common/UserManualModal';
 import {
   NOTIFICATIONS_UPDATED_EVENT,
@@ -3411,6 +3413,17 @@ export default function App() {
               )}
             </div>
 
+            {/* Global Compose Email Action */}
+            <button
+              type="button"
+              onClick={() => openEmailCompose({ entrySource: 'global' })}
+              className="relative p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent transition-colors cursor-pointer"
+              title="Compose Email"
+              aria-label="Compose Email"
+            >
+              <Mail className="h-4 w-4" />
+            </button>
+
             {/* Notifications Bell */}
             <div className="relative z-50">
               <button
@@ -4928,17 +4941,20 @@ export default function App() {
       <GlobalToastHost />
 
       {token && activeCompany?.id && (
-        <QuickReminderDrawer
-          open={quickReminderOpen}
-          onOpenChange={setQuickReminderOpen}
-          token={token}
-          companyId={activeCompany.id}
-          initialContext={quickReminderContext}
-          onCreated={(count) => {
-            void loadNotifications();
-            showToast(count > 1 ? `Created ${count} reminders.` : 'Reminder saved.');
-          }}
-        />
+        <>
+          <QuickReminderDrawer
+            open={quickReminderOpen}
+            onOpenChange={setQuickReminderOpen}
+            token={token}
+            companyId={activeCompany.id}
+            initialContext={quickReminderContext}
+            onCreated={(count) => {
+              void loadNotifications();
+              showToast(count > 1 ? `Created ${count} reminders.` : 'Reminder saved.');
+            }}
+          />
+          <UniversalEmailComposerHost token={token} companyId={activeCompany.id} />
+        </>
       )}
 
       <UserManualModal open={userManualOpen} onClose={() => setUserManualOpen(false)} />

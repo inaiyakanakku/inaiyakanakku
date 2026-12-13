@@ -31,8 +31,10 @@ import {
   CheckCircle,
   Edit,
   BellPlus,
+  Mail,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -1030,6 +1032,26 @@ export function QuotationsView({
                   <span>Convert to Invoice</span>
                 </Button>
               )}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openEmailCompose({
+                    entrySource: 'record',
+                    moduleApiName: 'quotations',
+                    sourceType: 'QUOTATION',
+                    sourceId: selectedQuotation.id,
+                    customerId: selectedQuotation.customer_id || null,
+                    recordLabel: `${selectedQuotation.quotation_number} · ${selectedQuotation.customer_name}`,
+                    defaultRecipientName: selectedQuotation.customer_name || '',
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Compose Email</span>
+              </Button>
               <Button
                 type="button"
                 size="sm"

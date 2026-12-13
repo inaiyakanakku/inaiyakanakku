@@ -25,8 +25,10 @@ import {
   Edit,
   ShoppingCart,
   BellPlus,
+  Mail,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
+import { openEmailCompose } from '@/lib/emailCompose';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Input } from '@/components/ui/input';
@@ -699,6 +701,25 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  openEmailCompose({
+                    entrySource: 'record',
+                    moduleApiName: 'orders',
+                    sourceType: 'ORDER',
+                    sourceId: selectedOrder.id,
+                    recordLabel: `${selectedOrder.order_number} · ${selectedOrder.customer_name}`,
+                    defaultRecipientName: selectedOrder.customer_name || '',
+                  })
+                }
+                className="h-8 text-xs font-semibold gap-1.5 cursor-pointer"
+              >
+                <Mail className="h-3.5 w-3.5" />
+                <span>Compose Email</span>
+              </Button>
               <Button
                 type="button"
                 size="sm"
