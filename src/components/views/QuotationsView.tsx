@@ -46,6 +46,7 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
@@ -1130,20 +1131,17 @@ export function QuotationsView({
                 <DollarSign className="h-4 w-4 text-emerald-600" /> Financial Summary
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">{isGstRegistered ? 'Taxable Value' : 'Subtotal'}</span>
+                <RecordFieldRow label={isGstRegistered ? 'Taxable Value' : 'Subtotal'}>
                   <span className="font-mono font-bold text-foreground">₹{Number(selectedQuotation.subtotal).toFixed(2)}</span>
-                </div>
+                </RecordFieldRow>
                 {isGstRegistered && (
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">GST Output Tax</span>
+                  <RecordFieldRow label="GST Output Tax">
                     <span className="font-mono font-semibold text-foreground">₹{Number(selectedQuotation.tax_total).toFixed(2)}</span>
-                  </div>
+                  </RecordFieldRow>
                 )}
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Grand Total</span>
+                <RecordFieldRow label="Grand Total">
                   <span className="font-mono font-bold text-indigo-600 text-sm">₹{Number(selectedQuotation.grand_total).toFixed(2)}</span>
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 
@@ -1152,8 +1150,7 @@ export function QuotationsView({
                 <FileCheck className="h-4 w-4 text-primary" /> Lifecycle &amp; Conversion Status
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Current Status</span>
+                <RecordFieldRow label="Current Status">
                   <QuickEditField
                     label="Quotation Status"
                     type="select"
@@ -1169,17 +1166,19 @@ export function QuotationsView({
                     displayValue={getStatusBadge(selectedQuotation.status)}
                     onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { status: val })}
                   />
-                </div>
+                </RecordFieldRow>
                 {selectedQuotation.converted_invoice_id && (
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/50 dark:bg-purple-950/20">
-                    <span className="text-purple-700 dark:text-purple-300 font-medium">Linked Invoice</span>
+                  <RecordFieldRow
+                    label="Linked Invoice"
+                    className="border-purple-200 dark:border-purple-900 bg-purple-50/50 dark:bg-purple-950/20"
+                    labelClassName="text-purple-700 dark:text-purple-300"
+                  >
                     <span className="font-mono font-bold text-purple-700 dark:text-purple-300">
                       {selectedQuotation.converted_invoice_number || 'Converted'}
                     </span>
-                  </div>
+                  </RecordFieldRow>
                 )}
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Expiry Period</span>
+                <RecordFieldRow label="Expiry Period">
                   <QuickEditField
                     label="Expiry Date"
                     type="date"
@@ -1188,7 +1187,7 @@ export function QuotationsView({
                     displayClassName="font-medium text-foreground"
                     onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { expiryDate: val || null })}
                   />
-                </div>
+                </RecordFieldRow>
                 <div className="p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium block mb-1">Notes</span>
                   <QuickEditField

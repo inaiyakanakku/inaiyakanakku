@@ -45,6 +45,7 @@ import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import {
   validateEmailValue,
@@ -1464,11 +1465,12 @@ export function CustomRecordsView({
                           : undefined;
 
                         return (
-                          <div
+                          <RecordFieldRow
                             key={field.id || field.api_name}
-                            className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-border/70 bg-muted/20"
+                            label={field.label}
+                            className="p-2.5 border-border/70"
+                            labelClassName="w-24 sm:w-32"
                           >
-                            <span className="text-muted-foreground font-medium shrink-0">{field.label}</span>
                             <QuickEditField
                               label={field.label}
                               type={quickType}
@@ -1494,7 +1496,7 @@ export function CustomRecordsView({
                               }}
                               onSave={(nextVal) => handleQuickEditCustomField(drawerRecord, field, nextVal)}
                             />
-                          </div>
+                          </RecordFieldRow>
                         );
                       })}
                     </div>

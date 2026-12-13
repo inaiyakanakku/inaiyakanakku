@@ -46,6 +46,7 @@ import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
@@ -791,8 +792,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                 <Clock className="h-4 w-4 text-primary" /> Order Fulfillment &amp; Schedule
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Fulfillment Status</span>
+                <RecordFieldRow label="Fulfillment Status">
                   <QuickEditField
                     label="Fulfillment Status"
                     type="select"
@@ -808,9 +808,8 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                     displayClassName="font-bold text-foreground"
                     onSave={(val) => handleQuickEditOrder(selectedOrder.id, { status: val })}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Payment Status</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Payment Status">
                   <QuickEditField
                     label="Payment Status"
                     type="select"
@@ -823,9 +822,8 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                     displayClassName="font-bold text-foreground"
                     onSave={(val) => handleQuickEditOrder(selectedOrder.id, { paymentStatus: val })}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Due Date</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Due Date">
                   <QuickEditField
                     label="Due Date"
                     type="date"
@@ -834,7 +832,7 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                     displayClassName="font-medium text-foreground"
                     onSave={(val) => handleQuickEditOrder(selectedOrder.id, { dueDate: val || null })}
                   />
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 
@@ -843,10 +841,9 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
                 <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Financials &amp; Notes
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Order Total</span>
+                <RecordFieldRow label="Order Total">
                   <span className="font-mono font-bold text-blue-600 text-sm">₹{Number(selectedOrder.total_amount).toFixed(2)}</span>
-                </div>
+                </RecordFieldRow>
                 <div className="p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium block mb-1">Order Notes</span>
                   <QuickEditField

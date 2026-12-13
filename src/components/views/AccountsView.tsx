@@ -42,6 +42,7 @@ import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow, TruncatedFieldLabel } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
@@ -660,7 +661,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
             </div>
 
             <div className="group/quick-row p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
-              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Current Balance</div>
+              <TruncatedFieldLabel label="Current Balance" className="text-[10px] font-semibold uppercase tracking-wider" />
               <div className="mt-0.5 flex justify-end">
                 <QuickEditField
                   label="Current Balance"
@@ -685,12 +686,10 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 <Wallet className="h-4 w-4 text-primary" /> General Ledger Specifications
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Account Code</span>
+                <RecordFieldRow label="Account Code">
                   <span className="font-mono font-bold text-foreground">{selectedAccount.account_code}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Account Type</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Account Type">
                   <QuickEditField
                     label="Account Type"
                     type="select"
@@ -705,16 +704,15 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                     displayClassName="font-semibold text-foreground"
                     onSave={(val) => handleQuickEditAccount(selectedAccount.id, { accountType: val })}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Classification</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Classification">
                   <QuickEditField
                     label="Classification"
                     value={selectedAccount.classification || ''}
                     displayClassName="font-semibold text-foreground"
                     onSave={(val) => handleQuickEditAccount(selectedAccount.id, { classification: val })}
                   />
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 
@@ -723,8 +721,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 <Clock className="h-4 w-4 text-muted-foreground" /> Audit &amp; System Metadata
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Operating Status</span>
+                <RecordFieldRow label="Operating Status">
                   <QuickEditField
                     label="Operating Status"
                     type="select"
@@ -740,17 +737,15 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                       </Badge>
                     }
                   />
-                </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Base Currency</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Base Currency">
                   <span className="font-mono font-medium text-foreground">{selectedAccount.currency || 'INR'}</span>
-                </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Creation Date</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Creation Date">
                   <span className="font-medium text-foreground">
                     {formatAppDate(selectedAccount.created_at)}
                   </span>
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
           </div>

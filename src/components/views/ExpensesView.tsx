@@ -44,6 +44,7 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
@@ -814,8 +815,7 @@ export function ExpensesView({
                 <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Breakdown
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Base Amount</span>
+                <RecordFieldRow label="Base Amount">
                   <QuickEditField
                     label="Base Amount"
                     type="number"
@@ -835,9 +835,8 @@ export function ExpensesView({
                       notifySuccess('Expense updated.');
                     }}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Tax Amount</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Tax Amount">
                   <QuickEditField
                     label="Tax Amount"
                     type="number"
@@ -857,11 +856,10 @@ export function ExpensesView({
                       notifySuccess('Expense updated.');
                     }}
                   />
-                </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Total Paid</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Total Paid">
                   <span className="font-mono font-bold text-indigo-600 text-sm">₹{parseFloat(selectedExpense.total_amount as any).toFixed(2)}</span>
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 
@@ -870,8 +868,7 @@ export function ExpensesView({
                 <FileText className="h-4 w-4 text-primary" /> Payment &amp; Reference Audit
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Payment Mode</span>
+                <RecordFieldRow label="Payment Mode">
                   <QuickEditField
                     label="Payment Mode"
                     type="select"
@@ -892,9 +889,8 @@ export function ExpensesView({
                       notifySuccess('Expense updated.');
                     }}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Reference / UTR</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Reference / UTR">
                   <QuickEditField
                     label="Reference / UTR"
                     value={selectedExpense.reference_number || ''}
@@ -906,7 +902,7 @@ export function ExpensesView({
                       notifySuccess('Expense updated.');
                     }}
                   />
-                </div>
+                </RecordFieldRow>
                 <div className="p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground block text-[11px] mb-1">Notes:</span>
                   <QuickEditField

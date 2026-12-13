@@ -118,15 +118,20 @@ export interface TooltipProps {
   delay?: number;
   /** Start shown, until the pointer leaves it: for docs and previews. */
   defaultOpen?: boolean;
+  /** Controlled open override (pass false to keep the trigger mounted but suppress opening). */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Optional class override for TooltipContent (e.g. max-width wrapping for long field labels). */
+  contentClassName?: string;
   children: React.ReactElement;
 }
 
-export function Tooltip({ label, keys, side = "top", delay = 400, defaultOpen, children }: TooltipProps) {
+export function Tooltip({ label, keys, side = "top", delay = 400, defaultOpen, open, onOpenChange, contentClassName, children }: TooltipProps) {
   const hasProvider = React.useContext(ProviderPresent);
   const tip = (
-    <TooltipPrimitive.Root defaultOpen={defaultOpen}>
+    <TooltipPrimitive.Root open={open} onOpenChange={onOpenChange} defaultOpen={defaultOpen}>
       <TooltipPrimitive.Trigger asChild>{children}</TooltipPrimitive.Trigger>
-      <TooltipContent side={side}>
+      <TooltipContent side={side} className={contentClassName}>
         {label}
         {keys && <span className="ml-1.5 opacity-70">{keys}</span>}
       </TooltipContent>

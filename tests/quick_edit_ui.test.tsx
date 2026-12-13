@@ -3,6 +3,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { QuickEditField } from '../src/components/common/QuickEditField';
+import { RecordFieldRow, TruncatedFieldLabel } from '../src/components/common/RecordFieldRow';
 import { quickEditRecord } from '../src/lib/quickEditApi';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -323,5 +324,43 @@ describe('QuickEditField & quickEditRecord UI behavior', () => {
     });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('valid URL');
+  });
+
+  it('allocates compact truncated label width with custom tooltip on overflow and full-width edit control in RecordFieldRow', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const longLabel = 'Primary Customer Billing Email Address For Notifications';
+
+    await act(async () => {
+      root.render(
+        <RecordFieldRow label={longLabel}>
+          <QuickEditField label={longLabel} type="email" value="test@example.com" onSave={onSave} />
+        </RecordFieldRow>
+      );
+    });
+
+    const labelSpan = container.querySelector('span.truncate') as HTMLSpanElement;
+    expect(labelSpan).not.toBeNull();
+    expect(labelSpan.textContent).toBe(longLabel);
+    expect(labelSpan.parentElement?.className).toContain('w-28');
+    expect(labelSpan.parentElement?.className).toContain('shrink-0');
+    expect(labelSpan.parentElement?.nextElementSibling?.className).toContain('flex-1');
+
+    // Simulate DOM overflow where label exceeds allotted space -> custom Tooltip activates
+    Object.defineProperty(labelSpan, 'scrollWidth', { value: 320, configurable: true });
+    Object.defineProperty(labelSpan, 'clientWidth', { value: 120, configurable: true });
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(labelSpan.className).toContain('cursor-help');
+    expect(labelSpan.getAttribute('tabindex')).toBe('0');
+    expect(labelSpan.getAttribute('data-state')).toBe('closed');
+
+    // Enter edit mode -> QuickEditField expands across generous flex-1 space
+    await act(async () => {
+      (container.querySelector(`button[aria-label="Quick edit ${longLabel}"]`) as HTMLButtonElement).click();
+    });
+    const emailInput = container.querySelector(`input[aria-label="${longLabel}"]`) as HTMLInputElement;
+    expect(emailInput.className).toContain('w-full');
+    expect(emailInput.className).toContain('flex-1');
   });
 });

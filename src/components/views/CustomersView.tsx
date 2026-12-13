@@ -45,6 +45,7 @@ import { notifySuccess, notifyError } from '@/lib/notify';
 import { appAlert, appConfirm } from '@/lib/appDialog';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow, TruncatedFieldLabel } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import {
   validateEmailValue,
@@ -1071,7 +1072,7 @@ if (drawerCustomer && !isCreating) {
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full sm:w-auto">
             <div className="group/quick-row p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
-              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
+              <TruncatedFieldLabel label="Account Status" className="text-[10px] font-semibold uppercase tracking-wider" />
               <div className="mt-0.5 flex justify-center">
                 <QuickEditField
                   label="Account Status"
@@ -1091,7 +1092,7 @@ if (drawerCustomer && !isCreating) {
               <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
             </div>
             <div className="group/quick-row col-span-2 sm:col-span-1 p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
-              <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Default Discount</div>
+              <TruncatedFieldLabel label="Default Discount" className="text-[10px] font-semibold uppercase tracking-wider" />
               <div className="mt-0.5 flex justify-center">
                 <QuickEditField
                   label="Default Discount (%)"
@@ -1126,8 +1127,7 @@ if (drawerCustomer && !isCreating) {
                 <Phone className="h-4 w-4 text-primary" /> Contact Details
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Phone Number</span>
+                <RecordFieldRow label="Phone Number">
                   <QuickEditField
                     label="Phone Number"
                     type="tel"
@@ -1135,9 +1135,8 @@ if (drawerCustomer && !isCreating) {
                     displayClassName="font-mono font-semibold text-foreground"
                     onSave={(nextPhone) => handleQuickEditCustomer(drawerCustomer.id, { phone: nextPhone })}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">Email Address</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="Email Address">
                   <QuickEditField
                     label="Email Address"
                     type="email"
@@ -1145,7 +1144,7 @@ if (drawerCustomer && !isCreating) {
                     displayClassName="font-medium text-foreground"
                     onSave={(nextEmail) => handleQuickEditCustomer(drawerCustomer.id, { email: nextEmail })}
                   />
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 
@@ -1154,8 +1153,7 @@ if (drawerCustomer && !isCreating) {
                 <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax &amp; Identification
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">GSTIN</span>
+                <RecordFieldRow label="GSTIN">
                   <QuickEditField
                     label="GSTIN"
                     value={drawerCustomer.gstin || ''}
@@ -1164,9 +1162,8 @@ if (drawerCustomer && !isCreating) {
                     validate={(val) => validateGstinValue(val)}
                     onSave={(nextGstin) => handleQuickEditCustomer(drawerCustomer.id, { gstin: nextGstin })}
                   />
-                </div>
-                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium shrink-0">GST Status</span>
+                </RecordFieldRow>
+                <RecordFieldRow label="GST Status">
                   <QuickEditField
                     label="GST Status"
                     type="select"
@@ -1183,7 +1180,7 @@ if (drawerCustomer && !isCreating) {
                       handleQuickEditCustomer(drawerCustomer.id, { gstRegistrationStatus: nextGstStatus })
                     }
                   />
-                </div>
+                </RecordFieldRow>
               </div>
             </div>
 

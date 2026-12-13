@@ -57,6 +57,7 @@ import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { buildSelectUnitOptions, resolveMeasurementTypeFromUnit } from '@/lib/productUnits';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 
 export interface ProductCategory {
@@ -1181,8 +1182,7 @@ export function ProductsView({
                   <Tag className="h-4 w-4 text-primary" /> Pricing &amp; Tax Specifications
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Base Rate</span>
+                  <RecordFieldRow label="Base Rate">
                     <QuickEditField
                       label="Base Rate"
                       type="number"
@@ -1200,9 +1200,8 @@ export function ProductsView({
                       validate={(v) => (v.trim() === '' || Number.isNaN(Number(v)) || Number(v) < 0 ? 'Enter a valid price' : null)}
                       onSave={(nextRate) => handleQuickEditProduct(drawerProduct.id, { sellingPrice: Number(nextRate) })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">GST Rate</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="GST Rate">
                     <QuickEditField
                       label="GST Rate (%)"
                       type="number"
@@ -1218,18 +1217,16 @@ export function ProductsView({
                       }}
                       onSave={(nextTax) => handleQuickEditProduct(drawerProduct.id, { taxRate: nextTax === '' ? 0 : Number(nextTax) })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">HSN / SAC Code</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="HSN / SAC Code">
                     <QuickEditField
                       label="HSN / SAC Code"
                       value={drawerProduct.hsn_sac || ''}
                       displayClassName="font-mono font-semibold text-foreground"
                       onSave={(nextHsn) => handleQuickEditProduct(drawerProduct.id, { hsnSac: nextHsn.trim() })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Unit Measurement</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="Unit Measurement">
                     <QuickEditField
                       label="Unit Measurement"
                       type="select"
@@ -1243,7 +1240,7 @@ export function ProductsView({
                         })
                       }
                     />
-                  </div>
+                  </RecordFieldRow>
                 </div>
               </div>
 
@@ -1298,8 +1295,7 @@ export function ProductsView({
                   Product Classification
                 </h3>
                 <div className="space-y-2 text-xs">
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Category</span>
+                  <RecordFieldRow label="Category">
                     <QuickEditField
                       label="Category"
                       type="select"
@@ -1312,11 +1308,10 @@ export function ProductsView({
                       displayClassName="font-semibold text-foreground"
                       onSave={(nextCatId) => handleQuickEditProduct(drawerProduct.id, { categoryId: nextCatId || null })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Inventory Method</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="Inventory Method">
                     <span className="font-mono text-foreground capitalize">{drawerProduct.measurement_type}</span>
-                  </div>
+                  </RecordFieldRow>
                 </div>
               </div>
             </div>

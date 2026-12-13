@@ -38,6 +38,7 @@ import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import {
   validateEmailValue,
@@ -628,17 +629,15 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                   <Phone className="h-4 w-4 text-primary" /> Contact Details
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Contact Person</span>
+                  <RecordFieldRow label="Contact Person">
                     <QuickEditField
                       label="Contact Person"
                       value={selectedVendor.contact_person || ''}
                       displayClassName="font-semibold text-foreground"
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { contactPerson: val })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Phone</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="Phone">
                     <QuickEditField
                       label="Phone"
                       type="tel"
@@ -646,9 +645,8 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       displayClassName="font-mono font-medium text-foreground"
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { phone: val })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Email</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="Email">
                     <QuickEditField
                       label="Email"
                       type="email"
@@ -656,7 +654,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       displayClassName="font-medium text-foreground"
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { email: val })}
                     />
-                  </div>
+                  </RecordFieldRow>
                 </div>
               </div>
 
@@ -665,8 +663,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                   <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax &amp; Business Information
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">GSTIN</span>
+                  <RecordFieldRow label="GSTIN">
                     <QuickEditField
                       label="GSTIN"
                       value={selectedVendor.gstin || ''}
@@ -674,9 +671,8 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       validate={(val) => validateGstinValue(val)}
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { gstin: val })}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium shrink-0">Payment Terms</span>
+                  </RecordFieldRow>
+                  <RecordFieldRow label="Payment Terms">
                     <QuickEditField
                       label="Payment Terms"
                       value={selectedVendor.payment_terms || ''}
@@ -684,7 +680,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       displayClassName="font-medium text-foreground"
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { paymentTerms: val })}
                     />
-                  </div>
+                  </RecordFieldRow>
                 </div>
               </div>
             </div>
@@ -725,12 +721,11 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       className="w-full"
                     />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Registered Date</span>
+                  <RecordFieldRow label="Registered Date">
                     <span className="font-medium text-foreground">
                       {formatAppDate(selectedVendor.created_at)}
                     </span>
-                  </div>
+                  </RecordFieldRow>
                 </div>
               </div>
             </div>

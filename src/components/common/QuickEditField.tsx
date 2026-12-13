@@ -225,8 +225,8 @@ export function QuickEditField({
   }
 
   return (
-    <div className={`flex flex-col gap-1 ${className}`}>
-      <div className={`flex ${type === 'textarea' ? 'items-start' : 'items-center'} gap-1.5`}>
+    <div className={`flex w-full min-w-0 flex-1 flex-col gap-1 ${className}`}>
+      <div className={`flex w-full min-w-0 ${type === 'textarea' ? 'items-start' : 'items-center'} gap-1.5`}>
         {type === 'select' ? (
           <select
             ref={(el) => { inputRef.current = el; }}
@@ -235,7 +235,7 @@ export function QuickEditField({
             disabled={saving}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={handleKeyDown}
-            className={`h-8 min-w-[140px] rounded-[8px] border border-input bg-card px-2.5 text-xs font-medium text-foreground shadow-2xs outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 ${inputClassName}`}
+            className={`h-8 w-full flex-1 min-w-[140px] rounded-[8px] border border-input bg-card px-2.5 text-xs font-medium text-foreground shadow-2xs outline-none focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-50 ${inputClassName}`}
           >
             {options.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -251,7 +251,7 @@ export function QuickEditField({
             size="sm"
             clearable={clearable}
             disabled={saving}
-            className={`min-w-[155px] ${inputClassName}`}
+            className={`w-full flex-1 min-w-[155px] ${inputClassName}`}
           />
         ) : type === 'textarea' ? (
           <Textarea
@@ -263,7 +263,7 @@ export function QuickEditField({
             placeholder={placeholder}
             rows={2}
             disabled={saving}
-            className={`min-w-[220px] flex-1 text-xs ${inputClassName}`}
+            className={`w-full flex-1 min-w-[180px] text-xs ${inputClassName}`}
           />
         ) : (
           <Input
@@ -279,7 +279,7 @@ export function QuickEditField({
             placeholder={placeholder}
             size="sm"
             disabled={saving}
-            className={`min-w-[140px] flex-1 ${inputClassName}`}
+            className={`w-full flex-1 min-w-[140px] ${inputClassName}`}
           />
         )}
 
