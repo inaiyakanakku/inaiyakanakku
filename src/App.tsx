@@ -3299,17 +3299,19 @@ export default function App() {
               </div>
             )}
 
-            {/* Prominent + Create Button with Dropdown (themed & customizable button) */}
+            {/* Compact Theme-Aware + Quick Create Icon Button with Dropdown */}
             <div className="relative z-50">
-              <Button
-                size="sm"
+              <button
+                type="button"
                 onClick={() => setCreateMenuOpen(!createMenuOpen)}
-                className="h-8.5 px-3 rounded-lg btn-save font-semibold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer border-0"
+                className="h-8 w-8 rounded-[9px] btn-create-icon grid place-items-center cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                title="Quick Create"
+                aria-label="Quick Create"
+                aria-expanded={createMenuOpen}
+                aria-haspopup="menu"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
-                <span>Create</span>
-                <ChevronDown className="h-3 w-3 opacity-80" />
-              </Button>
+              </button>
 
               {createMenuOpen && (
                 <>

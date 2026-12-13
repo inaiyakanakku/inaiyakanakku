@@ -152,6 +152,16 @@
   background-color: var(--btn-cancel-hover) !important;
 }
 
+.btn-create-icon {
+  background-color: color-mix(in srgb, var(--btn-save-bg, var(--primary, #4f46e5)) 10%, transparent);
+  color: var(--btn-save-bg, var(--primary, #4f46e5));
+  border: 1.5px solid var(--btn-save-bg, var(--primary, #4f46e5));
+  transition: background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-create-icon:hover {
+  background-color: color-mix(in srgb, var(--btn-save-bg, var(--primary, #4f46e5)) 18%, transparent);
+}
+
 /* User-Configurable Content Width Modes: Expanded (Full Available Width), Ultrawide, Extra-Wide, Wide, Contained, Compact, and Custom */
 [data-content-width="full"] main .max-w-4xl.mx-auto,
 [data-content-width="full"] main .max-w-5xl,
