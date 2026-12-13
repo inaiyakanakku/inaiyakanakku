@@ -56,6 +56,8 @@ import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { buildSelectUnitOptions, resolveMeasurementTypeFromUnit } from '@/lib/productUnits';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 
 export interface ProductCategory {
   id: string;
@@ -279,6 +281,18 @@ export function ProductsView({
     if (typeof window !== 'undefined') {
       window.history.replaceState({ tab: 'products' }, '', '#/products');
     }
+  };
+
+  const handleQuickEditProduct = async (productId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Product>(
+      `/api/v1/products/${productId}`,
+      token,
+      companyId,
+      patch
+    );
+    setDrawerProduct((prev) => (prev && prev.id === productId ? { ...prev, ...updated } : prev));
+    setProducts((prev) => prev.map((p) => (p.id === productId ? { ...p, ...updated } : p)));
+    notifySuccess('Product updated.');
   };
 
   useEffect(() => {
@@ -1103,17 +1117,39 @@ export function ProductsView({
                 </div>
               )}
               <div className="min-w-0">
-                <h2 className="text-xl font-bold text-foreground truncate">{drawerProduct.name}</h2>
+                <QuickEditField
+                  label="Product Name"
+                  value={drawerProduct.name}
+                  displayClassName="text-xl font-bold text-foreground truncate"
+                  validate={(v) => (v.trim().length < 2 ? 'Product name must be at least 2 characters' : null)}
+                  onSave={(nextName) => handleQuickEditProduct(drawerProduct.id, { name: nextName.trim() })}
+                />
                 <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
-                  <span className="font-mono text-primary font-semibold">SKU: {drawerProduct.sku || '—'}</span>
+                  <span className="inline-flex items-center gap-1 font-mono text-primary font-semibold">
+                    <span>SKU:</span>
+                    <QuickEditField
+                      label="SKU"
+                      value={drawerProduct.sku || ''}
+                      displayClassName="font-mono text-primary font-semibold"
+                      onSave={(nextSku) => handleQuickEditProduct(drawerProduct.id, { sku: nextSku.trim() })}
+                    />
+                  </span>
                   <span>•</span>
                   <span>Category: {drawerProduct.category_name || 'General'}</span>
                   <span>•</span>
                   <span className="capitalize">Type: {drawerProduct.measurement_type}</span>
                 </div>
-                {drawerProduct.description && (
-                  <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{drawerProduct.description}</p>
-                )}
+                <div className="mt-2">
+                  <QuickEditField
+                    label="Description"
+                    type="textarea"
+                    value={drawerProduct.description || ''}
+                    emptyText="Click to add product description"
+                    displayClassName="text-xs text-muted-foreground"
+                    onSave={(nextDesc) => handleQuickEditProduct(drawerProduct.id, { description: nextDesc })}
+                    className="w-full"
+                  />
+                </div>
               </div>
             </div>
 
@@ -1136,28 +1172,68 @@ export function ProductsView({
                   <Tag className="h-4 w-4 text-primary" /> Pricing &amp; Tax Specifications
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Base Rate</span>
-                    <span className="font-mono font-bold text-foreground">
-                      ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
-                      {isRegisteredGst && drawerProduct.is_tax_inclusive && (
-                        <span className="ml-1.5 text-[10px] font-sans font-semibold text-blue-600">with Tax</span>
-                      )}
-                    </span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Base Rate</span>
+                    <QuickEditField
+                      label="Base Rate"
+                      type="number"
+                      min={0}
+                      step="0.01"
+                      value={Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0)}
+                      displayValue={
+                        <span className="font-mono font-bold text-foreground">
+                          ₹{Number(drawerProduct.unit_rate || drawerProduct.per_kg_rate || 0).toFixed(2)}
+                          {isRegisteredGst && drawerProduct.is_tax_inclusive && (
+                            <span className="ml-1.5 text-[10px] font-sans font-semibold text-blue-600">with Tax</span>
+                          )}
+                        </span>
+                      }
+                      validate={(v) => (v.trim() === '' || Number.isNaN(Number(v)) || Number(v) < 0 ? 'Enter a valid price' : null)}
+                      onSave={(nextRate) => handleQuickEditProduct(drawerProduct.id, { sellingPrice: Number(nextRate) })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">GST Rate</span>
-                    <span className="font-mono font-semibold text-foreground">
-                      {Number(drawerProduct.tax_rate || 0)}% GST
-                    </span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">GST Rate</span>
+                    <QuickEditField
+                      label="GST Rate (%)"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.1"
+                      value={Number(drawerProduct.tax_rate || 0)}
+                      displayValue={`${Number(drawerProduct.tax_rate || 0)}% GST`}
+                      displayClassName="font-mono font-semibold text-foreground"
+                      validate={(v) => {
+                        const n = Number(v);
+                        return Number.isNaN(n) || n < 0 || n > 100 ? 'Enter 0 to 100' : null;
+                      }}
+                      onSave={(nextTax) => handleQuickEditProduct(drawerProduct.id, { taxRate: nextTax === '' ? 0 : Number(nextTax) })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">HSN / SAC Code</span>
-                    <span className="font-mono font-semibold text-foreground">{drawerProduct.hsn_sac || '—'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">HSN / SAC Code</span>
+                    <QuickEditField
+                      label="HSN / SAC Code"
+                      value={drawerProduct.hsn_sac || ''}
+                      displayClassName="font-mono font-semibold text-foreground"
+                      onSave={(nextHsn) => handleQuickEditProduct(drawerProduct.id, { hsnSac: nextHsn.trim() })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Unit Measurement</span>
-                    <span className="font-semibold text-foreground">{drawerProduct.unit_label || 'UNIT'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Unit Measurement</span>
+                    <QuickEditField
+                      label="Unit Measurement"
+                      type="select"
+                      value={drawerProduct.unit_label || 'UNIT'}
+                      options={buildSelectUnitOptions(drawerProduct.unit_label || 'UNIT')}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(nextUnit) =>
+                        handleQuickEditProduct(drawerProduct.id, {
+                          unitOfMeasure: nextUnit,
+                          measurementType: resolveMeasurementTypeFromUnit(nextUnit),
+                        })
+                      }
+                    />
                   </div>
                 </div>
               </div>
@@ -1213,9 +1289,20 @@ export function ProductsView({
                   Product Classification
                 </h3>
                 <div className="space-y-2 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Category</span>
-                    <span className="font-semibold text-foreground">{drawerProduct.category_name || 'General'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Category</span>
+                    <QuickEditField
+                      label="Category"
+                      type="select"
+                      value={drawerProduct.category_id || ''}
+                      displayValue={drawerProduct.category_name || 'General'}
+                      options={[
+                        { value: '', label: 'General' },
+                        ...categories.map((cat) => ({ value: cat.id, label: cat.name })),
+                      ]}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(nextCatId) => handleQuickEditProduct(drawerProduct.id, { categoryId: nextCatId || null })}
+                    />
                   </div>
                   <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                     <span className="text-muted-foreground font-medium">Inventory Method</span>

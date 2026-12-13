@@ -211,29 +211,62 @@ export function createQuotationsRouter(db, authenticate) {
   router.post('/', handleCreateQuotation);
   router.post('/create', handleCreateQuotation);
 
-  // 4. PATCH /api/v1/quotations/:id/status - Update quotation status
+  // 4. PATCH /api/v1/quotations/:id - Partial or status update for quotation
   const handleUpdateQuotation = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
-      const { status } = req.body;
+      const { status, expiryDate, issueDate, placeOfSupply, notes, termsConditions } = req.body || {};
 
-      const validStatuses = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CONVERTED'];
-      if (!validStatuses.includes(status)) {
-        return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid quotation status.' } });
-      }
-
-      const lookup = buildRecordLookup(id, '', 3);
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
+      const updates = [];
+      const params = [companyId, lookup.param];
+      let pIdx = 3;
+
+      if (status !== undefined) {
+        const validStatuses = ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CONVERTED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid quotation status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+      if (expiryDate !== undefined) {
+        updates.push(`expiry_date = $${pIdx++}`);
+        params.push(expiryDate === '' || expiryDate === null ? null : expiryDate);
+      }
+      if (issueDate !== undefined && issueDate !== '' && issueDate !== null) {
+        updates.push(`issue_date = $${pIdx++}`);
+        params.push(issueDate);
+      }
+      if (placeOfSupply !== undefined) {
+        updates.push(`place_of_supply = $${pIdx++}`);
+        params.push(placeOfSupply ? String(placeOfSupply).trim() : null);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+      if (termsConditions !== undefined) {
+        updates.push(`terms_conditions = $${pIdx++}`);
+        params.push(termsConditions === null ? null : String(termsConditions));
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
+      updates.push(`updated_at = now()`);
+
       const result = await db.query(
         `UPDATE quotations
-         SET status = $1, updated_at = now()
-         WHERE company_id = $2 AND ${lookup.clause}
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
-        [status, companyId, lookup.param]
+        params
       );
 
       if (result.rows.length === 0) {
@@ -242,7 +275,7 @@ export function createQuotationsRouter(db, authenticate) {
 
       return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
-      console.error('[QuotationsRoute] Error updating quotation status:', err);
+      console.error('[QuotationsRoute] Error updating quotation:', err);
       return res.status(500).json({ error: { code: 'QUOTATION_UPDATE_ERROR', message: 'Failed to update quotation.' } });
     }
   };

@@ -1030,8 +1030,8 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(200).json({ data: serializeRecord(updateResult.rows[0]) });
       }
 
-      // 2. Partial Quick Update (status, notes, dueDate, amountPaid)
-      const { status, notes, dueDate, amountPaid } = req.body || {};
+      // 2. Partial Quick Update (status, notes, dueDate, amountPaid, termsConditions, paymentMode, placeOfSupply)
+      const { status, notes, dueDate, amountPaid, termsConditions, paymentMode, placeOfSupply } = req.body || {};
 
       const existingLookup = await db.query(
         `SELECT id, grand_total, status FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
@@ -1046,7 +1046,7 @@ export function createInvoicesRouter(db, authenticate) {
       const params = [companyId, lookup.param];
       let pIdx = 3;
 
-      if (status) {
+      if (status !== undefined) {
         const validStatuses = ['DRAFT', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'];
         if (!validStatuses.includes(status)) {
           return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid invoice status.' } });
@@ -1056,11 +1056,23 @@ export function createInvoicesRouter(db, authenticate) {
       }
       if (notes !== undefined) {
         updates.push(`notes = $${pIdx++}`);
-        params.push(notes);
+        params.push(notes === null ? null : String(notes));
+      }
+      if (termsConditions !== undefined) {
+        updates.push(`terms_conditions = $${pIdx++}`);
+        params.push(termsConditions === null ? null : String(termsConditions));
+      }
+      if (paymentMode !== undefined) {
+        updates.push(`payment_mode = $${pIdx++}`);
+        params.push(paymentMode ? String(paymentMode).trim() : null);
+      }
+      if (placeOfSupply !== undefined) {
+        updates.push(`place_of_supply = $${pIdx++}`);
+        params.push(placeOfSupply ? String(placeOfSupply).trim() : null);
       }
       if (dueDate !== undefined) {
         updates.push(`due_date = $${pIdx++}`);
-        params.push(dueDate);
+        params.push(dueDate === '' || dueDate === null ? null : dueDate);
       }
       if (amountPaid !== undefined) {
         const grand = Math.max(0, Number(existingInv.grand_total || 0));

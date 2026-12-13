@@ -44,6 +44,8 @@ import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface CustomRecord {
@@ -143,6 +145,28 @@ export function CustomRecordsView({
   const [comments, setComments] = useState<RecordComment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [commentsLoading, setCommentsLoading] = useState(false);
+
+  const handleQuickEditCustomField = async (record: CustomRecord, field: CustomField, nextRaw: string) => {
+    let parsedValue: any = nextRaw;
+    const upperType = String(field.field_type || '').toUpperCase();
+    if (upperType === 'BOOLEAN' || upperType === 'CHECKBOX') {
+      parsedValue = nextRaw === 'true';
+    } else if (['NUMBER', 'CURRENCY', 'DECIMAL', 'PERCENT', 'INTEGER', 'FLOAT'].includes(upperType)) {
+      parsedValue = nextRaw.trim() === '' ? null : Number(nextRaw);
+    } else if (upperType === 'DATE' || upperType === 'DATETIME') {
+      parsedValue = nextRaw.trim() === '' ? null : nextRaw;
+    }
+
+    const updated = await quickEditRecord<CustomRecord>(
+      `/api/v1/modules/${encodeURIComponent(selectedModuleApi)}/records/${record.id}`,
+      token,
+      companyId,
+      { data: { [field.api_name]: parsedValue } }
+    );
+    setDrawerRecord((prev) => (prev && prev.id === record.id ? { ...prev, ...updated } : prev));
+    setRecords((prev) => prev.map((r) => (r.id === record.id ? { ...r, ...updated } : r)));
+    notifySuccess(`${field.label} updated.`);
+  };
 
   // Multi-select & Bulk operations
   const [selectedRecordIds, setSelectedRecordIds] = useState<Set<string>>(new Set());
@@ -1336,6 +1360,104 @@ export function CustomRecordsView({
               </div>
 
               <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                {fields.length > 0 && (
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                      Record Details (Click any field to quick edit)
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      {fields.map((field) => {
+                        const rawVal = drawerRecord.data?.[field.api_name];
+                        const upperType = String(field.field_type || '').toUpperCase();
+                        const isNumber = ['NUMBER', 'CURRENCY', 'DECIMAL', 'PERCENT', 'INTEGER', 'FLOAT'].includes(upperType);
+                        const isDate = upperType === 'DATE' || upperType === 'DATETIME';
+                        const isBool = upperType === 'BOOLEAN' || upperType === 'CHECKBOX';
+                        const isTextarea = upperType === 'TEXTAREA' || upperType === 'LONG_TEXT';
+                        const isSelect =
+                          isBool ||
+                          ((upperType === 'PICKLIST' || upperType === 'SELECT' || upperType === 'DROPDOWN') &&
+                            Array.isArray(field.options) &&
+                            field.options.length > 0);
+
+                        const quickType = isBool
+                          ? 'select'
+                          : isSelect
+                          ? 'select'
+                          : isDate
+                          ? 'date'
+                          : isNumber
+                          ? 'number'
+                          : isTextarea
+                          ? 'textarea'
+                          : upperType === 'EMAIL'
+                          ? 'email'
+                          : upperType === 'PHONE'
+                          ? 'tel'
+                          : 'text';
+
+                        const options = isBool
+                          ? [
+                              { value: 'true', label: 'Yes' },
+                              { value: 'false', label: 'No' },
+                            ]
+                          : Array.isArray(field.options)
+                          ? field.options.map((opt) => ({ value: String(opt.value), label: opt.label }))
+                          : [];
+
+                        const normalizedVal = isBool
+                          ? rawVal === true || rawVal === 'true'
+                            ? 'true'
+                            : 'false'
+                          : rawVal ?? '';
+
+                        const displayVal = isBool
+                          ? rawVal === true || rawVal === 'true'
+                            ? 'Yes'
+                            : 'No'
+                          : isDate && rawVal
+                          ? formatAppDate(String(rawVal))
+                          : rawVal !== undefined && rawVal !== null && rawVal !== ''
+                          ? String(rawVal)
+                          : undefined;
+
+                        return (
+                          <div
+                            key={field.id || field.api_name}
+                            className="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-border/70 bg-muted/20"
+                          >
+                            <span className="text-muted-foreground font-medium shrink-0">{field.label}</span>
+                            <QuickEditField
+                              label={field.label}
+                              type={quickType}
+                              options={options}
+                              value={normalizedVal}
+                              displayValue={displayVal}
+                              displayClassName="font-medium text-foreground text-right"
+                              validate={(nextVal) => {
+                                if (field.is_required && !nextVal.trim()) {
+                                  return `${field.label} is required`;
+                                }
+                                if (isNumber && nextVal.trim() !== '') {
+                                  const num = Number(nextVal);
+                                  if (Number.isNaN(num)) return 'Must be a valid number';
+                                  if (field.min_value !== undefined && num < field.min_value) {
+                                    return `Minimum ${field.min_value}`;
+                                  }
+                                  if (field.max_value !== undefined && num > field.max_value) {
+                                    return `Maximum ${field.max_value}`;
+                                  }
+                                }
+                                return null;
+                              }}
+                              onSave={(nextVal) => handleQuickEditCustomField(drawerRecord, field, nextVal)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2">
                     Timeline Notes

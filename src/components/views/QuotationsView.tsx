@@ -43,6 +43,8 @@ import { exportToCSV, cn } from '@/lib/utils';
 import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui/kanban-board';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { notifySuccess, notifyError } from '@/lib/notify';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { appConfirm } from '@/lib/appDialog';
 import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
@@ -215,6 +217,18 @@ export function QuotationsView({
     if (typeof window !== 'undefined') {
       window.history.replaceState({ tab: 'quotations' }, '', '#/quotations');
     }
+  };
+
+  const handleQuickEditQuotation = async (quotationId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Quotation>(
+      `/api/v1/quotations/${quotationId}`,
+      token,
+      companyId,
+      patch
+    );
+    setSelectedQuotation((prev) => (prev && prev.id === quotationId ? { ...prev, ...updated } : prev));
+    setQuotations((prev) => prev.map((q) => (q.id === quotationId ? { ...q, ...updated } : q)));
+    notifySuccess('Quotation updated.');
   };
 
   useEffect(() => {
@@ -1060,9 +1074,18 @@ export function QuotationsView({
                 <span>•</span>
                 <span>Issued: {formatAppDate(selectedQuotation.issue_date)}</span>
                 <span>•</span>
-                <span>Valid Until: {selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : '—'}</span>
+                <span>Valid Until: {selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : 'Open'}</span>
                 <span>•</span>
-                <span>Place of Supply: {selectedQuotation.place_of_supply || '33-Tamil Nadu'}</span>
+                <span className="inline-flex items-center gap-1">
+                  <span>Place of Supply:</span>
+                  <QuickEditField
+                    label="Place of Supply"
+                    value={selectedQuotation.place_of_supply || ''}
+                    emptyText="33-Tamil Nadu"
+                    displayClassName="text-foreground font-medium"
+                    onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { placeOfSupply: val })}
+                  />
+                </span>
               </div>
             </div>
 
@@ -1107,9 +1130,23 @@ export function QuotationsView({
                 <FileCheck className="h-4 w-4 text-primary" /> Lifecycle &amp; Conversion Status
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Current Status</span>
-                  <div>{getStatusBadge(selectedQuotation.status)}</div>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Current Status</span>
+                  <QuickEditField
+                    label="Quotation Status"
+                    type="select"
+                    value={selectedQuotation.status}
+                    options={[
+                      { value: 'DRAFT', label: 'DRAFT' },
+                      { value: 'SENT', label: 'SENT' },
+                      { value: 'ACCEPTED', label: 'ACCEPTED' },
+                      { value: 'REJECTED', label: 'REJECTED' },
+                      { value: 'EXPIRED', label: 'EXPIRED' },
+                      { value: 'CONVERTED', label: 'CONVERTED' },
+                    ]}
+                    displayValue={getStatusBadge(selectedQuotation.status)}
+                    onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { status: val })}
+                  />
                 </div>
                 {selectedQuotation.converted_invoice_id && (
                   <div className="flex items-center justify-between p-3 rounded-xl border border-purple-200 dark:border-purple-900 bg-purple-50/50 dark:bg-purple-950/20">
@@ -1119,11 +1156,40 @@ export function QuotationsView({
                     </span>
                   </div>
                 )}
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Expiry Period</span>
-                  <span className="font-medium text-foreground">
-                    {selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : 'Open'}
-                  </span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Expiry Period</span>
+                  <QuickEditField
+                    label="Expiry Date"
+                    type="date"
+                    value={selectedQuotation.expiry_date || ''}
+                    displayValue={selectedQuotation.expiry_date ? formatAppDate(selectedQuotation.expiry_date) : 'Open'}
+                    displayClassName="font-medium text-foreground"
+                    onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { expiryDate: val || null })}
+                  />
+                </div>
+                <div className="p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium block mb-1">Notes</span>
+                  <QuickEditField
+                    label="Quotation Notes"
+                    type="textarea"
+                    value={(selectedQuotation as any).notes || ''}
+                    emptyText="Click to add quotation notes"
+                    displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                    onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { notes: val })}
+                    className="w-full"
+                  />
+                </div>
+                <div className="p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium block mb-1">Terms &amp; Conditions</span>
+                  <QuickEditField
+                    label="Terms & Conditions"
+                    type="textarea"
+                    value={(selectedQuotation as any).terms_conditions || ''}
+                    emptyText="Click to add commercial terms"
+                    displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                    onSave={(val) => handleQuickEditQuotation(selectedQuotation.id, { termsConditions: val })}
+                    className="w-full"
+                  />
                 </div>
               </div>
             </div>

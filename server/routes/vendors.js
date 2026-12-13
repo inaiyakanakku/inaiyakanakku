@@ -163,50 +163,94 @@ export function createVendorsRouter(db, authenticate) {
       address,
       gstin,
       paymentTerms,
+      status,
       notes,
     } = req.body || {};
 
     try {
-      const lookup = buildRecordLookup(req.params.id, 'vendors');
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
+      const updates = [];
+      const params = [req.company.id, lookup.param];
+      let pIdx = 3;
+
+      if (displayName !== undefined) {
+        const trimmed = String(displayName ?? '').trim();
+        if (trimmed.length < 2) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Display name must be at least 2 characters.' } });
+        }
+        updates.push(`display_name = $${pIdx++}`);
+        params.push(trimmed);
+      }
+      if (legalName !== undefined) {
+        updates.push(`legal_name = $${pIdx++}`);
+        params.push(legalName ? String(legalName).trim() : null);
+      }
+      if (vendorCode !== undefined) {
+        updates.push(`vendor_code = $${pIdx++}`);
+        params.push(vendorCode ? String(vendorCode).trim() : null);
+      }
+      if (contactPerson !== undefined) {
+        updates.push(`contact_person = $${pIdx++}`);
+        params.push(contactPerson ? String(contactPerson).trim() : null);
+      }
+      if (phone !== undefined) {
+        updates.push(`phone = $${pIdx++}`);
+        params.push(phone ? String(phone).trim() : null);
+      }
+      if (email !== undefined) {
+        updates.push(`email = $${pIdx++}`);
+        params.push(email ? String(email).trim().toLowerCase() : null);
+      }
+      if (address !== undefined) {
+        updates.push(`address = $${pIdx++}`);
+        params.push(address ? String(address).trim() : null);
+      }
+      if (gstin !== undefined) {
+        updates.push(`gstin = $${pIdx++}`);
+        params.push(gstin ? String(gstin).trim().toUpperCase() : null);
+      }
+      if (paymentTerms !== undefined) {
+        updates.push(`payment_terms = $${pIdx++}`);
+        params.push(paymentTerms ? String(paymentTerms).trim() : null);
+      }
+      if (status !== undefined) {
+        const validStatuses = ['ACTIVE', 'INACTIVE', 'ARCHIVED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid vendor status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
+
+      updates.push(`updated_at = now()`);
+
       const result = await db.query(
         `UPDATE vendors
-         SET display_name = COALESCE($1, display_name),
-             legal_name = COALESCE($2, legal_name),
-             vendor_code = COALESCE($3, vendor_code),
-             contact_person = COALESCE($4, contact_person),
-             phone = COALESCE($5, phone),
-             email = COALESCE($6, email),
-             address = COALESCE($7, address),
-             gstin = COALESCE($8, gstin),
-             payment_terms = COALESCE($9, payment_terms),
-             notes = COALESCE($10, notes),
-             updated_at = now()
-         WHERE company_id = $11 AND ${lookup.clause}
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
-        [
-          displayName ? displayName.trim() : null,
-          legalName ? legalName.trim() : null,
-          vendorCode ? vendorCode.trim() : null,
-          contactPerson,
-          phone,
-          email,
-          address,
-          gstin ? gstin.trim().toUpperCase() : null,
-          paymentTerms,
-          notes,
-          req.company.id,
-          lookup.param,
-        ]
+        params
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });
 
       return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
+      if (err?.code === '23505') {
+        return res.status(409).json({ error: { code: 'DUPLICATE_CODE', message: 'Vendor code already exists.' } });
+      }
       return res.status(500).json({ error: { code: 'UPDATE_ERROR' } });
     }
   };

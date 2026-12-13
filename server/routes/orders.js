@@ -193,14 +193,14 @@ export function createOrdersRouter(db, authenticate) {
   router.post('/', handleCreateOrder);
   router.post('/create', handleCreateOrder);
 
-  // 3. PATCH /api/v1/orders/:id/status - Update order fulfillment or payment status
+  // 3. PATCH /api/v1/orders/:id - Partial or status update for an order
   const handleUpdateOrder = async (req, res) => {
     try {
       const companyId = req.company.id;
       const { id } = req.params;
-      const { status, paymentStatus } = req.body;
+      const { status, paymentStatus, dueDate, orderDate, notes } = req.body || {};
 
-      const lookup = buildRecordLookup(id, 'orders');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
@@ -209,20 +209,44 @@ export function createOrdersRouter(db, authenticate) {
       const params = [companyId, lookup.param];
       let pIdx = 3;
 
-      if (status) {
+      if (status !== undefined) {
+        const validStatuses = ['DRAFT', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid order status.' } });
+        }
         updates.push(`status = $${pIdx++}`);
         params.push(status);
       }
-      if (paymentStatus) {
+      if (paymentStatus !== undefined) {
+        const validPay = ['UNPAID', 'PARTIAL', 'PAID'];
+        if (!validPay.includes(paymentStatus)) {
+          return res.status(400).json({ error: { code: 'INVALID_PAYMENT_STATUS', message: 'Invalid payment status.' } });
+        }
         updates.push(`payment_status = $${pIdx++}`);
         params.push(paymentStatus);
+      }
+      if (dueDate !== undefined) {
+        updates.push(`due_date = $${pIdx++}`);
+        params.push(dueDate === '' || dueDate === null ? null : dueDate);
+      }
+      if (orderDate !== undefined && orderDate !== '' && orderDate !== null) {
+        updates.push(`order_date = $${pIdx++}`);
+        params.push(orderDate);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
       }
       updates.push(`updated_at = now()`);
 
       const query = `
         UPDATE orders
         SET ${updates.join(', ')}
-        WHERE company_id = $1 AND ${lookup.clause}
+        WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
         RETURNING *;
       `;
 
@@ -234,7 +258,7 @@ export function createOrdersRouter(db, authenticate) {
       return res.status(200).json({ data: serializeRecord(result.rows[0]) });
     } catch (err) {
       console.error('[OrdersRoute] Error updating order status:', err);
-      return res.status(500).json({ error: { code: 'ORDER_UPDATE_ERROR', message: 'Failed to update order status.' } });
+      return res.status(500).json({ error: { code: 'ORDER_UPDATE_ERROR', message: 'Failed to update order.' } });
     }
   };
 

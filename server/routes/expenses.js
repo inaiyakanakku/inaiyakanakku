@@ -232,6 +232,7 @@ export function createExpensesRouter(db, authenticate) {
       const { id } = req.params;
       const {
         categoryId,
+        categoryName,
         vendorName,
         amount,
         taxAmount,
@@ -240,44 +241,105 @@ export function createExpensesRouter(db, authenticate) {
         expenseDate,
         referenceNumber,
         notes,
-      } = req.body;
+        status,
+      } = req.body || {};
 
-      const lookup = buildRecordLookup(id, 'expenses');
+      const lookup = buildRecordLookup(id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_ID', message: lookup.error } });
       }
 
-      const calcTotal = totalAmount !== undefined
-        ? parseFloat(totalAmount)
-        : (amount !== undefined ? (parseFloat(amount) + (parseFloat(taxAmount) || 0)) : null);
+      const existingRes = await db.query(
+        `SELECT id, amount, tax_amount FROM expenses WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
+        [companyId, lookup.param]
+      );
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Expense not found.' } });
+      }
+      const existingExp = existingRes.rows[0];
+
+      const updates = [];
+      const params = [companyId, lookup.param];
+      let pIdx = 3;
+
+      if (categoryId !== undefined) {
+        updates.push(`category_id = $${pIdx++}`);
+        params.push(categoryId || null);
+      }
+      if (categoryName !== undefined && String(categoryName).trim()) {
+        updates.push(`category_name = $${pIdx++}`);
+        params.push(String(categoryName).trim());
+      }
+      if (vendorName !== undefined) {
+        updates.push(`vendor_name = $${pIdx++}`);
+        params.push(vendorName ? String(vendorName).trim() : null);
+      }
+
+      const hasAmount = amount !== undefined;
+      const hasTax = taxAmount !== undefined;
+      const hasTotal = totalAmount !== undefined;
+      if (hasAmount) {
+        const numAmt = Number(amount);
+        if (!Number.isFinite(numAmt) || numAmt <= 0) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Amount must be greater than 0.' } });
+        }
+        updates.push(`amount = $${pIdx++}`);
+        params.push(Math.round(numAmt * 100) / 100);
+      }
+      if (hasTax) {
+        const numTax = Number(taxAmount) || 0;
+        if (!Number.isFinite(numTax) || numTax < 0) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Tax amount cannot be negative.' } });
+        }
+        updates.push(`tax_amount = $${pIdx++}`);
+        params.push(Math.round(numTax * 100) / 100);
+      }
+      if (hasTotal || hasAmount || hasTax) {
+        const nextAmt = hasAmount ? Number(amount) : Number(existingExp.amount || 0);
+        const nextTax = hasTax ? (Number(taxAmount) || 0) : Number(existingExp.tax_amount || 0);
+        const nextTotal = hasTotal ? Number(totalAmount) : Math.round((nextAmt + nextTax) * 100) / 100;
+        updates.push(`total_amount = $${pIdx++}`);
+        params.push(Math.round(nextTotal * 100) / 100);
+      }
+      if (paymentMethod !== undefined) {
+        const validMethods = ['CASH', 'UPI', 'BANK_TRANSFER', 'CARD', 'CHEQUE', 'OTHER'];
+        if (!validMethods.includes(paymentMethod)) {
+          return res.status(400).json({ error: { code: 'INVALID_PAYMENT_METHOD', message: 'Invalid payment method.' } });
+        }
+        updates.push(`payment_method = $${pIdx++}`);
+        params.push(paymentMethod);
+      }
+      if (expenseDate !== undefined && expenseDate !== '' && expenseDate !== null) {
+        updates.push(`expense_date = $${pIdx++}`);
+        params.push(expenseDate);
+      }
+      if (referenceNumber !== undefined) {
+        updates.push(`reference_number = $${pIdx++}`);
+        params.push(referenceNumber ? String(referenceNumber).trim() : null);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+      if (status !== undefined) {
+        const validStatuses = ['DRAFT', 'PAID', 'CANCELLED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid expense status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
 
       const updRes = await db.query(
         `UPDATE expenses
-         SET category_id = COALESCE($1, category_id),
-             vendor_name = COALESCE($2, vendor_name),
-             amount = CASE WHEN $3::text IS NOT NULL THEN $3::numeric ELSE amount END,
-             tax_amount = CASE WHEN $4::text IS NOT NULL THEN $4::numeric ELSE tax_amount END,
-             total_amount = CASE WHEN $5::text IS NOT NULL THEN $5::numeric ELSE total_amount END,
-             payment_method = COALESCE($6, payment_method),
-             expense_date = COALESCE($7, expense_date),
-             reference_number = COALESCE($8, reference_number),
-             notes = COALESCE($9, notes),
-             updated_at = now()
-         WHERE company_id = $10 AND ${lookup.clause}
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
-        [
-          categoryId || null,
-          vendorName || null,
-          amount !== undefined ? parseFloat(amount) : null,
-          taxAmount !== undefined ? parseFloat(taxAmount) : null,
-          calcTotal,
-          paymentMethod || null,
-          expenseDate || null,
-          referenceNumber || null,
-          notes || null,
-          companyId,
-          lookup.param,
-        ]
+        params
       );
 
       if (updRes.rows.length === 0) {

@@ -43,6 +43,8 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface ExpenseCategory {
@@ -730,11 +732,61 @@ export function ExpensesView({
               <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
                 <span className="font-mono text-primary font-semibold">Expense #: {selectedExpense.expense_number}</span>
                 <span>•</span>
-                <span>Vendor: {selectedExpense.vendor_name || 'Direct Payee'}</span>
+                <span className="inline-flex items-center gap-1">
+                  <span>Vendor:</span>
+                  <QuickEditField
+                    label="Vendor / Payee"
+                    value={selectedExpense.vendor_name || ''}
+                    emptyText="Direct Payee"
+                    displayClassName="font-medium text-foreground"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { vendorName: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
+                </span>
                 <span>•</span>
-                <span>Date: {formatAppDate(selectedExpense.expense_date)}</span>
+                <span className="inline-flex items-center gap-1">
+                  <span>Date:</span>
+                  <QuickEditField
+                    label="Expense Date"
+                    type="date"
+                    clearable={false}
+                    value={selectedExpense.expense_date}
+                    displayValue={formatAppDate(selectedExpense.expense_date)}
+                    displayClassName="font-medium text-foreground"
+                    onSave={async (val) => {
+                      if (!val) return;
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { expenseDate: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
+                </span>
                 <span>•</span>
-                <span>Method: {selectedExpense.payment_method}</span>
+                <span className="inline-flex items-center gap-1">
+                  <span>Status:</span>
+                  <QuickEditField
+                    label="Expense Status"
+                    type="select"
+                    value={selectedExpense.status}
+                    options={[
+                      { value: 'DRAFT', label: 'DRAFT' },
+                      { value: 'PAID', label: 'PAID' },
+                      { value: 'CANCELLED', label: 'CANCELLED' },
+                    ]}
+                    displayClassName="font-semibold text-foreground"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { status: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
+                </span>
               </div>
             </div>
 
@@ -755,13 +807,49 @@ export function ExpensesView({
                 <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Breakdown
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Base Amount</span>
-                  <span className="font-mono font-bold text-foreground">₹{parseFloat(selectedExpense.amount as any).toFixed(2)}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Base Amount</span>
+                  <QuickEditField
+                    label="Base Amount"
+                    type="number"
+                    min={0.01}
+                    step="0.01"
+                    value={parseFloat(selectedExpense.amount as any)}
+                    displayValue={`₹${parseFloat(selectedExpense.amount as any).toFixed(2)}`}
+                    displayClassName="font-mono font-bold text-foreground"
+                    validate={(val) => {
+                      const num = Number(val);
+                      return Number.isNaN(num) || num <= 0 ? 'Must be greater than 0' : null;
+                    }}
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { amount: Number(val) });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Tax Amount</span>
-                  <span className="font-mono font-semibold text-foreground">₹{parseFloat(selectedExpense.tax_amount as any).toFixed(2)}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Tax Amount</span>
+                  <QuickEditField
+                    label="Tax Amount"
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={parseFloat(selectedExpense.tax_amount as any)}
+                    displayValue={`₹${parseFloat(selectedExpense.tax_amount as any).toFixed(2)}`}
+                    displayClassName="font-mono font-semibold text-foreground"
+                    validate={(val) => {
+                      const num = Number(val);
+                      return Number.isNaN(num) || num < 0 ? 'Cannot be negative' : null;
+                    }}
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { taxAmount: val === '' ? 0 : Number(val) });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Total Paid</span>
@@ -775,20 +863,60 @@ export function ExpensesView({
                 <FileText className="h-4 w-4 text-primary" /> Payment &amp; Reference Audit
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Payment Mode</span>
-                  <span className="font-semibold text-foreground">{selectedExpense.payment_method}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Payment Mode</span>
+                  <QuickEditField
+                    label="Payment Mode"
+                    type="select"
+                    value={selectedExpense.payment_method}
+                    options={[
+                      { value: 'CASH', label: 'CASH' },
+                      { value: 'UPI', label: 'UPI' },
+                      { value: 'BANK_TRANSFER', label: 'BANK_TRANSFER' },
+                      { value: 'CARD', label: 'CARD' },
+                      { value: 'CHEQUE', label: 'CHEQUE' },
+                      { value: 'OTHER', label: 'OTHER' },
+                    ]}
+                    displayClassName="font-semibold text-foreground"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { paymentMethod: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Reference / UTR</span>
-                  <span className="font-mono font-medium text-foreground">{selectedExpense.reference_number || '—'}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Reference / UTR</span>
+                  <QuickEditField
+                    label="Reference / UTR"
+                    value={selectedExpense.reference_number || ''}
+                    displayClassName="font-mono font-medium text-foreground"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { referenceNumber: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                  />
                 </div>
-                {selectedExpense.notes && (
-                  <div className="p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground block text-[11px] mb-1">Notes:</span>
-                    <p className="text-foreground leading-relaxed">{selectedExpense.notes}</p>
-                  </div>
-                )}
+                <div className="p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground block text-[11px] mb-1">Notes:</span>
+                  <QuickEditField
+                    label="Expense Notes"
+                    type="textarea"
+                    value={selectedExpense.notes || ''}
+                    emptyText="Click to add expense notes"
+                    displayClassName="text-foreground leading-relaxed whitespace-pre-wrap"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Expense>(`/api/v1/expenses/${selectedExpense.id}`, token, companyId, { notes: val });
+                      setSelectedExpense((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setExpenses((prev) => prev.map((ex) => (ex.id === selectedExpense.id ? { ...ex, ...updated } : ex)));
+                      notifySuccess('Expense updated.');
+                    }}
+                    className="w-full"
+                  />
+                </div>
               </div>
             </div>
           </div>

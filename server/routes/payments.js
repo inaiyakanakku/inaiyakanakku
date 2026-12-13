@@ -813,23 +813,56 @@ export function createPaymentsRouter(db, authenticate) {
   const handleUpdatePayment = async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { paymentMethod, referenceNumber, notes, paymentDate } = req.body;
+      const { paymentMethod, referenceNumber, notes, paymentDate, status } = req.body || {};
 
-      const lookup = buildRecordLookup(req.params.id, '', 6);
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
+      const updates = [];
+      const params = [companyId, lookup.param];
+      let pIdx = 3;
+
+      if (paymentMethod !== undefined) {
+        const validMethods = ['UPI', 'BANK_TRANSFER', 'CASH', 'CHEQUE', 'CARD'];
+        if (!validMethods.includes(paymentMethod)) {
+          return res.status(400).json({ error: { code: 'INVALID_PAYMENT_METHOD', message: 'Invalid payment method.' } });
+        }
+        updates.push(`payment_method = $${pIdx++}`);
+        params.push(paymentMethod);
+      }
+      if (referenceNumber !== undefined) {
+        updates.push(`reference_number = $${pIdx++}`);
+        params.push(referenceNumber ? String(referenceNumber).trim() : null);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+      if (paymentDate !== undefined && paymentDate !== '' && paymentDate !== null) {
+        updates.push(`payment_date = $${pIdx++}`);
+        params.push(paymentDate);
+      }
+      if (status !== undefined) {
+        const validStatuses = ['PENDING', 'COMPLETED', 'FAILED', 'REFUNDED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'INVALID_STATUS', message: 'Invalid payment status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
+
       const updRes = await db.query(
         `UPDATE payments
-         SET payment_method = COALESCE($1, payment_method),
-             reference_number = COALESCE($2, reference_number),
-             notes = COALESCE($3, notes),
-             payment_date = COALESCE($4, payment_date),
-             updated_at = now()
-         WHERE company_id = $5 AND ${lookup.clause}
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
-        [paymentMethod || null, referenceNumber || null, notes || null, paymentDate || null, companyId, lookup.param]
+        params
       );
 
       if (updRes.rows.length === 0) {

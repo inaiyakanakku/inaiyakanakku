@@ -389,10 +389,12 @@ export function createCustomersRouter(db, authenticate) {
 
   // PATCH /api/v1/customers/:id
   const handleUpdateCustomer = async (req, res) => {
+    const body = req.body || {};
     const {
       displayName,
       legalName,
       customerCode,
+      customer_code,
       phone,
       email,
       billingAddress,
@@ -405,6 +407,7 @@ export function createCustomersRouter(db, authenticate) {
       billingPincode,
       billingCity,
       billingState,
+      billingCountry,
       shippingAddressLine1,
       shippingAddressLine2,
       shippingAddressLine3,
@@ -413,14 +416,17 @@ export function createCustomersRouter(db, authenticate) {
       shippingPincode,
       shippingCity,
       shippingState,
+      shippingCountry,
       customerType,
       gstin,
+      gstRegistrationStatus,
+      status,
       notes,
       imageUrl,
       image_url,
       defaultDiscountPercent,
       default_discount_percent,
-    } = req.body || {};
+    } = body;
 
     const rawDiscountInput =
       defaultDiscountPercent !== undefined ? defaultDiscountPercent : default_discount_percent;
@@ -444,93 +450,149 @@ export function createCustomersRouter(db, authenticate) {
       : { url: undefined };
     const targetImageUrl = resolvedTargetImage.url;
 
-    let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : undefined;
+    const normalizedPhone = phone !== undefined
+      ? (phone ? String(phone).replace(/[^0-9+]/g, '') : null)
+      : undefined;
 
     const computedBilling = formatAddressHelper(
       billingAddressLine1, billingAddressLine2, billingAddressLine3, billingAddressLine4, billingAddressLine5,
       billingCity, billingState, billingPincode
     );
-    const effectiveBilling = billingAddress || (computedBilling || undefined);
+    const effectiveBilling = billingAddress !== undefined
+      ? (billingAddress ? String(billingAddress).trim() : null)
+      : (computedBilling || undefined);
 
     const computedShipping = formatAddressHelper(
       shippingAddressLine1, shippingAddressLine2, shippingAddressLine3, shippingAddressLine4, shippingAddressLine5,
       shippingCity, shippingState, shippingPincode
     );
-    const effectiveShipping = shippingAddress || (computedShipping || undefined);
+    const effectiveShipping = shippingAddress !== undefined
+      ? (shippingAddress ? String(shippingAddress).trim() : null)
+      : (computedShipping || undefined);
 
     try {
-      const lookup = buildRecordLookup(req.params.id, '', 31);
+      const lookup = buildRecordLookup(req.params.id, '', 2);
       if (!lookup.isValid) {
         return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
       }
 
+      const updates = [];
+      const params = [req.company.id, lookup.param];
+      let pIdx = 3;
+
+      if (displayName !== undefined) {
+        const trimmed = String(displayName ?? '').trim();
+        if (trimmed.length < 2) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Customer name must be at least 2 characters.' } });
+        }
+        updates.push(`display_name = $${pIdx++}`);
+        params.push(trimmed);
+      }
+      if (legalName !== undefined) {
+        updates.push(`legal_name = $${pIdx++}`);
+        params.push(legalName ? String(legalName).trim() : null);
+      }
+      const rawCustomerCode = customerCode !== undefined ? customerCode : customer_code;
+      if (rawCustomerCode !== undefined) {
+        updates.push(`customer_code = $${pIdx++}`);
+        params.push(String(rawCustomerCode || '').trim() || null);
+      }
+      if (normalizedPhone !== undefined) {
+        updates.push(`phone = $${pIdx++}`);
+        params.push(normalizedPhone);
+      }
+      if (email !== undefined) {
+        updates.push(`email = $${pIdx++}`);
+        params.push(email ? String(email).trim().toLowerCase() : null);
+      }
+      if (effectiveBilling !== undefined) {
+        updates.push(`billing_address = $${pIdx++}`);
+        params.push(effectiveBilling);
+      }
+      if (effectiveShipping !== undefined) {
+        updates.push(`shipping_address = $${pIdx++}`);
+        params.push(effectiveShipping);
+      }
+      if (customerType !== undefined) {
+        const validTypes = ['RETAIL', 'WHOLESALE', 'CORPORATE'];
+        if (!validTypes.includes(customerType)) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid customer type.' } });
+        }
+        updates.push(`customer_type = $${pIdx++}`);
+        params.push(customerType);
+      }
+      if (gstin !== undefined) {
+        updates.push(`gstin = $${pIdx++}`);
+        params.push(gstin ? String(gstin).trim().toUpperCase() : null);
+      }
+      if (gstRegistrationStatus !== undefined) {
+        const validGstStatuses = ['REGISTERED', 'UNREGISTERED', 'COMPOSITION', 'OVERSEAS', 'UNKNOWN'];
+        if (!validGstStatuses.includes(gstRegistrationStatus)) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid GST registration status.' } });
+        }
+        updates.push(`gst_registration_status = $${pIdx++}`);
+        params.push(gstRegistrationStatus);
+      }
+      if (status !== undefined) {
+        const validStatuses = ['ACTIVE', 'INACTIVE', 'ARCHIVED'];
+        if (!validStatuses.includes(status)) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid customer status.' } });
+        }
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+      }
+      if (notes !== undefined) {
+        updates.push(`notes = $${pIdx++}`);
+        params.push(notes === null ? null : String(notes));
+      }
+
+      const addressFields = [
+        ['billing_address_line1', billingAddressLine1],
+        ['billing_address_line2', billingAddressLine2],
+        ['billing_address_line3', billingAddressLine3],
+        ['billing_address_line4', billingAddressLine4],
+        ['billing_address_line5', billingAddressLine5],
+        ['billing_pincode', billingPincode],
+        ['billing_city', billingCity],
+        ['billing_state', billingState],
+        ['billing_country', billingCountry],
+        ['shipping_address_line1', shippingAddressLine1],
+        ['shipping_address_line2', shippingAddressLine2],
+        ['shipping_address_line3', shippingAddressLine3],
+        ['shipping_address_line4', shippingAddressLine4],
+        ['shipping_address_line5', shippingAddressLine5],
+        ['shipping_pincode', shippingPincode],
+        ['shipping_city', shippingCity],
+        ['shipping_state', shippingState],
+        ['shipping_country', shippingCountry],
+      ];
+      for (const [col, val] of addressFields) {
+        if (val !== undefined) {
+          updates.push(`${col} = $${pIdx++}`);
+          params.push(val === null || val === '' ? null : String(val));
+        }
+      }
+
+      if (hasImageUpdate) {
+        updates.push(`image_url = $${pIdx++}`);
+        params.push(targetImageUrl || null);
+      }
+      if (hasDiscountUpdate) {
+        updates.push(`default_discount_percent = $${pIdx++}::numeric`);
+        params.push(parsedDiscount.value);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
+      updates.push(`updated_at = now()`);
+
       const result = await db.query(
         `UPDATE customers
-         SET display_name = COALESCE($1, display_name),
-             legal_name = COALESCE($2, legal_name),
-             customer_code = COALESCE($3, customer_code),
-             phone = COALESCE($4, phone),
-             email = COALESCE($5, email),
-             billing_address = COALESCE($6, billing_address),
-             shipping_address = COALESCE($7, shipping_address),
-             customer_type = COALESCE($8, customer_type),
-             gstin = COALESCE($9, gstin),
-             notes = COALESCE($10, notes),
-             billing_address_line1 = COALESCE($11, billing_address_line1),
-             billing_address_line2 = COALESCE($12, billing_address_line2),
-             billing_address_line3 = COALESCE($13, billing_address_line3),
-             billing_address_line4 = COALESCE($14, billing_address_line4),
-             billing_address_line5 = COALESCE($15, billing_address_line5),
-             billing_pincode = COALESCE($16, billing_pincode),
-             billing_city = COALESCE($17, billing_city),
-             billing_state = COALESCE($18, billing_state),
-             shipping_address_line1 = COALESCE($19, shipping_address_line1),
-             shipping_address_line2 = COALESCE($20, shipping_address_line2),
-             shipping_address_line3 = COALESCE($21, shipping_address_line3),
-             shipping_address_line4 = COALESCE($22, shipping_address_line4),
-             shipping_address_line5 = COALESCE($23, shipping_address_line5),
-             shipping_pincode = COALESCE($24, shipping_pincode),
-             shipping_city = COALESCE($25, shipping_city),
-             shipping_state = COALESCE($26, shipping_state),
-             image_url = CASE WHEN $27::boolean THEN $28 ELSE image_url END,
-             default_discount_percent = CASE WHEN $29::boolean THEN $30::numeric ELSE default_discount_percent END,
-             updated_at = now()
-         WHERE ${lookup.clause} AND company_id = $32
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL
          RETURNING *;`,
-        [
-          displayName ? displayName.trim() : null,
-          legalName ? legalName.trim() : null,
-          String(customerCode ?? req.body?.customer_code ?? '').trim() || null,
-          normalizedPhone,
-          email ? email.trim().toLowerCase() : null,
-          effectiveBilling,
-          effectiveShipping,
-          customerType,
-          gstin ? gstin.trim().toUpperCase() : null,
-          notes,
-          billingAddressLine1,
-          billingAddressLine2,
-          billingAddressLine3,
-          billingAddressLine4,
-          billingAddressLine5,
-          billingPincode,
-          billingCity,
-          billingState,
-          shippingAddressLine1,
-          shippingAddressLine2,
-          shippingAddressLine3,
-          shippingAddressLine4,
-          shippingAddressLine5,
-          shippingPincode,
-          shippingCity,
-          shippingState,
-          hasImageUpdate,
-          targetImageUrl || null,
-          hasDiscountUpdate,
-          hasDiscountUpdate ? parsedDiscount.value : 0,
-          lookup.param,
-          req.company.id,
-        ]
+        params
       );
 
       if (result.rows.length === 0) {

@@ -42,6 +42,8 @@ import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface PaymentAllocation {
@@ -769,23 +771,109 @@ export function PaymentsView({
         <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
           {/* Top Banner */}
           <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-5">
-            <div>
-              <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Customer / Payee</div>
-              <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedPayment.customer_name}</h2>
-              <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
-                <span className="font-mono text-primary font-semibold">Payment #: {selectedPayment.payment_number}</span>
-                <span>•</span>
-                <span>Method: {selectedPayment.payment_method}</span>
-                <span>•</span>
-                <span>Date: {formatAppDate(selectedPayment.payment_date)}</span>
-                {selectedPayment.reference_number && (
-                  <>
-                    <span>•</span>
-                    <span className="font-mono">Ref/UTR: {selectedPayment.reference_number}</span>
-                  </>
-                )}
+              <div>
+                <div className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Customer / Payee</div>
+                <h2 className="text-xl font-bold text-foreground mt-0.5">{selectedPayment.customer_name}</h2>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
+                  <span className="font-mono text-primary font-semibold">Payment #: {selectedPayment.payment_number}</span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Method:</span>
+                    <QuickEditField
+                      label="Payment Method"
+                      type="select"
+                      value={selectedPayment.payment_method}
+                      options={[
+                        { value: 'UPI', label: 'UPI' },
+                        { value: 'BANK_TRANSFER', label: 'BANK_TRANSFER' },
+                        { value: 'CASH', label: 'CASH' },
+                        { value: 'CHEQUE', label: 'CHEQUE' },
+                        { value: 'CARD', label: 'CARD' },
+                      ]}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={async (val) => {
+                        const updated = await quickEditRecord<Payment>(`/api/v1/payments/${selectedPayment.id}`, token, companyId, { paymentMethod: val });
+                        setSelectedPayment((prev) => (prev ? { ...prev, ...updated } : prev));
+                        setPayments((prev) => prev.map((p) => (p.id === selectedPayment.id ? { ...p, ...updated } : p)));
+                        notifySuccess('Payment updated.');
+                      }}
+                    />
+                  </span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Date:</span>
+                    <QuickEditField
+                      label="Payment Date"
+                      type="date"
+                      clearable={false}
+                      value={selectedPayment.payment_date}
+                      displayValue={formatAppDate(selectedPayment.payment_date)}
+                      displayClassName="font-medium text-foreground"
+                      onSave={async (val) => {
+                        if (!val) return;
+                        const updated = await quickEditRecord<Payment>(`/api/v1/payments/${selectedPayment.id}`, token, companyId, { paymentDate: val });
+                        setSelectedPayment((prev) => (prev ? { ...prev, ...updated } : prev));
+                        setPayments((prev) => prev.map((p) => (p.id === selectedPayment.id ? { ...p, ...updated } : p)));
+                        notifySuccess('Payment updated.');
+                      }}
+                    />
+                  </span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Ref/UTR:</span>
+                    <QuickEditField
+                      label="Reference / UTR"
+                      value={selectedPayment.reference_number || ''}
+                      displayClassName="font-mono text-foreground"
+                      onSave={async (val) => {
+                        const updated = await quickEditRecord<Payment>(`/api/v1/payments/${selectedPayment.id}`, token, companyId, { referenceNumber: val });
+                        setSelectedPayment((prev) => (prev ? { ...prev, ...updated } : prev));
+                        setPayments((prev) => prev.map((p) => (p.id === selectedPayment.id ? { ...p, ...updated } : p)));
+                        notifySuccess('Payment updated.');
+                      }}
+                    />
+                  </span>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1">
+                    <span>Status:</span>
+                    <QuickEditField
+                      label="Payment Status"
+                      type="select"
+                      value={selectedPayment.status}
+                      options={[
+                        { value: 'PENDING', label: 'PENDING' },
+                        { value: 'COMPLETED', label: 'COMPLETED' },
+                        { value: 'FAILED', label: 'FAILED' },
+                        { value: 'REFUNDED', label: 'REFUNDED' },
+                      ]}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={async (val) => {
+                        const updated = await quickEditRecord<Payment>(`/api/v1/payments/${selectedPayment.id}`, token, companyId, { status: val });
+                        setSelectedPayment((prev) => (prev ? { ...prev, ...updated } : prev));
+                        setPayments((prev) => prev.map((p) => (p.id === selectedPayment.id ? { ...p, ...updated } : p)));
+                        notifySuccess('Payment updated.');
+                      }}
+                    />
+                  </span>
+                </div>
+                <div className="mt-3 pt-2.5 border-t border-border/60 text-xs">
+                  <span className="text-muted-foreground font-medium block mb-1">Payment Notes</span>
+                  <QuickEditField
+                    label="Payment Notes"
+                    type="textarea"
+                    value={selectedPayment.notes || ''}
+                    emptyText="Click to add payment notes or remarks"
+                    displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                    onSave={async (val) => {
+                      const updated = await quickEditRecord<Payment>(`/api/v1/payments/${selectedPayment.id}`, token, companyId, { notes: val });
+                      setSelectedPayment((prev) => (prev ? { ...prev, ...updated } : prev));
+                      setPayments((prev) => prev.map((p) => (p.id === selectedPayment.id ? { ...p, ...updated } : p)));
+                      notifySuccess('Payment updated.');
+                    }}
+                    className="w-full"
+                  />
+                </div>
               </div>
-            </div>
 
             <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[170px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Total Amount Paid</div>

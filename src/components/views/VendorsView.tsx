@@ -36,6 +36,8 @@ import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface Vendor {
@@ -109,6 +111,18 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
     if (typeof window !== 'undefined') {
       window.history.replaceState({ tab: 'vendors' }, '', '#/vendors');
     }
+  };
+
+  const handleQuickEditVendor = async (vendorId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Vendor>(
+      `/api/v1/vendors/${vendorId}`,
+      token,
+      companyId,
+      patch
+    );
+    setSelectedVendor((prev) => (prev && prev.id === vendorId ? { ...prev, ...updated } : prev));
+    setVendors((prev) => prev.map((v) => (v.id === vendorId ? { ...v, ...updated } : v)));
+    notifySuccess('Vendor updated.');
   };
 
   useEffect(() => {
@@ -531,7 +545,13 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                 {selectedVendor.display_name.charAt(0).toUpperCase()}
               </div>
               <div>
-                <h2 className="text-xl font-bold text-foreground truncate">{selectedVendor.display_name}</h2>
+                <QuickEditField
+                  label="Vendor Name"
+                  value={selectedVendor.display_name}
+                  displayClassName="text-xl font-bold text-foreground truncate"
+                  validate={(v) => (v.trim().length < 2 ? 'Name must be at least 2 characters' : null)}
+                  onSave={(nextName) => handleQuickEditVendor(selectedVendor.id, { displayName: nextName.trim() })}
+                />
                 <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
                   <span className="font-mono text-primary font-semibold">Code: {selectedVendor.vendor_code}</span>
                   {selectedVendor.contact_person && (
@@ -551,9 +571,21 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
             </div>
 
             <div className="flex items-center gap-2">
-              <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} className="text-xs px-3 py-1">
-                {selectedVendor.status}
-              </Badge>
+              <QuickEditField
+                label="Vendor Status"
+                type="select"
+                value={selectedVendor.status}
+                options={[
+                  { value: 'ACTIVE', label: 'ACTIVE' },
+                  { value: 'INACTIVE', label: 'INACTIVE' },
+                ]}
+                onSave={(nextStatus) => handleQuickEditVendor(selectedVendor.id, { status: nextStatus })}
+                displayValue={
+                  <Badge tone={selectedVendor.status === 'ACTIVE' ? 'success' : 'neutral'} className="text-xs px-3 py-1">
+                    {selectedVendor.status}
+                  </Badge>
+                }
+              />
             </div>
           </div>
 
@@ -565,37 +597,61 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                   <Phone className="h-4 w-4 text-primary" /> Contact Details
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Contact Person</span>
-                    <span className="font-semibold text-foreground">{selectedVendor.contact_person || '—'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Contact Person</span>
+                    <QuickEditField
+                      label="Contact Person"
+                      value={selectedVendor.contact_person || ''}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { contactPerson: val })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Phone</span>
-                    <span className="font-mono font-medium text-foreground">{selectedVendor.phone || '—'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Phone</span>
+                    <QuickEditField
+                      label="Phone"
+                      type="tel"
+                      value={selectedVendor.phone || ''}
+                      displayClassName="font-mono font-medium text-foreground"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { phone: val })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Email</span>
-                    <span className="font-medium text-foreground">{selectedVendor.email || '—'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Email</span>
+                    <QuickEditField
+                      label="Email"
+                      type="email"
+                      value={selectedVendor.email || ''}
+                      displayClassName="font-medium text-foreground"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { email: val })}
+                    />
                   </div>
                 </div>
               </div>
 
               <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Business Information
+                  <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax &amp; Business Information
                 </h3>
                 <div className="space-y-2.5 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">GSTIN</span>
-                    <span className="font-mono font-bold text-foreground">{selectedVendor.gstin || '—'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">GSTIN</span>
+                    <QuickEditField
+                      label="GSTIN"
+                      value={selectedVendor.gstin || ''}
+                      displayClassName="font-mono font-bold text-foreground"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { gstin: val })}
+                    />
                   </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">PAN</span>
-                    <span className="font-mono font-semibold text-foreground">{selectedVendor.pan || '—'}</span>
-                  </div>
-                  <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                    <span className="text-muted-foreground font-medium">Payment Terms</span>
-                    <span className="font-medium text-foreground">{selectedVendor.payment_terms || 'Net 30'}</span>
+                  <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium shrink-0">Payment Terms</span>
+                    <QuickEditField
+                      label="Payment Terms"
+                      value={selectedVendor.payment_terms || ''}
+                      emptyText="Net 30"
+                      displayClassName="font-medium text-foreground"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { paymentTerms: val })}
+                    />
                   </div>
                 </div>
               </div>
@@ -607,16 +663,36 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-amber-600" /> Vendor Address
                 </h3>
-                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                  {selectedVendor.address || 'No physical address provided.'}
+                <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs">
+                  <QuickEditField
+                    label="Vendor Address"
+                    type="textarea"
+                    value={selectedVendor.address || ''}
+                    emptyText="No physical address provided."
+                    displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                    onSave={(val) => handleQuickEditVendor(selectedVendor.id, { address: val })}
+                    className="w-full"
+                  />
                 </div>
               </div>
 
               <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-muted-foreground" /> Audit & Timestamps
+                  <Clock className="h-4 w-4 text-muted-foreground" /> Notes &amp; Timestamps
                 </h3>
                 <div className="space-y-2.5 text-xs">
+                  <div className="p-3 rounded-xl border border-border bg-muted/20">
+                    <span className="text-muted-foreground font-medium block mb-1">Notes</span>
+                    <QuickEditField
+                      label="Notes"
+                      type="textarea"
+                      value={selectedVendor.notes || ''}
+                      emptyText="Click to add vendor notes"
+                      displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                      onSave={(val) => handleQuickEditVendor(selectedVendor.id, { notes: val })}
+                      className="w-full"
+                    />
+                  </div>
                   <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                     <span className="text-muted-foreground font-medium">Registered Date</span>
                     <span className="font-medium text-foreground">

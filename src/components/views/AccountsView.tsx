@@ -41,6 +41,8 @@ import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { useListViewColumns } from '@/lib/listViewLayout';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 interface Account {
@@ -126,6 +128,18 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         window.history.pushState({ tab: 'accounts', accountId: targetId, isEdit: true }, '', targetHash);
       }
     }
+  };
+
+  const handleQuickEditAccount = async (accountId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Account>(
+      `/api/v1/accounts/${accountId}`,
+      token,
+      companyId,
+      patch
+    );
+    setSelectedAccount((prev) => (prev && prev.id === accountId ? { ...prev, ...updated } : prev));
+    setAccounts((prev) => prev.map((a) => (a.id === accountId ? { ...a, ...updated } : a)));
+    notifySuccess('Account updated.');
   };
 
   const closeAccountDetail = () => {
@@ -625,7 +639,13 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 </div>
               )}
               <div>
-                <h2 className="text-xl font-bold text-foreground truncate">{selectedAccount.account_name}</h2>
+                <QuickEditField
+                  label="Account Name"
+                  value={selectedAccount.account_name}
+                  displayClassName="text-xl font-bold text-foreground truncate"
+                  validate={(v) => (!v.trim() ? 'Account name is required' : null)}
+                  onSave={(nextName) => handleQuickEditAccount(selectedAccount.id, { accountName: nextName.trim() })}
+                />
                 <div className="flex items-center gap-3 text-xs text-muted-foreground mt-1 flex-wrap">
                   <span className="font-mono text-primary font-semibold">GL Code: {selectedAccount.account_code}</span>
                   <span>•</span>
@@ -638,8 +658,17 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
 
             <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Current Balance</div>
-              <div className="font-mono text-2xl font-bold text-foreground mt-0.5">
-                ₹{Number(selectedAccount.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+              <div className="mt-0.5 flex justify-end">
+                <QuickEditField
+                  label="Current Balance"
+                  type="number"
+                  step="0.01"
+                  value={Number(selectedAccount.balance)}
+                  displayValue={`₹${Number(selectedAccount.balance).toLocaleString('en-IN', { minimumFractionDigits: 2 })}`}
+                  displayClassName="font-mono text-2xl font-bold text-foreground"
+                  validate={(val) => (val.trim() === '' || Number.isNaN(Number(val)) ? 'Enter a valid amount' : null)}
+                  onSave={(nextBal) => handleQuickEditAccount(selectedAccount.id, { balance: Number(nextBal) })}
+                />
               </div>
               <div className="text-[11px] text-muted-foreground">
                 Currency: {selectedAccount.currency || 'INR'}
@@ -657,13 +686,31 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                   <span className="text-muted-foreground font-medium">Account Code</span>
                   <span className="font-mono font-bold text-foreground">{selectedAccount.account_code}</span>
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Account Type</span>
-                  <span className="font-semibold text-foreground">{selectedAccount.account_type}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Account Type</span>
+                  <QuickEditField
+                    label="Account Type"
+                    type="select"
+                    value={selectedAccount.account_type}
+                    options={[
+                      { value: 'ASSET', label: 'ASSET' },
+                      { value: 'LIABILITY', label: 'LIABILITY' },
+                      { value: 'EQUITY', label: 'EQUITY' },
+                      { value: 'REVENUE', label: 'REVENUE' },
+                      { value: 'EXPENSE', label: 'EXPENSE' },
+                    ]}
+                    displayClassName="font-semibold text-foreground"
+                    onSave={(val) => handleQuickEditAccount(selectedAccount.id, { accountType: val })}
+                  />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Classification</span>
-                  <span className="font-semibold text-foreground">{selectedAccount.classification}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Classification</span>
+                  <QuickEditField
+                    label="Classification"
+                    value={selectedAccount.classification || ''}
+                    displayClassName="font-semibold text-foreground"
+                    onSave={(val) => handleQuickEditAccount(selectedAccount.id, { classification: val })}
+                  />
                 </div>
               </div>
             </div>
@@ -673,11 +720,23 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
                 <Clock className="h-4 w-4 text-muted-foreground" /> Audit &amp; System Metadata
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Operating Status</span>
-                  <Badge tone={selectedAccount.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm">
-                    {selectedAccount.status}
-                  </Badge>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Operating Status</span>
+                  <QuickEditField
+                    label="Operating Status"
+                    type="select"
+                    value={selectedAccount.status}
+                    options={[
+                      { value: 'ACTIVE', label: 'ACTIVE' },
+                      { value: 'INACTIVE', label: 'INACTIVE' },
+                    ]}
+                    onSave={(val) => handleQuickEditAccount(selectedAccount.id, { status: val })}
+                    displayValue={
+                      <Badge tone={selectedAccount.status === 'ACTIVE' ? 'success' : 'neutral'} size="sm">
+                        {selectedAccount.status}
+                      </Badge>
+                    }
+                  />
                 </div>
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Base Currency</span>

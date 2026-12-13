@@ -43,6 +43,8 @@ import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { useListViewColumns } from '@/lib/listViewLayout';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
@@ -180,6 +182,18 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
     if (typeof window !== 'undefined') {
       window.history.replaceState({ tab: 'orders' }, '', '#/orders');
     }
+  };
+
+  const handleQuickEditOrder = async (orderId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Order>(
+      `/api/v1/orders/${orderId}`,
+      token,
+      companyId,
+      patch
+    );
+    setSelectedOrder((prev) => (prev && prev.id === orderId ? { ...prev, ...updated } : prev));
+    setOrders((prev) => prev.map((o) => (o.id === orderId ? { ...o, ...updated } : o)));
+    notifySuccess('Order updated.');
   };
 
   const handleSaveOrderEdit = async (e: React.FormEvent) => {
@@ -753,37 +767,76 @@ export function OrdersView({ token, companyId, roles = [], permissions = [], ini
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                <Clock className="h-4 w-4 text-primary" /> Order Fulfillment Status
+                <Clock className="h-4 w-4 text-primary" /> Order Fulfillment &amp; Schedule
               </h3>
-              <div className="space-y-3 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Update Status</span>
-                  <select
+              <div className="space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Fulfillment Status</span>
+                  <QuickEditField
+                    label="Fulfillment Status"
+                    type="select"
                     value={selectedOrder.status}
-                    onChange={(e) => {
-                      handleUpdateStatus(selectedOrder.id, e.target.value);
-                      setSelectedOrder({ ...selectedOrder, status: e.target.value as any });
-                    }}
-                    className="text-xs font-bold rounded-lg border border-border bg-background px-3 py-1.5 text-foreground cursor-pointer"
-                  >
-                    <option value="PENDING">PENDING</option>
-                    <option value="CONFIRMED">CONFIRMED</option>
-                    <option value="SHIPPED">SHIPPED</option>
-                    <option value="DELIVERED">DELIVERED</option>
-                    <option value="CANCELLED">CANCELLED</option>
-                  </select>
+                    options={[
+                      { value: 'DRAFT', label: 'DRAFT' },
+                      { value: 'CONFIRMED', label: 'CONFIRMED' },
+                      { value: 'PROCESSING', label: 'PROCESSING' },
+                      { value: 'SHIPPED', label: 'SHIPPED' },
+                      { value: 'DELIVERED', label: 'DELIVERED' },
+                      { value: 'CANCELLED', label: 'CANCELLED' },
+                    ]}
+                    displayClassName="font-bold text-foreground"
+                    onSave={(val) => handleQuickEditOrder(selectedOrder.id, { status: val })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Payment Status</span>
+                  <QuickEditField
+                    label="Payment Status"
+                    type="select"
+                    value={selectedOrder.payment_status}
+                    options={[
+                      { value: 'UNPAID', label: 'UNPAID' },
+                      { value: 'PARTIAL', label: 'PARTIAL' },
+                      { value: 'PAID', label: 'PAID' },
+                    ]}
+                    displayClassName="font-bold text-foreground"
+                    onSave={(val) => handleQuickEditOrder(selectedOrder.id, { paymentStatus: val })}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Due Date</span>
+                  <QuickEditField
+                    label="Due Date"
+                    type="date"
+                    value={(selectedOrder as any).due_date || ''}
+                    displayValue={(selectedOrder as any).due_date ? formatAppDate((selectedOrder as any).due_date) : 'No due date'}
+                    displayClassName="font-medium text-foreground"
+                    onSave={(val) => handleQuickEditOrder(selectedOrder.id, { dueDate: val || null })}
+                  />
                 </div>
               </div>
             </div>
 
             <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Financials
+                <DollarSign className="h-4 w-4 text-emerald-600" /> Commercial Financials &amp; Notes
               </h3>
               <div className="space-y-2.5 text-xs">
                 <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
                   <span className="text-muted-foreground font-medium">Order Total</span>
                   <span className="font-mono font-bold text-blue-600 text-sm">₹{Number(selectedOrder.total_amount).toFixed(2)}</span>
+                </div>
+                <div className="p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium block mb-1">Order Notes</span>
+                  <QuickEditField
+                    label="Order Notes"
+                    type="textarea"
+                    value={selectedOrder.notes || ''}
+                    emptyText="Click to add delivery or order notes"
+                    displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                    onSave={(val) => handleQuickEditOrder(selectedOrder.id, { notes: val })}
+                    className="w-full"
+                  />
                 </div>
               </div>
             </div>

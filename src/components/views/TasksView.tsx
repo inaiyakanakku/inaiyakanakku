@@ -36,6 +36,8 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 
 export interface TaskItem {
   id: string;
@@ -97,6 +99,30 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
   const [comments, setComments] = useState<TaskComment[]>([]);
   const [newComment, setNewComment] = useState('');
   const [commentsLoading, setCommentsLoading] = useState(false);
+
+  const handleQuickEditTask = async (taskId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<TaskItem>(
+      `/api/v1/tasks/${taskId}`,
+      token,
+      companyId,
+      patch
+    );
+    const enrichedAssignee =
+      patch.assignedTo !== undefined
+        ? patch.assignedTo
+          ? members.find((m) => String(m.user_id || m.id) === String(patch.assignedTo))?.name ||
+            members.find((m) => String(m.user_id || m.id) === String(patch.assignedTo))?.email ||
+            updated.assignee_name
+          : undefined
+        : undefined;
+    const merged: TaskItem = {
+      ...updated,
+      ...(patch.assignedTo !== undefined ? { assignee_name: enrichedAssignee } : {}),
+    };
+    setSelectedTaskForComments((prev) => (prev && prev.id === taskId ? { ...prev, ...merged } : prev));
+    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, ...merged } : t)));
+    notifySuccess('Task updated.');
+  };
 
   const loadComments = async (taskId: string) => {
     setCommentsLoading(true);
@@ -514,12 +540,40 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
               <div className="flex items-center gap-2 min-w-0">
                 <CheckSquare className="h-4 w-4 text-primary shrink-0" />
                 <h1 className="text-base font-bold text-foreground truncate">{selectedTaskForComments.title}</h1>
-                <Badge tone={selectedTaskForComments.status === 'COMPLETED' ? 'success' : 'neutral'} size="sm">
-                  {selectedTaskForComments.status}
-                </Badge>
-                <Badge tone={getPriorityTone(selectedTaskForComments.priority)} size="sm">
-                  {selectedTaskForComments.priority}
-                </Badge>
+                <QuickEditField
+                  label="Task Status"
+                  type="select"
+                  value={selectedTaskForComments.status}
+                  options={[
+                    { value: 'OPEN', label: 'OPEN' },
+                    { value: 'IN_PROGRESS', label: 'IN_PROGRESS' },
+                    { value: 'COMPLETED', label: 'COMPLETED' },
+                    { value: 'CANCELLED', label: 'CANCELLED' },
+                  ]}
+                  onSave={(nextStatus) => handleQuickEditTask(selectedTaskForComments.id, { status: nextStatus })}
+                  displayValue={
+                    <Badge tone={selectedTaskForComments.status === 'COMPLETED' ? 'success' : 'neutral'} size="sm">
+                      {selectedTaskForComments.status}
+                    </Badge>
+                  }
+                />
+                <QuickEditField
+                  label="Task Priority"
+                  type="select"
+                  value={selectedTaskForComments.priority}
+                  options={[
+                    { value: 'LOW', label: 'LOW' },
+                    { value: 'MEDIUM', label: 'MEDIUM' },
+                    { value: 'HIGH', label: 'HIGH' },
+                    { value: 'URGENT', label: 'URGENT' },
+                  ]}
+                  onSave={(nextPriority) => handleQuickEditTask(selectedTaskForComments.id, { priority: nextPriority })}
+                  displayValue={
+                    <Badge tone={getPriorityTone(selectedTaskForComments.priority)} size="sm">
+                      {selectedTaskForComments.priority}
+                    </Badge>
+                  }
+                />
               </div>
             </div>
 
@@ -560,25 +614,56 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
         <div className="max-w-5xl mx-auto px-4 py-6 space-y-6">
           {/* Top Banner */}
           <div className="p-6 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
-            <h2 className="text-xl font-bold text-foreground">{selectedTaskForComments.title}</h2>
-            {selectedTaskForComments.description && (
-              <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed">
-                {selectedTaskForComments.description}
-              </p>
-            )}
+            <QuickEditField
+              label="Task Title"
+              value={selectedTaskForComments.title}
+              displayClassName="text-xl font-bold text-foreground"
+              validate={(v) => (!v.trim() ? 'Task title is required' : null)}
+              onSave={(nextTitle) => handleQuickEditTask(selectedTaskForComments.id, { title: nextTitle.trim() })}
+            />
+            <div className="text-sm">
+              <QuickEditField
+                label="Task Description"
+                type="textarea"
+                value={selectedTaskForComments.description || ''}
+                emptyText="Click to add task description or notes"
+                displayClassName="text-muted-foreground whitespace-pre-wrap leading-relaxed"
+                onSave={(nextDesc) => handleQuickEditTask(selectedTaskForComments.id, { description: nextDesc })}
+                className="w-full"
+              />
+            </div>
             <div className="flex items-center gap-4 text-xs text-muted-foreground pt-2 border-t border-border/60 flex-wrap">
-              {selectedTaskForComments.assignee_name && (
-                <span className="flex items-center gap-1.5">
-                  <User className="h-3.5 w-3.5 text-primary" />
-                  <span>Assigned: <strong>{selectedTaskForComments.assignee_name}</strong></span>
-                </span>
-              )}
-              {selectedTaskForComments.due_date && (
-                <span className="flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-amber-600" />
-                  <span>Due: {formatAppDate(selectedTaskForComments.due_date)}</span>
-                </span>
-              )}
+              <span className="flex items-center gap-1.5">
+                <User className="h-3.5 w-3.5 text-primary" />
+                <span>Assigned:</span>
+                <QuickEditField
+                  label="Assignee"
+                  type="select"
+                  value={selectedTaskForComments.assignee_id || ''}
+                  displayValue={selectedTaskForComments.assignee_name || 'Unassigned'}
+                  options={[
+                    { value: '', label: 'Unassigned' },
+                    ...members.map((m) => ({
+                      value: String(m.user_id || m.id),
+                      label: m.name || m.email || 'Team Member',
+                    })),
+                  ]}
+                  displayClassName="font-semibold text-foreground"
+                  onSave={(nextAssignee) => handleQuickEditTask(selectedTaskForComments.id, { assignedTo: nextAssignee || null })}
+                />
+              </span>
+              <span className="flex items-center gap-1.5">
+                <Calendar className="h-3.5 w-3.5 text-amber-600" />
+                <span>Due:</span>
+                <QuickEditField
+                  label="Due Date"
+                  type="date"
+                  value={selectedTaskForComments.due_date || ''}
+                  displayValue={selectedTaskForComments.due_date ? formatAppDate(selectedTaskForComments.due_date) : 'No due date'}
+                  displayClassName="font-medium text-foreground"
+                  onSave={(nextDue) => handleQuickEditTask(selectedTaskForComments.id, { dueDate: nextDue || null })}
+                />
+              </span>
               <span className="flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Created: {formatAppDate(selectedTaskForComments.created_at)}</span>

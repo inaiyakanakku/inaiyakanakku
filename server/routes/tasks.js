@@ -185,7 +185,7 @@ export function createTasksRouter(db, authenticate) {
     const { title, description, priority, status, assignedTo, dueDate } = req.body || {};
     const companyId = req.company.id;
 
-    const lookup = buildRecordLookup(req.params.id, '', 7);
+    const lookup = buildRecordLookup(req.params.id, '', 2);
     if (!lookup.isValid) {
       return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
     }
@@ -201,20 +201,55 @@ export function createTasksRouter(db, authenticate) {
     }
 
     try {
-      const completedAt = status === 'COMPLETED' ? 'now()' : 'completed_at';
+      const updates = [];
+      const params = [companyId, lookup.param];
+      let pIdx = 3;
+
+      if (title !== undefined) {
+        const trimmed = String(title ?? '').trim();
+        if (!trimmed) {
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Task title cannot be empty.' } });
+        }
+        updates.push(`title = $${pIdx++}`);
+        params.push(trimmed);
+      }
+      if (description !== undefined) {
+        updates.push(`description = $${pIdx++}`);
+        params.push(description === null ? null : String(description));
+      }
+      if (priority !== undefined) {
+        updates.push(`priority = $${pIdx++}`);
+        params.push(priority);
+      }
+      if (status !== undefined) {
+        updates.push(`status = $${pIdx++}`);
+        params.push(status);
+        if (status === 'COMPLETED') {
+          updates.push(`completed_at = now()`);
+        } else {
+          updates.push(`completed_at = NULL`);
+        }
+      }
+      if (assignedTo !== undefined) {
+        updates.push(`assigned_to = $${pIdx++}`);
+        params.push(assignedTo === '' || assignedTo === null ? null : assignedTo);
+      }
+      if (dueDate !== undefined) {
+        updates.push(`due_date = $${pIdx++}`);
+        params.push(dueDate === '' || dueDate === null ? null : dueDate);
+      }
+
+      if (updates.length === 0) {
+        return res.status(400).json({ error: { code: 'NO_CHANGES', message: 'No updatable fields provided.' } });
+      }
+      updates.push(`updated_at = now()`);
+
       const result = await db.query(
         `UPDATE tasks
-         SET title = COALESCE($1, title),
-             description = COALESCE($2, description),
-             priority = COALESCE($3, priority),
-             status = COALESCE($4, status),
-             assigned_to = COALESCE($5, assigned_to),
-             due_date = COALESCE($6, due_date),
-             completed_at = ${status === 'COMPLETED' ? 'now()' : 'completed_at'},
-             updated_at = now()
-         WHERE ${lookup.clause} AND company_id = $8
+         SET ${updates.join(', ')}
+         WHERE company_id = $1 AND ${lookup.clause}
          RETURNING *;`,
-        [title, description, priority, status, assignedTo, dueDate, lookup.param, companyId]
+        params
       );
 
       if (result.rows.length === 0) return res.status(404).json({ error: { code: 'NOT_FOUND' } });

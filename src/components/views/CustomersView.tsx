@@ -43,6 +43,8 @@ import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mo
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appAlert, appConfirm } from '@/lib/appDialog';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
@@ -225,6 +227,18 @@ export function CustomersView({
     if (typeof window !== 'undefined') {
       window.history.replaceState({ tab: 'customers' }, '', '#/customers');
     }
+  };
+
+  const handleQuickEditCustomer = async (customerId: string, patch: Record<string, any>) => {
+    const updated = await quickEditRecord<Customer>(
+      `/api/v1/customers/${customerId}`,
+      token,
+      companyId,
+      patch
+    );
+    setDrawerCustomer((prev) => (prev && prev.id === customerId ? { ...prev, ...updated } : prev));
+    setCustomers((prev) => prev.map((c) => (c.id === customerId ? { ...c, ...updated } : c)));
+    notifySuccess('Customer updated.');
   };
 
   useEffect(() => {
@@ -981,17 +995,42 @@ if (drawerCustomer && !isCreating) {
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-xl font-bold text-foreground truncate">{drawerCustomer.display_name}</h2>
-                <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${drawerCustomer.customer_type === 'WHOLESALE'
-                  ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
-                  : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
-                  }`}>
-                  {drawerCustomer.customer_type}
-                </span>
+                <QuickEditField
+                  label="Customer Name"
+                  value={drawerCustomer.display_name}
+                  displayClassName="text-xl font-bold text-foreground truncate"
+                  validate={(v) => (v.trim().length < 2 ? 'Name must be at least 2 characters' : null)}
+                  onSave={(nextName) => handleQuickEditCustomer(drawerCustomer.id, { displayName: nextName.trim() })}
+                />
+                <QuickEditField
+                  label="Customer Type"
+                  type="select"
+                  value={drawerCustomer.customer_type}
+                  options={[
+                    { value: 'RETAIL', label: 'RETAIL' },
+                    { value: 'WHOLESALE', label: 'WHOLESALE' },
+                    { value: 'CORPORATE', label: 'CORPORATE' },
+                  ]}
+                  onSave={(nextType) => handleQuickEditCustomer(drawerCustomer.id, { customerType: nextType })}
+                  displayValue={
+                    <span className={`px-2 py-0.5 rounded text-[11px] font-bold ${drawerCustomer.customer_type === 'WHOLESALE'
+                      ? 'bg-purple-500/10 text-purple-600 border border-purple-500/20'
+                      : 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20'
+                      }`}>
+                      {drawerCustomer.customer_type}
+                    </span>
+                  }
+                />
               </div>
-              {drawerCustomer.legal_name && (
-                <p className="text-xs text-muted-foreground mt-0.5">{drawerCustomer.legal_name}</p>
-              )}
+              <div className="mt-0.5">
+                <QuickEditField
+                  label="Legal Business Name"
+                  value={drawerCustomer.legal_name || ''}
+                  emptyText="Add legal name"
+                  displayClassName="text-xs text-muted-foreground"
+                  onSave={(nextLegal) => handleQuickEditCustomer(drawerCustomer.id, { legalName: nextLegal.trim() })}
+                />
+              </div>
               <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2 flex-wrap">
                 <span className="font-mono text-primary font-semibold">Code: {drawerCustomer.customer_code || '—'}</span>
                 <span>•</span>
@@ -1003,7 +1042,19 @@ if (drawerCustomer && !isCreating) {
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full sm:w-auto">
             <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
-              <div className="font-bold text-sm text-foreground mt-0.5">{drawerCustomer.status}</div>
+              <div className="mt-0.5 flex justify-center">
+                <QuickEditField
+                  label="Account Status"
+                  type="select"
+                  value={drawerCustomer.status}
+                  options={[
+                    { value: 'ACTIVE', label: 'ACTIVE' },
+                    { value: 'INACTIVE', label: 'INACTIVE' },
+                  ]}
+                  displayClassName="font-bold text-sm text-foreground"
+                  onSave={(nextStatus) => handleQuickEditCustomer(drawerCustomer.id, { status: nextStatus })}
+                />
+              </div>
             </div>
             <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
@@ -1011,8 +1062,26 @@ if (drawerCustomer && !isCreating) {
             </div>
             <div className="col-span-2 sm:col-span-1 p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Default Discount</div>
-              <div className="font-bold text-sm font-mono text-emerald-600 dark:text-emerald-400 mt-0.5">
-                {Number(drawerCustomer.default_discount_percent ?? 0)}%
+              <div className="mt-0.5 flex justify-center">
+                <QuickEditField
+                  label="Default Discount (%)"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={Number(drawerCustomer.default_discount_percent ?? 0)}
+                  displayValue={`${Number(drawerCustomer.default_discount_percent ?? 0)}%`}
+                  displayClassName="font-bold text-sm font-mono text-emerald-600 dark:text-emerald-400"
+                  validate={(val) => {
+                    const num = Number(val);
+                    return Number.isNaN(num) || num < 0 || num > 100 ? 'Enter 0 to 100' : null;
+                  }}
+                  onSave={(nextDiscount) =>
+                    handleQuickEditCustomer(drawerCustomer.id, {
+                      defaultDiscountPercent: nextDiscount === '' ? 0 : Number(nextDiscount),
+                    })
+                  }
+                />
               </div>
             </div>
           </div>
@@ -1027,47 +1096,82 @@ if (drawerCustomer && !isCreating) {
                 <Phone className="h-4 w-4 text-primary" /> Contact Details
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Phone Number</span>
-                  <span className="font-mono font-semibold text-foreground">{drawerCustomer.phone || '—'}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Phone Number</span>
+                  <QuickEditField
+                    label="Phone Number"
+                    type="tel"
+                    value={drawerCustomer.phone || ''}
+                    displayClassName="font-mono font-semibold text-foreground"
+                    onSave={(nextPhone) => handleQuickEditCustomer(drawerCustomer.id, { phone: nextPhone })}
+                  />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Email Address</span>
-                  <span className="font-medium text-foreground">{drawerCustomer.email || '—'}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">Email Address</span>
+                  <QuickEditField
+                    label="Email Address"
+                    type="email"
+                    value={drawerCustomer.email || ''}
+                    displayClassName="font-medium text-foreground"
+                    onSave={(nextEmail) => handleQuickEditCustomer(drawerCustomer.id, { email: nextEmail })}
+                  />
                 </div>
               </div>
             </div>
 
             <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax & Identification
+                <ShieldCheck className="h-4 w-4 text-emerald-600" /> Tax &amp; Identification
               </h3>
               <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">GSTIN</span>
-                  <span className="font-mono font-bold text-foreground">{drawerCustomer.gstin || 'Unregistered'}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">GSTIN</span>
+                  <QuickEditField
+                    label="GSTIN"
+                    value={drawerCustomer.gstin || ''}
+                    emptyText="Unregistered"
+                    displayClassName="font-mono font-bold text-foreground"
+                    onSave={(nextGstin) => handleQuickEditCustomer(drawerCustomer.id, { gstin: nextGstin })}
+                  />
                 </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">PAN</span>
-                  <span className="font-mono font-semibold text-foreground">{drawerCustomer.pan || '—'}</span>
-                </div>
-                <div className="flex items-center justify-between p-3 rounded-xl border border-border bg-muted/20">
-                  <span className="text-muted-foreground font-medium">Place of Supply</span>
-                  <span className="font-medium text-foreground">{drawerCustomer.place_of_supply || '—'}</span>
+                <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-border bg-muted/20">
+                  <span className="text-muted-foreground font-medium shrink-0">GST Status</span>
+                  <QuickEditField
+                    label="GST Status"
+                    type="select"
+                    value={(drawerCustomer as any).gst_registration_status || 'UNREGISTERED'}
+                    options={[
+                      { value: 'REGISTERED', label: 'REGISTERED' },
+                      { value: 'UNREGISTERED', label: 'UNREGISTERED' },
+                      { value: 'COMPOSITION', label: 'COMPOSITION' },
+                      { value: 'OVERSEAS', label: 'OVERSEAS' },
+                      { value: 'UNKNOWN', label: 'UNKNOWN' },
+                    ]}
+                    displayClassName="font-semibold text-foreground"
+                    onSave={(nextGstStatus) =>
+                      handleQuickEditCustomer(drawerCustomer.id, { gstRegistrationStatus: nextGstStatus })
+                    }
+                  />
                 </div>
               </div>
             </div>
 
-            {drawerCustomer.notes && (
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
-                  <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
-                </h3>
-                <p className="text-xs text-muted-foreground whitespace-pre-wrap leading-relaxed bg-muted/20 p-3 rounded-xl border border-border">
-                  {drawerCustomer.notes}
-                </p>
+            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+                <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
+              </h3>
+              <div className="text-xs bg-muted/20 p-3 rounded-xl border border-border">
+                <QuickEditField
+                  label="Internal Notes"
+                  type="textarea"
+                  value={drawerCustomer.notes || ''}
+                  emptyText="Click to add internal notes"
+                  displayClassName="text-muted-foreground whitespace-pre-wrap leading-relaxed"
+                  onSave={(nextNotes) => handleQuickEditCustomer(drawerCustomer.id, { notes: nextNotes })}
+                  className="w-full"
+                />
               </div>
-            )}
+            </div>
           </div>
 
           {/* Right Column: Address Information */}
@@ -1076,8 +1180,16 @@ if (drawerCustomer && !isCreating) {
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-blue-600" /> Billing Address
               </h3>
-              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                {drawerCustomer.billing_address || 'No billing address provided.'}
+              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs">
+                <QuickEditField
+                  label="Billing Address"
+                  type="textarea"
+                  value={drawerCustomer.billing_address || ''}
+                  emptyText="No billing address provided"
+                  displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                  onSave={(nextAddr) => handleQuickEditCustomer(drawerCustomer.id, { billingAddress: nextAddr })}
+                  className="w-full"
+                />
               </div>
             </div>
 
@@ -1085,8 +1197,16 @@ if (drawerCustomer && !isCreating) {
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-emerald-600" /> Shipping Address
               </h3>
-              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-                {drawerCustomer.shipping_address || drawerCustomer.billing_address || 'Same as billing address.'}
+              <div className="p-4 rounded-xl border border-border bg-muted/20 text-xs">
+                <QuickEditField
+                  label="Shipping Address"
+                  type="textarea"
+                  value={drawerCustomer.shipping_address || ''}
+                  emptyText={drawerCustomer.billing_address || 'Same as billing address'}
+                  displayClassName="text-foreground whitespace-pre-wrap leading-relaxed"
+                  onSave={(nextAddr) => handleQuickEditCustomer(drawerCustomer.id, { shippingAddress: nextAddr })}
+                  className="w-full"
+                />
               </div>
             </div>
           </div>

@@ -52,6 +52,8 @@ import {
 } from '@/lib/filenameFormula';
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { QuickEditField } from '@/components/common/QuickEditField';
+import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface InvoiceDetail {
@@ -193,6 +195,18 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
   useEffect(() => {
     setInvoice((prev) => (prev.id === initialInvoice.id ? { ...prev, ...initialInvoice } : initialInvoice));
   }, [initialInvoice]);
+
+  const handleQuickEditInvoice = async (patch: Record<string, any>) => {
+    const updated = await quickEditRecord<InvoiceDetail>(
+      `/api/v1/invoices/${invoice.id}`,
+      token,
+      companyId,
+      patch
+    );
+    setInvoice((prev) => ({ ...prev, ...updated }));
+    notifySuccess('Invoice updated.');
+    onRefreshInvoice?.();
+  };
 
   // Fetch company logo
   useEffect(() => {
@@ -1164,23 +1178,39 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               <span className="font-mono text-base font-bold text-primary tracking-tight">
                 {invoice.invoice_number}
               </span>
-              <Badge
-                tone={
-                  invoice.status === 'PAID'
-                    ? 'success'
-                    : invoice.status === 'OVERDUE'
-                    ? 'destructive'
-                    : invoice.status === 'CANCELLED'
-                    ? 'outline'
-                    : 'primary'
+              <QuickEditField
+                label="Invoice Status"
+                type="select"
+                value={invoice.status}
+                options={[
+                  { value: 'DRAFT', label: 'Draft' },
+                  { value: 'ISSUED', label: 'Issued' },
+                  { value: 'PARTIALLY_PAID', label: 'Partially Paid' },
+                  { value: 'PAID', label: 'Paid' },
+                  { value: 'OVERDUE', label: 'Overdue' },
+                  { value: 'CANCELLED', label: 'Cancelled' },
+                ]}
+                onSave={(nextStatus) => handleQuickEditInvoice({ status: nextStatus })}
+                displayValue={
+                  <Badge
+                    tone={
+                      invoice.status === 'PAID'
+                        ? 'success'
+                        : invoice.status === 'OVERDUE'
+                        ? 'destructive'
+                        : invoice.status === 'CANCELLED'
+                        ? 'outline'
+                        : 'primary'
+                    }
+                    className="text-[11px] font-semibold"
+                  >
+                    {formattedStatus}
+                  </Badge>
                 }
-                className="text-[11px] font-semibold"
-              >
-                {formattedStatus}
-              </Badge>
+              />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Billed to{' '}
+            <p className="text-xs text-muted-foreground flex items-center gap-1.5 flex-wrap">
+              <span>Billed to{' '}</span>
               {(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id) ? (
                 <a
                   href={`#/customers/${encodeURIComponent(String(invoice.customer_org_record_id || invoice.customer_public_id || invoice.customer_id))}`}
@@ -1195,8 +1225,14 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               ) : (
                 <strong className="text-foreground">{invoice.customer_name}</strong>
               )}{' '}
-              &bull; Place of Supply:{' '}
-              <span className="text-foreground/90">{invoice.place_of_supply || '33-Tamil Nadu'}</span>
+              <span>&bull; Place of Supply:</span>
+              <QuickEditField
+                label="Place of Supply"
+                value={invoice.place_of_supply || ''}
+                emptyText="33-Tamil Nadu"
+                onSave={(nextPos) => handleQuickEditInvoice({ placeOfSupply: nextPos })}
+                displayClassName="text-foreground/90 font-medium"
+              />
             </p>
           </div>
 
@@ -1418,14 +1454,27 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                 </div>
                 <div>
                   <span className="text-muted-foreground">Due Date</span>
-                  <div className="font-semibold text-foreground mt-0.5">
-                    {invoice.due_date ? formatAppDate(invoice.due_date) : 'Immediate Settlement'}
+                  <div className="mt-0.5">
+                    <QuickEditField
+                      label="Due Date"
+                      type="date"
+                      value={invoice.due_date || ''}
+                      displayValue={invoice.due_date ? formatAppDate(invoice.due_date) : 'Immediate Settlement'}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(nextDue) => handleQuickEditInvoice({ dueDate: nextDue || null })}
+                    />
                   </div>
                 </div>
                 <div>
                   <span className="text-muted-foreground">Payment Mode</span>
-                  <div className="font-semibold text-foreground mt-0.5">
-                    {invoice.payment_mode || invoice.payment_method || 'Bank Transfer / NEFT'}
+                  <div className="mt-0.5">
+                    <QuickEditField
+                      label="Payment Mode"
+                      value={invoice.payment_mode || invoice.payment_method || ''}
+                      emptyText="Bank Transfer / NEFT"
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(nextMode) => handleQuickEditInvoice({ paymentMode: nextMode })}
+                    />
                   </div>
                 </div>
                 <div>
@@ -1435,9 +1484,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                   </div>
                 </div>
                 <div className="col-span-2">
-                  <span className="text-muted-foreground">Payment Instructions</span>
-                  <div className="text-foreground mt-0.5 text-[11px] bg-muted/40 p-2 rounded">
-                    {(invoice as any).payment_instructions || invoice.notes || 'Refer to invoice payment terms or company bank settings.'}
+                  <span className="text-muted-foreground">Notes &amp; Payment Instructions</span>
+                  <div className="mt-0.5 text-[11px] bg-muted/40 p-2 rounded">
+                    <QuickEditField
+                      label="Notes & Payment Instructions"
+                      type="textarea"
+                      value={invoice.notes || ''}
+                      emptyText="Click to add payment instructions or internal notes"
+                      displayClassName="text-foreground whitespace-pre-wrap"
+                      onSave={(nextNotes) => handleQuickEditInvoice({ notes: nextNotes })}
+                      className="w-full"
+                    />
                   </div>
                 </div>
               </div>
