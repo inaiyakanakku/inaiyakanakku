@@ -196,4 +196,53 @@ describe('QuickEditField & quickEditRecord UI behavior', () => {
       quickEditRecord('/api/v1/orders/ord-1', 'tok-123', 'comp-9', { status: 'BOGUS' })
     ).rejects.toThrow('Invalid order status.');
   });
+
+  it('hides edit pencil icon until hover/focus and enforces built-in email format validation', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    await act(async () => {
+      root.render(
+        <QuickEditField label="Email Address" type="email" value="" onSave={onSave} />
+      );
+    });
+
+    const trigger = container.querySelector('button[aria-label="Quick edit Email Address"]') as HTMLButtonElement;
+    const pencilIcon = trigger.querySelector('svg');
+    expect(pencilIcon).not.toBeNull();
+    const iconClasses = pencilIcon?.getAttribute('class') || '';
+    expect(iconClasses).toContain('opacity-0');
+    expect(iconClasses).toContain('group-hover/quick:opacity-100');
+
+    // Enter edit mode and enter invalid email
+    await act(async () => {
+      trigger.click();
+    });
+    const input = container.querySelector('input[aria-label="Email Address"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, 'not-an-email');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Email Address"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+
+    expect(onSave).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Please enter a valid email address.');
+
+    // Enter valid email with surrounding spaces -> trims and saves
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(input, '  ops@acme.test  ');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Email Address"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(onSave).toHaveBeenCalledWith('ops@acme.test');
+  });
 });

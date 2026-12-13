@@ -202,8 +202,12 @@ export function createVendorsRouter(db, authenticate) {
         params.push(phone ? String(phone).trim() : null);
       }
       if (email !== undefined) {
+        const trimmedEmail = email ? String(email).trim().toLowerCase() : null;
+        if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmedEmail)) {
+          return res.status(400).json({ error: { code: 'INVALID_EMAIL', message: 'Please enter a valid email address.' } });
+        }
         updates.push(`email = $${pIdx++}`);
-        params.push(email ? String(email).trim().toLowerCase() : null);
+        params.push(trimmedEmail);
       }
       if (address !== undefined) {
         updates.push(`address = $${pIdx++}`);

@@ -109,13 +109,22 @@ export function QuickEditField({
 
   const commitEdit = async (nextOverride?: string) => {
     if (saving) return;
-    const candidate = nextOverride !== undefined ? nextOverride : draft;
+    const rawCandidate = nextOverride !== undefined ? nextOverride : draft;
+    const candidate = type === 'email' ? rawCandidate.trim() : rawCandidate;
     const baseline = normalizeDraft(value, type);
 
     if (candidate === baseline) {
       setEditing(false);
       setError(null);
       return;
+    }
+
+    if (type === 'email' && candidate !== '') {
+      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      if (!emailPattern.test(candidate)) {
+        setError('Please enter a valid email address.');
+        return;
+      }
     }
 
     if (validate) {
@@ -189,7 +198,7 @@ export function QuickEditField({
           )}
         </span>
         <Pencil
-          className="h-3 w-3 shrink-0 text-muted-foreground opacity-50 transition-opacity group-hover/quick:opacity-100 group-focus-visible/quick:opacity-100"
+          className="h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/quick:opacity-100 group-focus-visible/quick:opacity-100"
           aria-hidden="true"
         />
       </button>

@@ -91,6 +91,15 @@ describe('Single-Field Quick Edit PATCH Endpoints Across All Modules', () => {
     expect(patchDiscount.data.display_name).toBe('Acme Traders');
     expect(patchDiscount.data.notes).toBe('Priority client');
 
+    const patchInvalidEmail = await api(`/customers/${customerId}`, {
+      method: 'PATCH',
+      token,
+      companyId,
+      body: { email: 'bad-email-format' },
+    });
+    expect(patchInvalidEmail.status).toBe(400);
+    expect(patchInvalidEmail.json?.error?.code).toBe('INVALID_EMAIL');
+
     const patchClearEmail = await api(`/customers/${customerId}`, {
       method: 'PATCH',
       token,
