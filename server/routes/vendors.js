@@ -8,6 +8,11 @@ import {
   serializeRecord,
 } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import {
+  validateEmailInput,
+  validatePhoneInput,
+  validateOptionalGstinInput,
+} from '../lib/fieldValidation.js';
 
 export function createVendorsRouter(db, authenticate) {
   const router = express.Router();
@@ -96,6 +101,19 @@ export function createVendorsRouter(db, authenticate) {
       });
     }
 
+    const phoneCheck = validatePhoneInput(phone);
+    if (!phoneCheck.valid) {
+      return res.status(400).json({ error: { code: 'INVALID_PHONE', message: phoneCheck.error } });
+    }
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({ error: { code: 'INVALID_EMAIL', message: emailCheck.error } });
+    }
+    const gstinCheck = validateOptionalGstinInput(gstin);
+    if (!gstinCheck.valid) {
+      return res.status(400).json({ error: { code: 'INVALID_GSTIN_FORMAT', message: gstinCheck.error } });
+    }
+
     const companyId = req.company.id;
 
     try {
@@ -115,10 +133,10 @@ export function createVendorsRouter(db, authenticate) {
           displayName.trim(),
           legalName ? legalName.trim() : null,
           contactPerson ? contactPerson.trim() : null,
-          phone ? phone.trim() : null,
-          email ? email.trim().toLowerCase() : null,
+          phoneCheck.value,
+          emailCheck.value,
           address || null,
-          gstin ? gstin.trim().toUpperCase() : null,
+          gstinCheck.value,
           paymentTerms,
           notes || null,
           req.user.id,
@@ -198,8 +216,12 @@ export function createVendorsRouter(db, authenticate) {
         params.push(contactPerson ? String(contactPerson).trim() : null);
       }
       if (phone !== undefined) {
+        const phoneCheck = validatePhoneInput(phone);
+        if (!phoneCheck.valid) {
+          return res.status(400).json({ error: { code: 'INVALID_PHONE', message: phoneCheck.error } });
+        }
         updates.push(`phone = $${pIdx++}`);
-        params.push(phone ? String(phone).trim() : null);
+        params.push(phoneCheck.value);
       }
       if (email !== undefined) {
         const trimmedEmail = email ? String(email).trim().toLowerCase() : null;
@@ -214,8 +236,12 @@ export function createVendorsRouter(db, authenticate) {
         params.push(address ? String(address).trim() : null);
       }
       if (gstin !== undefined) {
+        const gstCheck = validateOptionalGstinInput(gstin);
+        if (!gstCheck.valid) {
+          return res.status(400).json({ error: { code: 'INVALID_GSTIN_FORMAT', message: gstCheck.error } });
+        }
         updates.push(`gstin = $${pIdx++}`);
-        params.push(gstin ? String(gstin).trim().toUpperCase() : null);
+        params.push(gstCheck.value);
       }
       if (paymentTerms !== undefined) {
         updates.push(`payment_terms = $${pIdx++}`);

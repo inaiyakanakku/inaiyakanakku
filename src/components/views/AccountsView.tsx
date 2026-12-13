@@ -481,6 +481,9 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
     if (!newName.trim()) {
       errs.newName = 'Account Name is required.';
     }
+    if (newBalance.trim() !== '' && !Number.isFinite(Number(newBalance))) {
+      errs.newBalance = 'Account balance must be a valid number.';
+    }
 
     if (Object.keys(errs).length > 0) {
       setFieldErrors(errs);

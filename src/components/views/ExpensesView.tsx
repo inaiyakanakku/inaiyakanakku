@@ -557,9 +557,16 @@ export function ExpensesView({
 
   const handleRecordExpense = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!amount || parseFloat(amount) <= 0) {
+    const parsedAmt = parseFloat(amount);
+    if (!amount || !Number.isFinite(parsedAmt) || parsedAmt <= 0) {
       setCreateError('Please enter a positive expense amount.');
       notifyError('Please enter a positive expense amount.');
+      return;
+    }
+    const parsedTax = taxAmount.trim() === '' ? 0 : parseFloat(taxAmount);
+    if (!Number.isFinite(parsedTax) || parsedTax < 0) {
+      setCreateError('Tax amount cannot be negative.');
+      notifyError('Tax amount cannot be negative.');
       return;
     }
 

@@ -82,8 +82,12 @@ export function createAccountsRouter(db, authenticate) {
         image_url,
       } = req.body;
 
-      if (!accountCode || !accountName) {
+      if (!accountCode || !String(accountCode).trim() || !accountName || !String(accountName).trim()) {
         return res.status(400).json({ error: { code: 'INVALID_ACCOUNT', message: 'Account code and name are required.' } });
+      }
+      const parsedBalance = Number(initialBalance === '' || initialBalance === null || initialBalance === undefined ? 0 : initialBalance);
+      if (!Number.isFinite(parsedBalance)) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Initial balance must be a valid number.' } });
       }
 
       const resolvedAccountImg = await resolveAssetUrlForStorage(imageUrl || image_url || null, {
@@ -105,7 +109,7 @@ export function createAccountsRouter(db, authenticate) {
           accountName.trim(),
           accountType,
           classification,
-          parseFloat(initialBalance) || 0,
+          parsedBalance,
           targetImageUrl,
           publicId,
           orgRecordId,
@@ -139,6 +143,13 @@ export function createAccountsRouter(db, authenticate) {
         imageUrl,
         image_url,
       } = req.body;
+
+      if (accountName !== undefined && !String(accountName).trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Account name cannot be empty.' } });
+      }
+      if (balance !== undefined && (balance === '' || balance === null || !Number.isFinite(Number(balance)))) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Balance must be a valid number.' } });
+      }
 
       const lookup = buildRecordLookup(accountId, 'accounts', 9);
       if (!lookup.isValid) {

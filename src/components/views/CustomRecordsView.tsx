@@ -46,6 +46,13 @@ import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
 import { quickEditRecord } from '@/lib/quickEditApi';
+import {
+  validateEmailValue,
+  validateIsoDateValue,
+  validateNumberValue,
+  validatePhoneValue,
+  validateUrlValue,
+} from '@/lib/fieldValidation';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface CustomRecord {
@@ -482,6 +489,40 @@ export function CustomRecordsView({
 
   const handleSaveRecord = async (e: React.FormEvent) => {
     e.preventDefault();
+    for (const field of fields) {
+      if (field.field_type === 'AUTO_NUMBER') continue;
+      const rawVal = formData[field.api_name];
+      const strVal = rawVal === undefined || rawVal === null ? '' : String(rawVal).trim();
+      const upperType = String(field.field_type || '').toUpperCase();
+      if (field.is_required && !strVal) {
+        const msg = `${field.label} is required.`;
+        setErrorMessage(msg);
+        notifyError(msg);
+        return;
+      }
+      if (!strVal) continue;
+      let fieldErr: string | null = null;
+      if (upperType === 'EMAIL') {
+        fieldErr = validateEmailValue(strVal);
+      } else if (upperType === 'PHONE') {
+        fieldErr = validatePhoneValue(strVal);
+      } else if (upperType === 'URL') {
+        fieldErr = validateUrlValue(strVal);
+      } else if (upperType === 'DATE' || upperType === 'DATETIME') {
+        fieldErr = validateIsoDateValue(strVal, { label: field.label });
+      } else if (['NUMBER', 'CURRENCY', 'DECIMAL', 'PERCENT', 'INTEGER', 'FLOAT'].includes(upperType)) {
+        fieldErr = validateNumberValue(strVal, {
+          min: field.min_value,
+          max: field.max_value,
+          label: field.label,
+        });
+      }
+      if (fieldErr) {
+        setErrorMessage(`${field.label}: ${fieldErr}`);
+        notifyError(`${field.label}: ${fieldErr}`);
+        return;
+      }
+    }
     setSavingRecord(true);
     setErrorMessage(null);
     try {
@@ -1393,6 +1434,8 @@ export function CustomRecordsView({
                           ? 'email'
                           : upperType === 'PHONE'
                           ? 'tel'
+                          : upperType === 'URL'
+                          ? 'url'
                           : 'text';
 
                         const options = isBool

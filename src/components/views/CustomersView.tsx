@@ -45,6 +45,13 @@ import { appAlert, appConfirm } from '@/lib/appDialog';
 import { AddressFieldsGroup, AddressData, formatAddressToString } from '@/components/common/AddressFieldsGroup';
 import { QuickEditField } from '@/components/common/QuickEditField';
 import { quickEditRecord } from '@/lib/quickEditApi';
+import {
+  validateEmailValue,
+  validateGstinValue,
+  validateMinLengthValue,
+  validateNumberValue,
+  validatePhoneValue,
+} from '@/lib/fieldValidation';
 import { PhotoUpload } from '@/components/ui/ProductImageUpload';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
@@ -740,21 +747,22 @@ const handleBulkExportCSV = () => {
 const handleCreateCustomer = async (e: React.FormEvent) => {
   e.preventDefault();
   const errs: Record<string, string> = {};
-  if (!form.displayName.trim()) {
-    errs.displayName = 'Customer Name is required.';
-  }
-  if (!form.phone.trim()) {
-    errs.phone = 'Phone Number is required.';
-  }
-  if (form.email && !form.email.includes('@')) {
-    errs.email = 'Please enter a valid email address.';
-  }
-  if (form.gstin && form.gstin.trim().length !== 15) {
-    errs.gstin = 'GSTIN must be exactly 15 characters.';
-  }
+  const nameErr = validateMinLengthValue(form.displayName, 2, 'Customer Name');
+  if (nameErr) errs.displayName = nameErr;
+  const phoneErr = validatePhoneValue(form.phone, true);
+  if (phoneErr) errs.phone = phoneErr;
+  const emailErr = validateEmailValue(form.email);
+  if (emailErr) errs.email = emailErr;
+  const gstinErr = validateGstinValue(form.gstin);
+  if (gstinErr) errs.gstin = gstinErr;
   const parsedDefaultDiscount = Number(form.defaultDiscountPercent === '' ? 0 : form.defaultDiscountPercent);
-  if (!Number.isFinite(parsedDefaultDiscount) || parsedDefaultDiscount < 0 || parsedDefaultDiscount > 100) {
-    errs.defaultDiscountPercent = 'Default discount must be between 0% and 100%.';
+  const discountErr = validateNumberValue(form.defaultDiscountPercent === '' ? 0 : form.defaultDiscountPercent, {
+    min: 0,
+    max: 100,
+    label: 'Default discount',
+  });
+  if (discountErr) {
+    errs.defaultDiscountPercent = discountErr;
   }
 
   if (Object.keys(errs).length > 0) {
@@ -1131,6 +1139,7 @@ if (drawerCustomer && !isCreating) {
                     value={drawerCustomer.gstin || ''}
                     emptyText="Unregistered"
                     displayClassName="font-mono font-bold text-foreground"
+                    validate={(val) => validateGstinValue(val)}
                     onSave={(nextGstin) => handleQuickEditCustomer(drawerCustomer.id, { gstin: nextGstin })}
                   />
                 </div>

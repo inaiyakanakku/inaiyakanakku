@@ -2,6 +2,7 @@ import express from 'express';
 import { requirePermission } from '../middleware/auth.js';
 import { recordAudit } from '../middleware/audit.js';
 import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeRecord } from '../services/idAllocator.js';
+import { validateEmailInput, validatePhoneInput, validateUrlInput } from '../lib/fieldValidation.js';
 
 /**
  * Parse an RFC-4180 compliant CSV string into an array of row objects.
@@ -146,7 +147,23 @@ export function createCustomRecordsRouter(db, authenticate) {
         if (field.max_length && strVal.length > field.max_length) {
           errors.push({ field: field.api_name, message: `'${field.label}' cannot exceed ${field.max_length} characters.` });
         }
-        sanitizedData[field.api_name] = strVal;
+        if (field.field_type === 'EMAIL') {
+          const emailCheck = validateEmailInput(strVal);
+          if (!emailCheck.valid) {
+            errors.push({ field: field.api_name, code: 'INVALID_EMAIL', message: `'${field.label}': ${emailCheck.error}` });
+          }
+        } else if (field.field_type === 'PHONE') {
+          const phoneCheck = validatePhoneInput(strVal);
+          if (!phoneCheck.valid) {
+            errors.push({ field: field.api_name, code: 'INVALID_PHONE', message: `'${field.label}': ${phoneCheck.error}` });
+          }
+        } else if (field.field_type === 'URL') {
+          const urlCheck = validateUrlInput(strVal);
+          if (!urlCheck.valid) {
+            errors.push({ field: field.api_name, code: 'INVALID_URL', message: `'${field.label}': ${urlCheck.error}` });
+          }
+        }
+        sanitizedData[field.api_name] = field.field_type === 'EMAIL' ? strVal.toLowerCase() : strVal;
       } else if (field.field_type === 'NUMBER') {
         const num = parseInt(val, 10);
         if (isNaN(num)) {

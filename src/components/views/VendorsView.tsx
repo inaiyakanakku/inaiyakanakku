@@ -38,6 +38,12 @@ import { ListPaginationBar, usePagination } from '@/components/common/ListPagina
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
 import { quickEditRecord } from '@/lib/quickEditApi';
+import {
+  validateEmailValue,
+  validateGstinValue,
+  validateMinLengthValue,
+  validatePhoneValue,
+} from '@/lib/fieldValidation';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
 export interface Vendor {
@@ -403,10 +409,14 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
   const handleCreateVendor = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.displayName.trim()) {
-      const msg = 'Vendor Display Name is required.';
-      setErrorMessage(msg);
-      notifyError(msg);
+    const firstError =
+      validateMinLengthValue(form.displayName, 2, 'Vendor Display Name') ||
+      validatePhoneValue(form.phone) ||
+      validateEmailValue(form.email) ||
+      validateGstinValue(form.gstin);
+    if (firstError) {
+      setErrorMessage(firstError);
+      notifyError(firstError);
       return;
     }
     setSaving(true);
@@ -640,6 +650,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                       label="GSTIN"
                       value={selectedVendor.gstin || ''}
                       displayClassName="font-mono font-bold text-foreground"
+                      validate={(val) => validateGstinValue(val)}
                       onSave={(val) => handleQuickEditVendor(selectedVendor.id, { gstin: val })}
                     />
                   </div>

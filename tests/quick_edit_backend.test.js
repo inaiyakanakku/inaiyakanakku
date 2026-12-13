@@ -462,4 +462,66 @@ describe('Single-Field Quick Edit PATCH Endpoints Across All Modules', () => {
     expect(patchRec.data.data.valuation).toBe(52000);
     expect(patchRec.data.data.serial_number).toBe('SN-100');
   });
+
+  it('enforces unified email, phone, GSTIN, URL, and numeric validation on both create (full) and PATCH (quick/full) endpoints', async () => {
+    // Customer full create rejects bad email / GSTIN / phone
+    const badCustEmail = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { displayName: 'Bad Email Co', phone: '9876543210', email: 'not-an-email' },
+    });
+    expect(badCustEmail.status).toBe(400);
+    expect(badCustEmail.json?.error?.code).toBe('INVALID_EMAIL');
+
+    const badCustGstin = await api('/customers', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { displayName: 'Bad GST Co', phone: '9876543210', gstin: 'INVALID123' },
+    });
+    expect(badCustGstin.status).toBe(400);
+    expect(badCustGstin.json?.error?.code).toBe('INVALID_GSTIN_FORMAT');
+
+    const badCustPhone = await api(`/customers/${customerId}`, {
+      method: 'PATCH',
+      token,
+      companyId,
+      body: { phone: '123' },
+    });
+    expect(badCustPhone.status).toBe(400);
+    expect(badCustPhone.json?.error?.code).toBe('INVALID_PHONE');
+
+    // Vendor create & patch reject invalid email / GSTIN
+    const badVenEmail = await api('/vendors', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { displayName: 'Bad Vendor', email: 'vendor@bad' },
+    });
+    expect(badVenEmail.status).toBe(400);
+    expect(badVenEmail.json?.error?.code).toBe('INVALID_EMAIL');
+
+    // Custom module EMAIL / URL field validation on both create and quick edit
+    await api('/custom-modules/assets/fields', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { label: 'Support Email', apiName: 'support_email', fieldType: 'EMAIL' },
+    });
+    await api('/custom-modules/assets/fields', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { label: 'Portal URL', apiName: 'portal_url', fieldType: 'URL' },
+    });
+    const badCustomCreate = await api('/modules/assets/records', {
+      method: 'POST',
+      token,
+      companyId,
+      body: { data: { support_email: 'wrong-email', portal_url: 'ftp://invalid' } },
+    });
+    expect(badCustomCreate.status).toBe(400);
+    expect(badCustomCreate.json?.error?.code).toBe('INVALID_EMAIL');
+  });
 });

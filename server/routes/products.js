@@ -248,6 +248,21 @@ export function createProductsRouter(db, authenticate) {
       return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'measurementType must be WEIGHT, VOLUME, or QUANTITY.' } });
     }
 
+    const rawCreateTax = rawBody.taxRate ?? rawBody.taxPercent;
+    if (rawCreateTax !== undefined && rawCreateTax !== null && rawCreateTax !== '') {
+      const nTax = Number(rawCreateTax);
+      if (!Number.isFinite(nTax) || nTax < 0 || nTax > 100) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Tax rate must be between 0 and 100.' } });
+      }
+    }
+    const rawCreatePrice = rawBody.sellingPrice ?? rawBody.unitPrice ?? pricingProfile?.unitRate ?? pricingProfile?.perKgRate;
+    if (rawCreatePrice !== undefined && rawCreatePrice !== null && rawCreatePrice !== '') {
+      const nPrice = Number(rawCreatePrice);
+      if (!Number.isFinite(nPrice) || nPrice < 0) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Selling price cannot be negative.' } });
+      }
+    }
+
     const companyId = req.company.id;
     const [resolvedProdImg, resolvedBarcodeImg] = await Promise.all([
       resolveAssetUrlForStorage(rawImageUrl, { companyId, folder: 'products' }),
@@ -493,6 +508,23 @@ export function createProductsRouter(db, authenticate) {
       if (!targetName || targetName.length < 2) {
         await db.exec('ROLLBACK;');
         return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Product name must be at least 2 characters.' } });
+      }
+
+      const rawUpdateTax = taxRate !== undefined ? taxRate : taxPercent;
+      if (rawUpdateTax !== undefined && rawUpdateTax !== null && rawUpdateTax !== '') {
+        const nTax = Number(rawUpdateTax);
+        if (!Number.isFinite(nTax) || nTax < 0 || nTax > 100) {
+          await db.exec('ROLLBACK;');
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Tax rate must be between 0 and 100.' } });
+        }
+      }
+      const rawUpdatePrice = sellingPrice !== undefined ? sellingPrice : unitPrice;
+      if (rawUpdatePrice !== undefined && rawUpdatePrice !== null && rawUpdatePrice !== '') {
+        const nPrice = Number(rawUpdatePrice);
+        if (!Number.isFinite(nPrice) || nPrice < 0) {
+          await db.exec('ROLLBACK;');
+          return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Selling price cannot be negative.' } });
+        }
       }
 
       // Resolve category name string -> category_id (auto-create category if missing)

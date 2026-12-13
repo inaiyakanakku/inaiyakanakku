@@ -245,4 +245,79 @@ describe('QuickEditField & quickEditRecord UI behavior', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith('ops@acme.test');
   });
+
+  it('enforces built-in phone, url, and numeric min/max validation in QuickEditField and shared validators', async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    // 1. Phone (tel) validation
+    await act(async () => {
+      root.render(<QuickEditField key="phone" label="Phone" type="tel" value="" onSave={onSave} />);
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Quick edit Phone"]') as HTMLButtonElement).click();
+    });
+    const phoneInput = container.querySelector('input[aria-label="Phone"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(phoneInput, '123');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Phone"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+    expect(onSave).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('7 to 15 digits');
+
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(phoneInput, ' +91 98765 43210 ');
+      phoneInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Phone"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+    expect(onSave).toHaveBeenCalledWith('+91 98765 43210');
+
+    // 2. Number min/max built-in bounds without custom validate prop
+    await act(async () => {
+      root.render(<QuickEditField key="discount" label="Discount" type="number" min={0} max={100} value={5} onSave={onSave} />);
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Quick edit Discount"]') as HTMLButtonElement).click();
+    });
+    const numInput = container.querySelector('input[aria-label="Discount"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(numInput, '150');
+      numInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Discount"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('cannot exceed 100');
+
+    // 3. URL validation
+    await act(async () => {
+      root.render(<QuickEditField key="website" label="Website" type="url" value="" onSave={onSave} />);
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Quick edit Website"]') as HTMLButtonElement).click();
+    });
+    const urlInput = container.querySelector('input[aria-label="Website"]') as HTMLInputElement;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+      setter.call(urlInput, 'not-a-valid-url');
+      urlInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      (container.querySelector('button[aria-label="Save Website"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+    });
+    expect(onSave).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('valid URL');
+  });
 });

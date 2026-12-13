@@ -6,6 +6,11 @@ import { allocateOrgRecordId, generatePublicId, buildRecordLookup, serializeReco
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 import { extractIdempotencyKey, lookupIdempotentResponse, saveIdempotentResponse } from '../lib/idempotency.js';
 import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
+import {
+  validateEmailInput,
+  validatePhoneInput,
+  validateOptionalGstinInput,
+} from '../lib/fieldValidation.js';
 
 export function createCustomersRouter(db, authenticate) {
   const router = express.Router();
@@ -255,13 +260,30 @@ export function createCustomersRouter(db, authenticate) {
       });
     }
 
-    // Phone normalization (remove spaces, symbols)
-    let normalizedPhone = phone ? phone.replace(/[^0-9+]/g, '') : null;
-    if (normalizedPhone && /^0+$/.test(normalizedPhone)) {
+    // Phone, email, and GSTIN validation
+    const phoneCheck = validatePhoneInput(phone);
+    if (!phoneCheck.valid) {
       return res.status(400).json({
-        error: { code: 'INVALID_PHONE', message: 'Phone number cannot be all zeros.' },
+        error: { code: 'INVALID_PHONE', message: phoneCheck.error },
       });
     }
+    const normalizedPhone = phoneCheck.value;
+
+    const emailCheck = validateEmailInput(email);
+    if (!emailCheck.valid) {
+      return res.status(400).json({
+        error: { code: 'INVALID_EMAIL', message: emailCheck.error },
+      });
+    }
+    const cleanEmail = emailCheck.value;
+
+    const gstinCheck = validateOptionalGstinInput(gstin);
+    if (!gstinCheck.valid) {
+      return res.status(400).json({
+        error: { code: 'INVALID_GSTIN_FORMAT', message: gstinCheck.error },
+      });
+    }
+    const cleanGstin = gstinCheck.value;
 
     const companyId = req.company.id;
 
@@ -317,11 +339,11 @@ export function createCustomersRouter(db, authenticate) {
               displayName.trim(),
               legalName ? legalName.trim() : null,
               normalizedPhone,
-              email ? email.trim().toLowerCase() : null,
+              cleanEmail,
               effectiveBilling,
               effectiveShipping,
               customerType,
-              gstin ? gstin.trim().toUpperCase() : null,
+              cleanGstin,
               notes || null,
               req.user.id,
               billingAddressLine1 || null,
@@ -450,9 +472,23 @@ export function createCustomersRouter(db, authenticate) {
       : { url: undefined };
     const targetImageUrl = resolvedTargetImage.url;
 
-    const normalizedPhone = phone !== undefined
-      ? (phone ? String(phone).replace(/[^0-9+]/g, '') : null)
-      : undefined;
+    let normalizedPhone;
+    if (phone !== undefined) {
+      const phoneCheck = validatePhoneInput(phone);
+      if (!phoneCheck.valid) {
+        return res.status(400).json({ error: { code: 'INVALID_PHONE', message: phoneCheck.error } });
+      }
+      normalizedPhone = phoneCheck.value;
+    }
+
+    let normalizedGstin;
+    if (gstin !== undefined) {
+      const gstCheck = validateOptionalGstinInput(gstin);
+      if (!gstCheck.valid) {
+        return res.status(400).json({ error: { code: 'INVALID_GSTIN_FORMAT', message: gstCheck.error } });
+      }
+      normalizedGstin = gstCheck.value;
+    }
 
     const computedBilling = formatAddressHelper(
       billingAddressLine1, billingAddressLine2, billingAddressLine3, billingAddressLine4, billingAddressLine5,
@@ -527,7 +563,7 @@ export function createCustomersRouter(db, authenticate) {
       }
       if (gstin !== undefined) {
         updates.push(`gstin = $${pIdx++}`);
-        params.push(gstin ? String(gstin).trim().toUpperCase() : null);
+        params.push(normalizedGstin);
       }
       if (gstRegistrationStatus !== undefined) {
         const validGstStatuses = ['REGISTERED', 'UNREGISTERED', 'COMPOSITION', 'OVERSEAS', 'UNKNOWN'];

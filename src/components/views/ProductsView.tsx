@@ -528,11 +528,20 @@ export function ProductsView({
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
-    if (!itemName.trim()) {
-      errs.itemName = 'Product / Item name is required.';
+    if (!itemName.trim() || itemName.trim().length < 2) {
+      errs.itemName = 'Product / Item name must be at least 2 characters.';
     }
-    if (!itemSellingPrice.trim() || (parseFloat(itemSellingPrice) || 0) <= 0) {
+    const parsedPrice = parseFloat(itemSellingPrice);
+    if (!itemSellingPrice.trim() || !Number.isFinite(parsedPrice) || parsedPrice <= 0) {
       errs.itemSellingPrice = 'Selling price is required and must be greater than 0.';
+    }
+    if (itemTaxRate.trim() !== '') {
+      const parsedTax = Number(itemTaxRate);
+      if (!Number.isFinite(parsedTax) || parsedTax < 0 || parsedTax > 100) {
+        setErrorMessage('GST tax rate must be between 0% and 100%.');
+        notifyError('GST tax rate must be between 0% and 100%.');
+        return;
+      }
     }
 
     if (Object.keys(errs).length > 0) {

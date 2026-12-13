@@ -3,6 +3,13 @@ import { Check, Loader2, Pencil, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
+import {
+  validateEmailValue,
+  validateIsoDateValue,
+  validateNumberValue,
+  validatePhoneValue,
+  validateUrlValue,
+} from '@/lib/fieldValidation';
 
 export interface QuickEditOption {
   value: string;
@@ -14,7 +21,7 @@ export interface QuickEditFieldProps {
   value: string | number | null | undefined;
   displayValue?: React.ReactNode;
   emptyText?: string;
-  type?: 'text' | 'number' | 'select' | 'date' | 'textarea' | 'email' | 'tel';
+  type?: 'text' | 'number' | 'select' | 'date' | 'textarea' | 'email' | 'tel' | 'url';
   options?: QuickEditOption[];
   min?: number;
   max?: number;
@@ -81,7 +88,7 @@ export function QuickEditField({
       const el = inputRef.current;
       if (el) {
         el.focus();
-        if (el instanceof HTMLInputElement && (type === 'text' || type === 'email' || type === 'tel')) {
+        if (el instanceof HTMLInputElement && (type === 'text' || type === 'email' || type === 'tel' || type === 'url')) {
           const len = el.value.length;
           try {
             el.setSelectionRange(len, len);
@@ -110,7 +117,10 @@ export function QuickEditField({
   const commitEdit = async (nextOverride?: string) => {
     if (saving) return;
     const rawCandidate = nextOverride !== undefined ? nextOverride : draft;
-    const candidate = type === 'email' ? rawCandidate.trim() : rawCandidate;
+    const candidate =
+      type === 'email' || type === 'tel' || type === 'url'
+        ? rawCandidate.trim()
+        : rawCandidate;
     const baseline = normalizeDraft(value, type);
 
     if (candidate === baseline) {
@@ -119,12 +129,21 @@ export function QuickEditField({
       return;
     }
 
-    if (type === 'email' && candidate !== '') {
-      const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-      if (!emailPattern.test(candidate)) {
-        setError('Please enter a valid email address.');
-        return;
-      }
+    let builtInError: string | null = null;
+    if (type === 'email') {
+      builtInError = validateEmailValue(candidate);
+    } else if (type === 'tel') {
+      builtInError = validatePhoneValue(candidate);
+    } else if (type === 'url') {
+      builtInError = validateUrlValue(candidate);
+    } else if (type === 'date') {
+      builtInError = validateIsoDateValue(candidate, { label: label || 'Date' });
+    } else if (type === 'number') {
+      builtInError = validateNumberValue(candidate, { min, max, label: label || 'Value' });
+    }
+    if (builtInError) {
+      setError(builtInError);
+      return;
     }
 
     if (validate) {
