@@ -209,7 +209,7 @@ export function QuickEditField({
         onClick={startEdit}
         aria-label={`Quick edit ${label || 'field'}`}
         title={`Click to edit ${label || 'value'}`}
-        className={`group/quick inline-flex max-w-full items-center gap-1.5 rounded-[7px] px-1.5 py-0.5 -mx-1.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`}
+        className={`quick-edit-trigger group/quick inline-flex max-w-full items-center gap-1.5 rounded-[7px] px-1.5 py-0.5 -mx-1.5 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 ${className}`}
       >
         <span className={`min-w-0 break-words ${displayClassName}`}>
           {hasContent ? (displayValue ?? initialDraft) : (
@@ -217,7 +217,7 @@ export function QuickEditField({
           )}
         </span>
         <Pencil
-          className="h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/quick:opacity-100 group-focus-visible/quick:opacity-100"
+          className="quick-edit-pencil h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/quick:opacity-100 group-focus-visible/quick:opacity-100 group-hover/quick-row:opacity-100"
           aria-hidden="true"
         />
       </button>

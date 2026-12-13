@@ -70,6 +70,11 @@
   }
 }
 
+/* Reveal QuickEditField edit icon whenever hovering anywhere over its enclosing label/value section */
+*:has(> .quick-edit-trigger):not(:has(> .quick-edit-trigger ~ .quick-edit-trigger)):hover > .quick-edit-trigger .quick-edit-pencil {
+  opacity: 1;
+}
+
 :root {
   --sidebar-bg: color-mix(in srgb, var(--primary, #4f46e5) 4%, var(--card, #ffffff));
   --sidebar-border: color-mix(in srgb, var(--primary, #4f46e5) 12%, var(--border, rgba(0, 0, 0, 0.08)));

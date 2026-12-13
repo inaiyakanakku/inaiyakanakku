@@ -1392,7 +1392,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     {formatAppDate(invoice.issue_date)}
                   </div>
                 </div>
-                <div>
+                <div className="group/quick-row">
                   <span className="text-muted-foreground">Due Date</span>
                   <div className="mt-0.5">
                     <QuickEditField
@@ -1405,7 +1405,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     />
                   </div>
                 </div>
-                <div>
+                <div className="group/quick-row">
                   <span className="text-muted-foreground">Payment Mode</span>
                   <div className="mt-0.5">
                     <QuickEditField
@@ -1423,7 +1423,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                     {activeCompany?.displayName || 'Business Name'}
                   </div>
                 </div>
-                <div className="col-span-2">
+                <div className="group/quick-row col-span-2">
                   <span className="text-muted-foreground">Notes &amp; Payment Instructions</span>
                   <div className="mt-0.5 text-[11px] bg-muted/40 p-2 rounded">
                     <QuickEditField

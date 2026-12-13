@@ -1070,7 +1070,7 @@ if (drawerCustomer && !isCreating) {
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 w-full sm:w-auto">
-            <div className="p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
+            <div className="group/quick-row p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Account Status</div>
               <div className="mt-0.5 flex justify-center">
                 <QuickEditField
@@ -1090,7 +1090,7 @@ if (drawerCustomer && !isCreating) {
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Type</div>
               <div className="font-bold text-sm text-primary mt-0.5">{drawerCustomer.customer_type}</div>
             </div>
-            <div className="col-span-2 sm:col-span-1 p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
+            <div className="group/quick-row col-span-2 sm:col-span-1 p-3 rounded-xl border border-border bg-muted/20 text-center min-w-[110px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Default Discount</div>
               <div className="mt-0.5 flex justify-center">
                 <QuickEditField
@@ -1187,7 +1187,7 @@ if (drawerCustomer && !isCreating) {
               </div>
             </div>
 
-            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
+            <div className="group/quick-row p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-3">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <FileText className="h-4 w-4 text-muted-foreground" /> Internal Notes
               </h3>
@@ -1207,7 +1207,7 @@ if (drawerCustomer && !isCreating) {
 
           {/* Right Column: Address Information */}
           <div className="space-y-6">
-            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+            <div className="group/quick-row p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-blue-600" /> Billing Address
               </h3>
@@ -1224,7 +1224,7 @@ if (drawerCustomer && !isCreating) {
               </div>
             </div>
 
-            <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+            <div className="group/quick-row p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                 <MapPin className="h-4 w-4 text-emerald-600" /> Shipping Address
               </h3>

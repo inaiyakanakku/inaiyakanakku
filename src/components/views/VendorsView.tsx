@@ -691,7 +691,7 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
 
             {/* Right Column: Address & Audit */}
             <div className="space-y-6">
-              <div className="p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
+              <div className="group/quick-row p-5 rounded-2xl bg-card border border-border shadow-2xs space-y-4">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
                   <MapPin className="h-4 w-4 text-amber-600" /> Vendor Address
                 </h3>

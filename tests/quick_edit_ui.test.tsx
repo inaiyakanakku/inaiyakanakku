@@ -42,6 +42,10 @@ describe('QuickEditField & quickEditRecord UI behavior', () => {
 
     const trigger = container.querySelector('button[aria-label="Quick edit Vendor Name"]') as HTMLButtonElement;
     expect(trigger).not.toBeNull();
+    expect(trigger.className).toContain('quick-edit-trigger');
+    const pencil = trigger.querySelector('.quick-edit-pencil');
+    expect(pencil).not.toBeNull();
+    expect(pencil?.getAttribute('class')).toContain('group-hover/quick-row:opacity-100');
     expect(trigger.textContent).toContain('FastShip');
 
     await act(async () => {

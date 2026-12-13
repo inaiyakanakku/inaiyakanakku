@@ -659,7 +659,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
               </div>
             </div>
 
-            <div className="p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
+            <div className="group/quick-row p-4 rounded-xl border border-border bg-muted/20 text-right min-w-[150px]">
               <div className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider">Current Balance</div>
               <div className="mt-0.5 flex justify-end">
                 <QuickEditField
