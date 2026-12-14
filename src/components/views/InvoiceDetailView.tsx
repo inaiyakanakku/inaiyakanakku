@@ -54,6 +54,7 @@ import {
 import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
+import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 
@@ -83,6 +84,15 @@ export interface InvoiceDetail {
   terms_conditions?: string;
   payment_method?: string;
   payment_mode?: string;
+  irn?: string | null;
+  ack_no?: string | null;
+  ack_date?: string | null;
+  einvoice_qr_data?: string | null;
+  einvoice_status?: string | null;
+  eway_bill_no?: string | null;
+  eway_bill_valid_till?: string | null;
+  transporter_name?: string | null;
+  vehicle_no?: string | null;
   bank_name?: string;
   issue_snapshot?: any;
   cancellation_reason?: string;
@@ -180,11 +190,109 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     | null
   >(null);
   const [reversingPayment, setReversingPayment] = useState<boolean>(false);
+  const [generatingIrn, setGeneratingIrn] = useState<boolean>(false);
+  const [savingEwayBill, setSavingEwayBill] = useState<boolean>(false);
+  const [ewayNo, setEwayNo] = useState<string>(initialInvoice.eway_bill_no || '');
+  const [ewayValidTill, setEwayValidTill] = useState<string>(
+    initialInvoice.eway_bill_valid_till ? String(initialInvoice.eway_bill_valid_till).slice(0, 10) : ''
+  );
+  const [transporterName, setTransporterName] = useState<string>(initialInvoice.transporter_name || '');
+  const [vehicleNo, setVehicleNo] = useState<string>(initialInvoice.vehicle_no || '');
 
   // Sync if parent refreshes initialInvoice prop
   useEffect(() => {
     setInvoice((prev) => (prev.id === initialInvoice.id ? { ...prev, ...initialInvoice } : initialInvoice));
+    setEwayNo(initialInvoice.eway_bill_no || '');
+    setEwayValidTill(
+      initialInvoice.eway_bill_valid_till ? String(initialInvoice.eway_bill_valid_till).slice(0, 10) : ''
+    );
+    setTransporterName(initialInvoice.transporter_name || '');
+    setVehicleNo(initialInvoice.vehicle_no || '');
   }, [initialInvoice]);
+
+  const handleGenerateEInvoice = async () => {
+    setGeneratingIrn(true);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/einvoice/generate`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to generate GST E-Invoice IRN.');
+      }
+      if (json.data?.invoice) {
+        setInvoice((prev) => ({ ...prev, ...json.data.invoice }));
+      }
+      notifySuccess('GST E-Invoice IRN generated & stored.');
+      onRefreshInvoice?.();
+    } catch (err: any) {
+      notifyError(err.message || 'E-Invoice generation failed.');
+    } finally {
+      setGeneratingIrn(false);
+    }
+  };
+
+  const handleDownloadIrpJson = async () => {
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/einvoice/irp-json`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Unable to export IRP JSON.');
+      }
+      const blob = new Blob([JSON.stringify(json.data || json, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `IRP_${invoice.invoice_number}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      notifySuccess('Downloaded NIC IRP v1.1 JSON.');
+    } catch (err: any) {
+      notifyError(err.message || 'Failed to export IRP JSON.');
+    }
+  };
+
+  const handleSaveEwayBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ewayNo.trim()) {
+      notifyError('Enter a 12-digit E-Way Bill number.');
+      return;
+    }
+    setSavingEwayBill(true);
+    try {
+      const res = await fetch(`/api/v1/invoices/${invoice.id}/eway-bill`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          ewayBillNo: ewayNo.trim(),
+          ewayBillValidTill: ewayValidTill || undefined,
+          transporterName: transporterName.trim() || undefined,
+          vehicleNo: vehicleNo.trim().toUpperCase() || undefined,
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(json.error?.message || 'Failed to save E-Way Bill.');
+      }
+      if (json.data) {
+        setInvoice((prev) => ({ ...prev, ...json.data }));
+      }
+      notifySuccess('E-Way Bill metadata saved.');
+      onRefreshInvoice?.();
+    } catch (err: any) {
+      notifyError(err.message || 'Could not save E-Way Bill.');
+    } finally {
+      setSavingEwayBill(false);
+    }
+  };
 
   const handleQuickEditInvoice = async (patch: Record<string, any>) => {
     const updated = await quickEditRecord<InvoiceDetail>(
@@ -1687,6 +1795,108 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </div>
             </div>
           </div>
+
+          {isGstRegistered && (
+            <details className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+              <summary className="flex items-center justify-between cursor-pointer select-none text-xs font-semibold text-foreground">
+                <span className="inline-flex items-center gap-2">
+                  <QrCode className="h-4 w-4 text-primary" />
+                  <span>GST Compliance: E-Invoice (IRN) &amp; E-Way Bill</span>
+                </span>
+                <Badge tone="outline" className="text-[10px] font-mono">
+                  {invoice.irn ? 'IRN GENERATED' : invoice.eway_bill_no ? 'EWB SAVED' : 'NOT GENERATED'}
+                </Badge>
+              </summary>
+
+              <div className="mt-4 pt-3 border-t border-border space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs text-muted-foreground">
+                    Generate NIC IRP v1.1 schema payload &amp; deterministic IRN, or record E-Way Bill dispatch details.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={handleDownloadIrpJson}
+                      className="h-8 text-xs gap-1.5"
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download IRP JSON
+                    </Button>
+                    {!invoice.irn && invoice.status !== 'CANCELLED' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={generatingIrn}
+                        onClick={handleGenerateEInvoice}
+                        className="btn-save h-8 text-xs font-semibold gap-1.5"
+                      >
+                        {generatingIrn ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <FileCheck2 className="h-3.5 w-3.5" />}
+                        <span>Generate E-Invoice IRN</span>
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {invoice.irn && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    <RecordFieldRow label="IRN">
+                      <span className="text-xs font-mono text-foreground break-all text-right">{invoice.irn}</span>
+                    </RecordFieldRow>
+                    <RecordFieldRow label="Ack Number">
+                      <span className="text-xs font-mono text-foreground">
+                        {invoice.ack_no || '—'} {invoice.ack_date ? `(${formatAppDateTime(invoice.ack_date)})` : ''}
+                      </span>
+                    </RecordFieldRow>
+                  </div>
+                )}
+
+                <form onSubmit={handleSaveEwayBill} className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 items-end pt-2 border-t border-border/60">
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">E-Way Bill No</label>
+                    <Input
+                      value={ewayNo}
+                      onChange={(e) => setEwayNo(e.target.value)}
+                      placeholder="12-digit EWB #"
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">Valid Until</label>
+                    <Input
+                      type="date"
+                      value={ewayValidTill}
+                      onChange={(e) => setEwayValidTill(e.target.value)}
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">Transporter</label>
+                    <Input
+                      value={transporterName}
+                      onChange={(e) => setTransporterName(e.target.value)}
+                      placeholder="e.g. BlueDart Surface"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-muted-foreground mb-1">Vehicle No</label>
+                    <Input
+                      value={vehicleNo}
+                      onChange={(e) => setVehicleNo(e.target.value.toUpperCase())}
+                      placeholder="TN01AB1234"
+                      className="h-8 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <Button type="submit" size="sm" variant="outline" disabled={savingEwayBill} className="h-8 w-full text-xs">
+                      {savingEwayBill ? 'Saving...' : 'Save E-Way Bill'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            </details>
+          )}
 
           {/* Quick Actions Footer */}
           <div className="bg-card border border-border rounded-xl p-4 flex flex-wrap items-center justify-between gap-3 shadow-2xs">

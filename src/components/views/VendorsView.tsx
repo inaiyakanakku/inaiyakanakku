@@ -37,6 +37,7 @@ import { Drawer, DrawerContent, DrawerFooter } from '@/components/ui/drawer';
 import { RowActionMenu } from '@/components/common/RowActionMenu';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { RecordEmailsPanel } from '@/components/common/RecordEmailsPanel';
+import { PurchaseBillsPanel } from '@/components/common/PurchaseBillsPanel';
 import { QuickEditField } from '@/components/common/QuickEditField';
 import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
@@ -729,6 +730,16 @@ export function VendorsView({ token, companyId, initialVendorId }: VendorsViewPr
                 </div>
               </div>
             </div>
+          </div>
+
+          <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+            <PurchaseBillsPanel
+              token={token}
+              companyId={companyId}
+              vendorId={selectedVendor.id}
+              vendorName={selectedVendor.display_name}
+              compact
+            />
           </div>
 
           <RecordEmailsPanel

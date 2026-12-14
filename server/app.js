@@ -34,6 +34,7 @@ import { createOrdersRouter } from './routes/orders.js';
 import { createQuotationsRouter } from './routes/quotations.js';
 import { createCreditNotesRouter } from './routes/credit_notes.js';
 import { createExpensesRouter } from './routes/expenses.js';
+import { createPurchaseBillsRouter } from './routes/purchaseBills.js';
 import { createInventoryRouter } from './routes/inventory.js';
 import { createCommunicationsRouter, createNotificationsRouter } from './routes/communications.js';
 import { createWorkflowsRouter } from './routes/workflows.js';
@@ -335,6 +336,10 @@ export function createApp(db, options = {}) {
   const expensesRouter = createExpensesRouter(db, authenticate);
   app.use('/api/v1/expenses', expensesRouter);
   app.use('/api/v1/expense', expensesRouter);
+
+  const purchaseBillsRouter = createPurchaseBillsRouter(db, authenticate);
+  app.use('/api/v1/purchase-bills', purchaseBillsRouter);
+  app.use('/api/v1/purchase-bill', purchaseBillsRouter);
 
   app.use('/api/v1/inventory', createInventoryRouter(db, authenticate));
   app.use('/api/v1/communications', createCommunicationsRouter(db, authenticate));

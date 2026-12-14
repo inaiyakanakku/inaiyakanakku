@@ -47,6 +47,7 @@ import { QuickEditField } from '@/components/common/QuickEditField';
 import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { PurchaseBillsPanel } from '@/components/common/PurchaseBillsPanel';
 
 interface ExpenseCategory {
   id: string;
@@ -109,6 +110,7 @@ export function ExpensesView({
 }: ExpensesViewProps) {
   useUserDateTimePreferences();
   const [activeSavedView, setActiveSavedView] = useState<SavedView | null>(null);
+  const [activeSection, setActiveSection] = useState<'expenses' | 'bills'>('expenses');
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -1241,6 +1243,36 @@ export function ExpensesView({
         </div>
       </div>
 
+      {/* Section Switcher: Direct Expenses vs Multi-Line Purchase Bills */}
+      <div className="flex items-center gap-1.5 border-b border-border pb-2.5">
+        <button
+          type="button"
+          onClick={() => setActiveSection('expenses')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            activeSection === 'expenses'
+              ? 'bg-primary text-primary-foreground shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+          }`}
+        >
+          Direct Expenses
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveSection('bills')}
+          className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            activeSection === 'bills'
+              ? 'bg-primary text-primary-foreground shadow-2xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+          }`}
+        >
+          Purchase Bills &amp; Payables
+        </button>
+      </div>
+
+      {activeSection === 'bills' ? (
+        <PurchaseBillsPanel token={token} companyId={companyId} />
+      ) : (
+        <>
       {/* Notifications (Green for Success) */}
       {successMessage && (
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between animate-in fade-in duration-150">
@@ -1611,6 +1643,8 @@ export function ExpensesView({
         companyId={companyId}
         moduleKey="EXPENSES"
       />
+        </>
+      )}
     </div>
   );
 }

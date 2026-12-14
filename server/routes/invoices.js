@@ -21,6 +21,7 @@ import {
   buildInvoicePortalUrl,
   createOrGetInvoicePortalToken,
 } from '../services/invoicePortalService.js';
+import { generateGstEInvoicePayload } from '../services/gstComplianceService.js';
 
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
@@ -1622,6 +1623,111 @@ export function createInvoicesRouter(db, authenticate) {
       }
       console.error('[InvoicesRoute] Send collection error:', err);
       return res.status(500).json({ error: { code: 'COLLECTION_ERROR', message: 'Failed to send collection message.' } });
+    }
+  });
+
+  // 9b. POST /api/v1/invoices/:id/einvoice/generate - Generate GST IRP v1.1 IRN, Ack No & QR payload
+  router.post('/:id/einvoice/generate', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const lookup = buildRecordLookup(req.params.id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+      const invRes = await db.query(
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL LIMIT 1;`,
+        [companyId, lookup.param]
+      );
+      const invoice = invRes.rows[0];
+      if (!invoice) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+
+      const generated = await generateGstEInvoicePayload(db, { companyId, invoice });
+      const upd = await db.query(
+        `UPDATE invoices
+         SET einvoice = true,
+             irn = $1,
+             ack_no = $2,
+             ack_date = $3,
+             einvoice_qr_data = $4,
+             einvoice_status = 'GENERATED',
+             updated_at = now()
+         WHERE company_id = $5 AND id = $6
+         RETURNING *;`,
+        [generated.irn, generated.ackNo, generated.ackDate, generated.qrPayload, companyId, invoice.id]
+      );
+
+      return res.status(200).json({ data: { invoice: serializeRecord(upd.rows[0]), irpJson: generated.irpJson } });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        error: { code: err.code || 'EINVOICE_ERROR', message: err.message || 'Failed to generate E-Invoice IRN.' },
+      });
+    }
+  });
+
+  // 9c. GET /api/v1/invoices/:id/einvoice/irp-json - Download IRP v1.1 JSON Schema
+  router.get('/:id/einvoice/irp-json', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const lookup = buildRecordLookup(req.params.id, '', 2);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+      const invRes = await db.query(
+        `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL LIMIT 1;`,
+        [companyId, lookup.param]
+      );
+      const invoice = invRes.rows[0];
+      if (!invoice) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+      const generated = await generateGstEInvoicePayload(db, { companyId, invoice });
+      return res.status(200).json({ data: generated.irpJson });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        error: { code: err.code || 'EINVOICE_JSON_ERROR', message: err.message || 'Failed to build IRP JSON.' },
+      });
+    }
+  });
+
+  // 9d. POST /api/v1/invoices/:id/eway-bill - Save E-Way Bill dispatch number & transporter metadata
+  router.post('/:id/eway-bill', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const lookup = buildRecordLookup(req.params.id, '', 6);
+      if (!lookup.isValid) {
+        return res.status(lookup.status || 400).json({ error: { code: 'INVALID_IDENTIFIER', message: lookup.error } });
+      }
+      const { ewayBillNo, ewayBillValidTill = null, transporterName = '', vehicleNo = '' } = req.body || {};
+      if (!ewayBillNo || !String(ewayBillNo).trim()) {
+        return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'E-Way Bill number is required.' } });
+      }
+      const upd = await db.query(
+        `UPDATE invoices
+         SET eway_bill = true,
+             eway_bill_no = $1,
+             eway_bill_valid_till = $2,
+             transporter_name = $3,
+             vehicle_no = $4,
+             updated_at = now()
+         WHERE company_id = $5 AND ${lookup.clause} AND deleted_at IS NULL
+         RETURNING *;`,
+        [
+          String(ewayBillNo).trim(),
+          ewayBillValidTill || null,
+          String(transporterName || '').trim() || null,
+          String(vehicleNo || '').trim().toUpperCase() || null,
+          companyId,
+          lookup.param,
+        ]
+      );
+      if (upd.rows.length === 0) {
+        return res.status(404).json({ error: { code: 'INVOICE_NOT_FOUND', message: 'Invoice not found.' } });
+      }
+      return res.status(200).json({ data: serializeRecord(upd.rows[0]) });
+    } catch (err) {
+      return res.status(500).json({ error: { code: 'EWAY_BILL_ERROR', message: 'Failed to save E-Way Bill details.' } });
     }
   });
 

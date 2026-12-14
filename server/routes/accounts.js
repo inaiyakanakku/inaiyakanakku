@@ -1,4 +1,5 @@
 import express from 'express';
+import { withTransaction } from '../db/connection.js';
 import {
   allocateOrgRecordId,
   generatePublicId,
@@ -7,16 +8,25 @@ import {
 } from '../services/idAllocator.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
 import { resolveAssetUrlForStorage } from '../services/objectStorage.js';
+import {
+  ensureDefaultChartOfAccounts,
+  getTrialBalance,
+  postJournalEntry,
+} from '../services/accountingService.js';
 
 export function createAccountsRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
 
-  // 1. GET /api/v1/accounts - List chart of accounts
+  // 1. GET /api/v1/accounts - List chart of accounts (seeding default ledger accounts if company is brand new)
   router.get('/', async (req, res) => {
     try {
       const companyId = req.company.id;
-      const { type } = req.query;
+      const { type, ensureDefaults } = req.query;
+
+      if (ensureDefaults === 'true') {
+        await ensureDefaultChartOfAccounts(db, companyId);
+      }
 
       let query = `
         SELECT a.*
@@ -38,6 +48,76 @@ export function createAccountsRouter(db, authenticate) {
     } catch (err) {
       console.error('[AccountsRoute] Error listing accounts:', err);
       return res.status(500).json({ error: { code: 'ACCOUNTS_FETCH_ERROR', message: 'Failed to fetch accounts.' } });
+    }
+  });
+
+  // 1a. GET /api/v1/accounts/ledger/trial-balance - Live balanced Trial Balance
+  router.get('/ledger/trial-balance', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const startDate = req.query.startDate ? String(req.query.startDate) : null;
+      const endDate = req.query.endDate ? String(req.query.endDate) : null;
+      const data = await getTrialBalance(db, companyId, { startDate, endDate });
+      return res.status(200).json({ data });
+    } catch (err) {
+      console.error('[AccountsRoute] Trial balance error:', err);
+      return res.status(500).json({ error: { code: 'TRIAL_BALANCE_ERROR', message: 'Failed to calculate trial balance.' } });
+    }
+  });
+
+  // 1b. GET /api/v1/accounts/ledger/journal-entries - General Ledger Journal Entries + lines
+  router.get('/ledger/journal-entries', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const limit = Math.min(100, Math.max(1, parseInt(String(req.query.limit || '50'), 10)));
+      const entriesRes = await db.query(
+        `SELECT * FROM journal_entries WHERE company_id = $1 ORDER BY entry_date DESC, created_at DESC LIMIT $2;`,
+        [companyId, limit]
+      );
+      const entryIds = entriesRes.rows.map((e) => e.id);
+      const linesByEntry = new Map();
+      if (entryIds.length > 0) {
+        const linesRes = await db.query(
+          `SELECT * FROM journal_lines WHERE company_id = $1 AND journal_entry_id = ANY($2::uuid[]) ORDER BY debit DESC, id ASC;`,
+          [companyId, entryIds]
+        );
+        for (const ln of linesRes.rows) {
+          if (!linesByEntry.has(ln.journal_entry_id)) linesByEntry.set(ln.journal_entry_id, []);
+          linesByEntry.get(ln.journal_entry_id).push(ln);
+        }
+      }
+      const data = entriesRes.rows.map((e) => ({
+        ...e,
+        lines: linesByEntry.get(e.id) || [],
+      }));
+      return res.status(200).json({ data });
+    } catch (err) {
+      console.error('[AccountsRoute] Journal entries list error:', err);
+      return res.status(500).json({ error: { code: 'JOURNAL_FETCH_ERROR', message: 'Failed to load journal entries.' } });
+    }
+  });
+
+  // 1c. POST /api/v1/accounts/ledger/journal-entries - Record balanced Manual Journal Entry
+  router.post('/ledger/journal-entries', async (req, res) => {
+    try {
+      const companyId = req.company.id;
+      const userId = req.user?.id || null;
+      const { entryDate, description = '', lines = [] } = req.body || {};
+      const result = await withTransaction(db, async (client) => {
+        return postJournalEntry(client, {
+          companyId,
+          entryDate,
+          sourceType: 'MANUAL',
+          description,
+          lines,
+          createdByUserId: userId,
+        });
+      });
+      return res.status(201).json({ data: { ...result.entry, lines: result.lines } });
+    } catch (err) {
+      return res.status(err.statusCode || 500).json({
+        error: { code: err.code || 'JOURNAL_POST_ERROR', message: err.message },
+      });
     }
   });
 

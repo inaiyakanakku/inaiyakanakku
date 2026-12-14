@@ -127,6 +127,16 @@ export const SYSTEM_RECYCLE_MODULES = [
     titleExpr: `COALESCE(t.customer_name, t.note_number, 'Credit Note')`,
     subtitleExpr: `COALESCE(t.note_type, '') || ' • ₹' || COALESCE(t.grand_total::text, '0')`,
   },
+  {
+    key: 'purchase_bills',
+    label: 'Purchase Bills',
+    table: 'purchase_bills',
+    hasThreeLevelId: false,
+    hasUpdatedAt: true,
+    numberExpr: `COALESCE(t.bill_number, '')`,
+    titleExpr: `COALESCE(t.vendor_name, t.bill_number, 'Purchase Bill')`,
+    subtitleExpr: `'Total: ₹' || COALESCE(t.grand_total::text, '0') || ' • ' || COALESCE(t.status, '')`,
+  },
 ];
 
 const SYSTEM_MODULE_BY_KEY = new Map(SYSTEM_RECYCLE_MODULES.map((m) => [m.key, m]));

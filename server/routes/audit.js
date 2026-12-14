@@ -9,6 +9,7 @@ const MODULE_TARGET_TYPES = {
   ORDERS: ['order', 'orders'],
   QUOTATIONS: ['quotation', 'quotations'],
   CREDIT_NOTES: ['credit_note', 'credit_notes'],
+  PURCHASE_BILLS: ['purchase_bill', 'purchase_bills', 'vendor_payment'],
   EXPENSES: ['expense', 'expenses'],
   VENDORS: ['vendor', 'vendors'],
   ACCOUNTS: ['account', 'accounts'],

@@ -89,6 +89,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
   const [gstr1Data, setGstr1Data] = useState<any>(null);
   const [hsnRows, setHsnRows] = useState<any[]>([]);
   const [gstr1SubTab, setGstr1SubTab] = useState<'b2b' | 'b2c' | 'hsn' | 'rates'>('b2b');
+  const [gstr3bData, setGstr3bData] = useState<any>(null);
+  const [payablesAgeing, setPayablesAgeing] = useState<any>(null);
+  const [pnlData, setPnlData] = useState<any>(null);
 
   // 3. GST Exceptions Scanner State
   const [exceptions, setExceptions] = useState<any[]>([]);
@@ -178,6 +181,12 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
           setGstr1Data(json.data);
         } else if (key === 'GST_HSN_SUMMARY') {
           setHsnRows(json.data?.rows || []);
+        } else if (key === 'GST_GSTR3B_SUMMARY') {
+          setGstr3bData(json.data);
+        } else if (key === 'VENDOR_PAYABLES_AGEING') {
+          setPayablesAgeing(json.data);
+        } else if (key === 'PROFIT_AND_LOSS') {
+          setPnlData(json.data);
         }
       } catch (err: any) {
         console.error('Report fetch error:', err);
@@ -243,6 +252,9 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
     fetchReport('SALES_REGISTER_DETAILED');
     fetchReport('GST_GSTR1_SUMMARY');
     fetchReport('GST_HSN_SUMMARY');
+    fetchReport('GST_GSTR3B_SUMMARY');
+    fetchReport('VENDOR_PAYABLES_AGEING');
+    fetchReport('PROFIT_AND_LOSS');
     scanExceptions();
     fetchDiagnostics();
     fetchDefinitions();
@@ -684,6 +696,14 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
             <TabsTrigger value="gst" className="gap-1.5 text-xs font-semibold shrink-0">
               <FileSpreadsheet className="h-3.5 w-3.5" />
               <span>GSTR-1 &amp; HSN Returns</span>
+            </TabsTrigger>
+            <TabsTrigger value="gstr3b" className="gap-1.5 text-xs font-semibold shrink-0">
+              <FileCheck2 className="h-3.5 w-3.5" />
+              <span>GSTR-3B &amp; ITC</span>
+            </TabsTrigger>
+            <TabsTrigger value="payables_pnl" className="gap-1.5 text-xs font-semibold shrink-0">
+              <BarChart3 className="h-3.5 w-3.5" />
+              <span>Payables &amp; P&amp;L</span>
             </TabsTrigger>
             <TabsTrigger value="exceptions" className="gap-1.5 text-xs font-semibold shrink-0">
               <AlertTriangle className="h-3.5 w-3.5" />
@@ -1897,6 +1917,227 @@ export const ReportsView: React.FC<ReportsViewProps> = ({
         {/* ==================================================== */}
         <TabsContent value="emails" className="space-y-6 pt-4">
           <EmailReportsSection token={token} companyId={_companyId} />
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 7: GSTR-3B & INPUT TAX CREDIT (GSTR-2B) */}
+        {/* ==================================================== */}
+        <TabsContent value="gstr3b" className="space-y-6 pt-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-foreground">GSTR-3B &amp; GSTR-2B Input Tax Credit Summary</h2>
+              <p className="text-xs text-muted-foreground">
+                Net monthly/quarterly tax payable after deducting ITC-eligible Purchase Bills &amp; tax-deductible Expenses.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => fetchReport('GST_GSTR3B_SUMMARY')}
+              className="h-8 text-xs gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Recalculate
+            </Button>
+          </div>
+
+          {(() => {
+            const g3 = gstr3bData?.summary?.extra || {};
+            const outTax = Number(g3?.outward?.totalTax || 0);
+            const itcTax = Number(g3?.inwardItc?.totalItc || 0);
+            const rcmTax = Number(g3?.reverseChargeLiability || 0);
+            const netPayable = Number(g3?.netLiability?.netTaxPayable || 0);
+            const carryFwd = Number(g3?.netLiability?.excessItcCarryForward || 0);
+
+            return (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">3.1 Output GST (Net)</span>
+                    <div className="text-xl font-bold text-foreground mt-1 font-mono">
+                      ₹{outTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">4. Eligible Input ITC</span>
+                    <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 mt-1 font-mono">
+                      ₹{itcTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">Reverse Charge (Cash)</span>
+                    <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+                      ₹{rcmTax.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">
+                      {carryFwd > 0 ? 'Excess ITC Carry Forward' : 'Net GST Payable'}
+                    </span>
+                    <div className="text-xl font-bold text-blue-600 dark:text-blue-400 mt-1 font-mono">
+                      ₹{(carryFwd > 0 ? carryFwd : netPayable).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-border bg-card overflow-hidden">
+                  <table className="w-full text-xs text-left border-collapse">
+                    <thead>
+                      <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                        <th className="py-2.5 px-4">GSTR-3B Section</th>
+                        <th className="py-2.5 px-4 text-right">Taxable Value</th>
+                        <th className="py-2.5 px-4 text-right">CGST</th>
+                        <th className="py-2.5 px-4 text-right">SGST</th>
+                        <th className="py-2.5 px-4 text-right">IGST</th>
+                        <th className="py-2.5 px-4 text-right">Total Tax</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {(gstr3bData?.rows || []).map((row: any, idx: number) => (
+                        <tr key={idx} className="hover:bg-accent/30">
+                          <td className="py-2.5 px-4 font-medium text-foreground">{row.particulars}</td>
+                          <td className="py-2.5 px-4 text-right font-mono">
+                            ₹{Number(row.taxable_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono">
+                            ₹{Number(row.cgst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono">
+                            ₹{Number(row.sgst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono">
+                            ₹{Number(row.igst_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-4 text-right font-mono font-bold">
+                            ₹{Number(row.total_tax || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            );
+          })()}
+        </TabsContent>
+
+        {/* ==================================================== */}
+        {/* TAB 8: VENDOR PAYABLES AGEING & PROFIT & LOSS */}
+        {/* ==================================================== */}
+        <TabsContent value="payables_pnl" className="space-y-6 pt-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-sm font-bold text-foreground">Profit &amp; Loss Statement &amp; Vendor Payables Ageing</h2>
+              <p className="text-xs text-muted-foreground">
+                Live operating margin (Sales − Purchases − Operating Expenses) alongside AP ageing buckets.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                fetchReport('PROFIT_AND_LOSS');
+                fetchReport('VENDOR_PAYABLES_AGEING');
+              }}
+              className="h-8 text-xs gap-1.5"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} /> Refresh
+            </Button>
+          </div>
+
+          {(() => {
+            const pnl = pnlData?.summary?.extra || {};
+            const netProfit = Number(pnl.netProfit || 0);
+            const ageingRows = payablesAgeing?.rows || [];
+
+            return (
+              <div className="space-y-5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">Taxable Revenue</span>
+                    <div className="text-xl font-bold text-foreground mt-1 font-mono">
+                      ₹{Number(pnl.revenue || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">Purchases (COGS)</span>
+                    <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-1 font-mono">
+                      ₹{Number(pnl.purchases || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">Operating Expenses</span>
+                    <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-1 font-mono">
+                      ₹{Number(pnl.operatingExpenses || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                  <div className="bg-card border border-border rounded-xl p-4 shadow-2xs">
+                    <span className="text-xs text-muted-foreground font-medium">Net Profit / (Loss)</span>
+                    <div
+                      className={`text-xl font-bold mt-1 font-mono ${
+                        netProfit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      ₹{netProfit.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-border bg-card overflow-hidden">
+                  <div className="px-4 py-2.5 bg-muted/30 border-b border-border flex items-center justify-between">
+                    <span className="text-xs font-semibold text-foreground">Vendor Payables Ageing</span>
+                    <span className="text-xs text-muted-foreground">
+                      Total Payable: ₹{Number(payablesAgeing?.summary?.extra?.totalPayables || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                  {ageingRows.length === 0 ? (
+                    <div className="py-8 text-center text-xs text-muted-foreground">
+                      No open vendor purchase bills in this period.
+                    </div>
+                  ) : (
+                    <table className="w-full text-xs text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-border bg-muted/40 text-muted-foreground font-semibold">
+                          <th className="py-2.5 px-3">Vendor</th>
+                          <th className="py-2.5 px-3 text-right">Bills</th>
+                          <th className="py-2.5 px-3 text-right">0–30 Days</th>
+                          <th className="py-2.5 px-3 text-right">31–60 Days</th>
+                          <th className="py-2.5 px-3 text-right">61+ Days</th>
+                          <th className="py-2.5 px-3 text-right">Total Payable</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border/70">
+                        {ageingRows.map((v: any, idx: number) => (
+                          <tr key={v.vendor_key || idx} className="hover:bg-accent/30">
+                            <td className="py-2 px-3">
+                              <div className="font-medium text-foreground">{v.vendor_name}</div>
+                              {v.vendor_gstin && (
+                                <div className="text-[10px] font-mono text-muted-foreground">{v.vendor_gstin}</div>
+                              )}
+                            </td>
+                            <td className="py-2 px-3 text-right">{v.bills_count}</td>
+                            <td className="py-2 px-3 text-right font-mono">
+                              ₹{Number(v.bucket_0_30 || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono">
+                              ₹{Number(v.bucket_31_60 || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono text-rose-600">
+                              ₹{Number(v.bucket_61_plus || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold">
+                              ₹{Number(v.total_payable || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </TabsContent>
       </Tabs>
     </div>

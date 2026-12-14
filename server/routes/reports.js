@@ -1,6 +1,8 @@
 import express from 'express';
 import crypto from 'crypto';
 import { queryRead } from '../db/connection.js';
+import { computeGstr3bNetLiability } from '../services/gstComplianceService.js';
+import { getTrialBalance } from '../services/accountingService.js';
 
 export function createReportsRouter(db, authenticate) {
   const router = express.Router();
@@ -375,6 +377,114 @@ export function createReportsRouter(db, authenticate) {
         };
       }
 
+      // 3.6 GSTR-3B & INPUT TAX CREDIT (GSTR-2B) NET LIABILITY
+      else if (reportKey === 'GST_GSTR3B_SUMMARY') {
+        const gstr3b = await computeGstr3bNetLiability(db, companyId, { startDate, endDate });
+        extraStats = gstr3b;
+        reportData = [
+          {
+            particulars: 'Outward Taxable Supplies (Output GST less Credit Notes)',
+            taxable_value: gstr3b.outward.taxableValue,
+            cgst_amount: gstr3b.outward.cgst,
+            sgst_amount: gstr3b.outward.sgst,
+            igst_amount: gstr3b.outward.igst,
+            total_tax: gstr3b.outward.totalTax,
+          },
+          {
+            particulars: 'Eligible Input Tax Credit (GSTR-2B Purchase Bills & Expenses)',
+            taxable_value: gstr3b.inwardItc.taxableValue,
+            cgst_amount: gstr3b.inwardItc.cgst,
+            sgst_amount: gstr3b.inwardItc.sgst,
+            igst_amount: gstr3b.inwardItc.igst,
+            total_tax: gstr3b.inwardItc.totalItc,
+          },
+          {
+            particulars: 'Net GST Liability Payable / (Excess ITC Carried Forward)',
+            taxable_value: Math.max(0, gstr3b.outward.taxableValue - gstr3b.inwardItc.taxableValue),
+            cgst_amount: gstr3b.netLiability.cgst,
+            sgst_amount: gstr3b.netLiability.sgst,
+            igst_amount: gstr3b.netLiability.igst,
+            total_tax: gstr3b.netLiability.netTaxPayable,
+          },
+        ];
+      }
+
+      // 3.7 VENDOR PAYABLES & AGEING SUMMARY
+      else if (reportKey === 'VENDOR_PAYABLES_AGEING') {
+        const billParams = [companyId];
+        let billDateCond = '';
+        if (startDate) {
+          billParams.push(startDate);
+          billDateCond += ` AND pb.bill_date >= $${billParams.length}::date`;
+        }
+        if (endDate) {
+          billParams.push(endDate);
+          billDateCond += ` AND pb.bill_date <= $${billParams.length}::date`;
+        }
+        const vRes = await queryRead(
+          db,
+          `SELECT
+             COALESCE(pb.vendor_id::text, pb.vendor_name) AS vendor_key,
+             pb.vendor_name,
+             MAX(pb.vendor_gstin) AS vendor_gstin,
+             COUNT(*)::int AS bills_count,
+             COALESCE(SUM(pb.grand_total), 0) AS total_billed,
+             COALESCE(SUM(pb.amount_paid), 0) AS total_paid,
+             COALESCE(SUM(pb.balance_due), 0) AS total_payable,
+             COALESCE(SUM(pb.balance_due) FILTER (WHERE pb.due_date IS NULL OR CURRENT_DATE - pb.due_date <= 30), 0) AS bucket_0_30,
+             COALESCE(SUM(pb.balance_due) FILTER (WHERE pb.due_date IS NOT NULL AND CURRENT_DATE - pb.due_date BETWEEN 31 AND 60), 0) AS bucket_31_60,
+             COALESCE(SUM(pb.balance_due) FILTER (WHERE pb.due_date IS NOT NULL AND CURRENT_DATE - pb.due_date > 60), 0) AS bucket_61_plus
+           FROM purchase_bills pb
+           WHERE pb.company_id = $1 AND pb.deleted_at IS NULL AND pb.status NOT IN ('DRAFT', 'CANCELLED') ${billDateCond}
+           GROUP BY COALESCE(pb.vendor_id::text, pb.vendor_name), pb.vendor_name
+           ORDER BY total_payable DESC, pb.vendor_name ASC;`,
+          billParams
+        );
+        reportData = vRes.rows;
+        extraStats = {
+          vendorsCount: vRes.rows.length,
+          totalPayables: vRes.rows.reduce((s, r) => s + Number(r.total_payable || 0), 0),
+          totalOverdue61Plus: vRes.rows.reduce((s, r) => s + Number(r.bucket_61_plus || 0), 0),
+        };
+      }
+
+      // 3.8 PROFIT & LOSS AND ACCOUNTING LEDGER SNAPSHOT
+      else if (reportKey === 'PROFIT_AND_LOSS') {
+        const [tb, billRes, expRes] = await Promise.all([
+          getTrialBalance(db, companyId, { startDate, endDate }),
+          db.query(
+            `SELECT COALESCE(SUM(subtotal), 0) AS purchases_taxable, COALESCE(SUM(grand_total), 0) AS purchases_gross
+             FROM purchase_bills
+             WHERE company_id = $1 AND deleted_at IS NULL AND status NOT IN ('DRAFT', 'CANCELLED')
+               ${startDate ? `AND bill_date >= $2::date` : ''}
+               ${endDate ? `AND bill_date <= $${startDate ? 3 : 2}::date` : ''};`,
+            [companyId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : [])]
+          ),
+          db.query(
+            `SELECT COALESCE(SUM(amount), 0) AS operating_expenses
+             FROM expenses
+             WHERE company_id = $1 AND deleted_at IS NULL AND status != 'CANCELLED'
+               ${startDate ? `AND expense_date >= $2::date` : ''}
+               ${endDate ? `AND expense_date <= $${startDate ? 3 : 2}::date` : ''};`,
+            [companyId, ...(startDate ? [startDate] : []), ...(endDate ? [endDate] : [])]
+          ),
+        ]);
+        const revenue = Number(salesSummary.total_taxable_sales || 0);
+        const purchases = Number(billRes.rows[0]?.purchases_taxable || 0);
+        const opEx = Number(expRes.rows[0]?.operating_expenses || 0);
+        const grossProfit = Math.round((revenue - purchases) * 100) / 100;
+        const netProfit = Math.round((grossProfit - opEx) * 100) / 100;
+        extraStats = {
+          revenue,
+          purchases,
+          operatingExpenses: opEx,
+          grossProfit,
+          netProfit,
+          trialBalance: tb,
+        };
+        reportData = tb.rows;
+      }
+
       const summary = {
         reconciliation: {
           validInvoicesCount: parseInt(salesSummary.valid_invoice_count),
@@ -501,6 +611,44 @@ export function createReportsRouter(db, authenticate) {
           entityNumber: r.display_name,
           description: `Customer "${r.display_name}" has malformed GSTIN "${r.gstin}". Expected 15-character format.`,
           advice: 'Verify and fix GSTIN structure (2-digit state code + PAN + entity + check digit).',
+        });
+      });
+
+      // D. ITC-eligible Purchase Bills missing Vendor GSTIN or malformed GSTIN
+      const missingVendorGstinBills = await db.query(
+        `SELECT bill_number, vendor_name, tax_total, grand_total
+         FROM purchase_bills
+         WHERE company_id = $1 AND deleted_at IS NULL AND status NOT IN ('DRAFT', 'CANCELLED')
+           AND is_itc_eligible = true AND tax_total > 0 AND (vendor_gstin IS NULL OR vendor_gstin = '')
+         LIMIT 20;`,
+        [companyId]
+      );
+      missingVendorGstinBills.rows.forEach((r) => {
+        exceptions.push({
+          type: 'MISSING_VENDOR_GSTIN_ITC',
+          severity: 'HIGH',
+          entityType: 'PURCHASE_BILL',
+          entityNumber: r.bill_number,
+          description: `Purchase Bill ${r.bill_number} (${r.vendor_name}) claims ₹${r.tax_total} ITC without a Vendor GSTIN.`,
+          advice: 'Add the supplier 15-character GSTIN or mark ITC ineligible before GSTR-3B filing.',
+        });
+      });
+
+      const invalidVendorGstinRes = await db.query(
+        `SELECT display_name, gstin FROM vendors
+         WHERE company_id = $1 AND deleted_at IS NULL AND gstin IS NOT NULL AND gstin != ''
+           AND NOT (gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$')
+         LIMIT 20;`,
+        [companyId]
+      );
+      invalidVendorGstinRes.rows.forEach((r) => {
+        exceptions.push({
+          type: 'INVALID_VENDOR_GSTIN_FORMAT',
+          severity: 'HIGH',
+          entityType: 'VENDOR',
+          entityNumber: r.display_name,
+          description: `Vendor "${r.display_name}" has invalid GSTIN "${r.gstin}".`,
+          advice: 'Correct the vendor GSTIN so GSTR-2B reconciliation matches.',
         });
       });
 

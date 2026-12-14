@@ -45,6 +45,7 @@ import { QuickEditField } from '@/components/common/QuickEditField';
 import { RecordFieldRow, TruncatedFieldLabel } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { AccountsLedgerPanel } from '@/components/common/AccountsLedgerPanel';
 
 interface Account {
   id: string;
@@ -104,6 +105,7 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
 
   // Full-page Create Mode (NO POPUPS)
   const [isCreating, setIsCreating] = useState(initialCreate);
+  const [sectionMode, setSectionMode] = useState<'accounts' | 'journals' | 'trial_balance'>('accounts');
 
   const openAccountDetail = (acc: Account, replaceHistory = false) => {
     setSelectedAccount(acc);
@@ -360,8 +362,8 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
   const loadAccounts = async () => {
     setLoading(true);
     try {
-      let url = `/api/v1/accounts?`;
-      if (typeFilter !== 'ALL') url += `type=${typeFilter}`;
+      let url = `/api/v1/accounts?ensureDefaults=true`;
+      if (typeFilter !== 'ALL') url += `&type=${typeFilter}`;
 
       const res = await fetch(url, {
         headers: { Authorization: `Bearer ${token}` },
@@ -1017,6 +1019,37 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         </div>
       </div>
 
+      {/* Section Switcher: Chart of Accounts | Journal Entries | Trial Balance */}
+      <div className="flex items-center gap-1.5 border-b border-border pb-2.5 overflow-x-auto">
+        {[
+          { id: 'accounts', label: 'Chart of Accounts' },
+          { id: 'journals', label: 'Journal Entries' },
+          { id: 'trial_balance', label: 'Trial Balance' },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSectionMode(tab.id as 'accounts' | 'journals' | 'trial_balance')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              sectionMode === tab.id
+                ? 'bg-primary text-primary-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {sectionMode !== 'accounts' ? (
+        <AccountsLedgerPanel
+          token={token}
+          companyId={companyId}
+          mode={sectionMode}
+          onAccountBalanceUpdated={loadAccounts}
+        />
+      ) : (
+        <>
       {/* Notifications (Green for Success, Red for Error) */}
       {successMessage && (
         <div className="p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-xl text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between animate-in fade-in duration-150">
@@ -1466,6 +1499,8 @@ export function AccountsView({ token, companyId, initialCreate = false, createTr
         destructive
         onConfirm={handleBulkDeleteAccounts}
       />
+        </>
+      )}
     </div>
   );
 }
