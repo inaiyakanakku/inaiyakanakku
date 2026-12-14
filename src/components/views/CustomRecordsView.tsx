@@ -29,6 +29,7 @@ import {
   ChevronDown,
   FileText,
   BellPlus,
+  LayoutTemplate,
 } from 'lucide-react';
 import { openQuickReminder } from '@/lib/quickReminder';
 import { Button } from '@/components/ui/button';
@@ -55,6 +56,7 @@ import {
   validateUrlValue,
 } from '@/lib/fieldValidation';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { FreeFlowCanvasRenderer, type FreeFlowCanvasViewDef } from '@/components/common/FreeFlowCanvasEditor';
 
 export interface CustomRecord {
   id: string;
@@ -273,6 +275,9 @@ export function CustomRecordsView({
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<any>(null);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [canvasViews, setCanvasViews] = useState<FreeFlowCanvasViewDef[]>([]);
+  const [activeCanvasViewId, setActiveCanvasViewId] = useState<string>('');
+  const [canvasPreviewRecord, setCanvasPreviewRecord] = useState<CustomRecord | null>(null);
 
   // 1. Load active custom modules
   const loadModules = async () => {
@@ -337,6 +342,25 @@ export function CustomRecordsView({
       const recData = await recRes.json();
       if (!recRes.ok) throw new Error(recData.error?.message || 'Failed to load records');
       setRecords(recData.data || []);
+
+      // Load saved free-flow Canvas Views for this module (non-blocking)
+      fetch(`/api/v1/layouts?entityType=${encodeURIComponent(selectedModuleApi.toUpperCase())}&layoutType=CANVAS_VIEW`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          const settings = json?.data?.settings || {};
+          if (Array.isArray(settings.canvasViews) && settings.canvasViews.length > 0) {
+            setCanvasViews(settings.canvasViews);
+            setActiveCanvasViewId(settings.activeCanvasViewId || settings.canvasViews[0].id);
+          } else {
+            setCanvasViews([]);
+            setActiveCanvasViewId('');
+          }
+        })
+        .catch(() => {
+          setCanvasViews([]);
+        });
     } catch (err: any) {
       setErrorMessage(err.message);
     } finally {
@@ -1392,13 +1416,27 @@ export function CustomRecordsView({
                 </button>
               </div>
 
-              <div className="py-3 border-b border-border/50">
-                <span className="font-mono text-xs font-bold text-foreground bg-muted px-2 py-0.5 rounded-md">
-                  {drawerRecord.record_number || drawerRecord.id}
-                </span>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Added on {formatAppDateTime(drawerRecord.created_at)}
-                </p>
+              <div className="py-3 border-b border-border/50 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono text-xs font-bold text-foreground bg-muted px-2 py-0.5 rounded-md">
+                    {drawerRecord.record_number || drawerRecord.id}
+                  </span>
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Added on {formatAppDateTime(drawerRecord.created_at)}
+                  </p>
+                </div>
+                {canvasViews.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setCanvasPreviewRecord(drawerRecord)}
+                    className="h-7 px-2.5 text-[11px] gap-1.5 text-primary"
+                  >
+                    <LayoutTemplate className="h-3.5 w-3.5" />
+                    <span>Canvas View</span>
+                  </Button>
+                )}
               </div>
 
               <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
@@ -1912,6 +1950,49 @@ export function CustomRecordsView({
         companyId={companyId}
         moduleKey={selectedModuleApi ? selectedModuleApi.toUpperCase() : 'DELIVERY_CHALLANS'}
       />
+
+      {/* Full-Width Free-Flow Canvas View Overlay for Record */}
+      {canvasPreviewRecord && canvasViews.length > 0 && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl w-full max-w-5xl max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-4 py-3 border-b border-border flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <LayoutTemplate className="h-4 w-4 text-primary" />
+                <span className="text-xs font-bold text-foreground">
+                  {canvasPreviewRecord.record_number || 'Record Canvas View'}
+                </span>
+                <select
+                  value={activeCanvasViewId}
+                  onChange={(e) => setActiveCanvasViewId(e.target.value)}
+                  className="h-7 rounded-md border border-border bg-background px-2 text-xs font-medium"
+                >
+                  {canvasViews.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                onClick={() => setCanvasPreviewRecord(null)}
+                className="h-7 w-7 p-0"
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="flex-1 overflow-auto p-4 bg-muted/20">
+              <FreeFlowCanvasRenderer
+                view={canvasViews.find((v) => v.id === activeCanvasViewId) || canvasViews[0]}
+                recordData={canvasPreviewRecord.data}
+                recordTitle={String(canvasPreviewRecord.record_number || '')}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -367,6 +367,20 @@ function getDefaultLayoutForEntity(entityType, layoutType) {
   const upperEntity = String(entityType || 'INVOICES').toUpperCase();
   const upperLayout = String(layoutType || 'CREATE').toUpperCase();
 
+  if (upperLayout === 'CANVAS_VIEW') {
+    return {
+      entity_type: upperEntity,
+      layout_type: 'CANVAS_VIEW',
+      name: `${upperEntity} Canvas Views`,
+      fields: [],
+      sections: [],
+      settings: {
+        canvasViews: [],
+        activeCanvasViewId: null,
+      },
+    };
+  }
+
   // Handle DOCUMENT_SETTINGS for all modules
   if (upperLayout === 'DOCUMENT_SETTINGS') {
     const titles = {

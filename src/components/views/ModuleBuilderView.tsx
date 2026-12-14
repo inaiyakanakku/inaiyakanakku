@@ -1,3 +1,10 @@
+import {
+  FreeFlowCanvasEditor,
+  createStarterCanvasView,
+  migrateLegacyRowsToCanvasView,
+  type FreeFlowCanvasItem,
+  type FreeFlowCanvasViewDef,
+} from '@/components/common/FreeFlowCanvasEditor';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Layers,
@@ -621,28 +628,13 @@ export function ModuleBuilderView({
   // Quick View separate fields
   const [quickViewFields, setQuickViewFields] = useState<CustomField[]>([]);
 
-  // Canvas Free Flow separate rows
-  const [canvasRows, setCanvasRows] = useState<CanvasRow[]>([
-    {
-      id: 'row-1',
-      title: 'Top Performance KPIs',
-      layout: '3-col',
-      slots: [
-        { id: 'slot-1', widget: 'STAT_CARD', title: 'Active Volume', fieldKey: 'active_count', widthPercent: 33 },
-        { id: 'slot-2', widget: 'STAT_CARD', title: 'Compliance Rate', fieldKey: 'sla_pct', widthPercent: 33 },
-        { id: 'slot-3', widget: 'BADGE', title: 'Lifecycle Phase', fieldKey: 'status', widthPercent: 34 },
-      ],
-    },
-    {
-      id: 'row-2',
-      title: 'Core Record Attributes',
-      layout: '2-col',
-      slots: [
-        { id: 'slot-4', widget: 'KEY_VALUE', title: 'Standard Information', colSpan: 1, widthPercent: 50 },
-        { id: 'slot-5', widget: 'TEXTAREA_BLOCK', title: 'Memos & Audit Trail', colSpan: 1, widthPercent: 50 },
-      ],
-    },
-  ]);
+  // Free-Flow 2D Canvas Views & active view ID
+  const [canvasViews, setCanvasViews] = useState<FreeFlowCanvasViewDef[]>([]);
+  const [activeCanvasViewId, setActiveCanvasViewId] = useState<string>('');
+  const activeCanvasView = useMemo(
+    () => canvasViews.find((v) => v.id === activeCanvasViewId) || canvasViews[0] || null,
+    [canvasViews, activeCanvasViewId]
+  );
 
   // Active fields for current view
   const activeFieldsForView = useMemo(() => {
@@ -656,11 +648,13 @@ export function ModuleBuilderView({
   const activeFieldIds = useMemo(() => {
     if (viewMode === 'canvas-free-flow') {
       const ids = new Set<string>();
-      canvasRows.forEach((r) => r.slots.forEach((s) => s.fieldId && ids.add(s.fieldId)));
+      (activeCanvasView?.items || []).forEach((it) => {
+        if (it.fieldId) ids.add(it.fieldId);
+      });
       return ids;
     }
     return new Set(activeFieldsForView.map((f) => f.id));
-  }, [viewMode, activeFieldsForView, canvasRows]);
+  }, [viewMode, activeFieldsForView, activeCanvasView]);
 
   const availableModuleFields = useMemo(() => {
     return allModuleFields.filter((f) => {
@@ -709,7 +703,8 @@ export function ModuleBuilderView({
         });
       case 'canvas-free-flow':
         return JSON.stringify({
-          rows: canvasRows,
+          views: canvasViews,
+          activeViewId: activeCanvasViewId,
         });
       default:
         return '';
@@ -728,7 +723,8 @@ export function ModuleBuilderView({
     detailSections,
     detailFields,
     quickViewFields,
-    canvasRows,
+    canvasViews,
+    activeCanvasViewId,
   ]);
 
   const isCurrentViewDirty = Boolean(initialSnapshots[viewMode]) && currentViewSnapshot !== initialSnapshots[viewMode];
@@ -893,6 +889,40 @@ export function ModuleBuilderView({
     // Populate Quick View (peek card 4 fields)
     setQuickViewFields(baseFields.slice(0, 4));
 
+    const starterCanvas = createStarterCanvasView(`${plurTitle} Canvas View`, baseFields, singTitle, false);
+    setCanvasViews([starterCanvas]);
+    setActiveCanvasViewId(starterCanvas.id);
+
+    // Fetch saved free-flow Canvas views from /api/v1/layouts (non-blocking)
+    if (token && mod.api_name) {
+      fetch(`/api/v1/layouts?entityType=${encodeURIComponent(mod.api_name.toUpperCase())}&layoutType=CANVAS_VIEW`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          const settings = json?.data?.settings || {};
+          if (Array.isArray(settings.canvasViews) && settings.canvasViews.length > 0) {
+            const loadedViews = settings.canvasViews as FreeFlowCanvasViewDef[];
+            const nextActiveId = settings.activeCanvasViewId || loadedViews[0].id;
+            setCanvasViews(loadedViews);
+            setActiveCanvasViewId(nextActiveId);
+            setInitialSnapshots((prev) => ({
+              ...prev,
+              'canvas-free-flow': JSON.stringify({ views: loadedViews, activeViewId: nextActiveId }),
+            }));
+          } else if (Array.isArray(settings.canvasRows) && settings.canvasRows.length > 0) {
+            const migrated = migrateLegacyRowsToCanvasView(settings.canvasRows, baseFields, plurTitle);
+            setCanvasViews([migrated]);
+            setActiveCanvasViewId(migrated.id);
+            setInitialSnapshots((prev) => ({
+              ...prev,
+              'canvas-free-flow': JSON.stringify({ views: [migrated], activeViewId: migrated.id }),
+            }));
+          }
+        })
+        .catch(() => {});
+    }
+
     // Initialize Snapshots for each view
     setInitialSnapshots({
       create: JSON.stringify({
@@ -916,7 +946,8 @@ export function ModuleBuilderView({
         fields: baseFields.slice(0, 4),
       }),
       'canvas-free-flow': JSON.stringify({
-        rows: canvasRows,
+        views: [starterCanvas],
+        activeViewId: starterCanvas.id,
       }),
     });
   };
@@ -1170,7 +1201,8 @@ export function ModuleBuilderView({
         } else if (viewMode === 'quick-view') {
           setQuickViewFields(parsed.fields || []);
         } else if (viewMode === 'canvas-free-flow') {
-          setCanvasRows(parsed.rows || []);
+          setCanvasViews(parsed.views || []);
+          setActiveCanvasViewId(parsed.activeViewId || parsed.views?.[0]?.id || '');
         }
       }
     } catch (e) {
@@ -1202,6 +1234,8 @@ export function ModuleBuilderView({
           ? 'QUICK_CREATE'
           : viewMode === 'quick-view'
           ? 'QUICK_VIEW'
+          : viewMode === 'canvas-free-flow'
+          ? 'CANVAS_VIEW'
           : 'CREATE';
 
       let currentFields: CustomField[] = [];
@@ -1221,7 +1255,7 @@ export function ModuleBuilderView({
       } else if (viewMode === 'quick-view') {
         currentFields = quickViewFields;
       } else if (viewMode === 'canvas-free-flow') {
-        currentSettings = { canvasRows };
+        currentSettings = { canvasViews, activeCanvasViewId };
       }
 
       // 1. Save to /api/v1/layouts
@@ -1378,6 +1412,38 @@ export function ModuleBuilderView({
     }
   };
 
+  const appendFieldToActiveCanvas = (field: CustomField) => {
+    setCanvasViews((prev) => {
+      if (prev.length === 0) {
+        const created = createStarterCanvasView(`${activeTitle} Canvas View`, [field], activeSingularName, true);
+        setActiveCanvasViewId(created.id);
+        prev = [created];
+      }
+      const targetId = activeCanvasViewId || prev[0].id;
+      return prev.map((v) => {
+        if (v.id !== targetId) return v;
+        const maxY = v.items.reduce((m, it) => Math.max(m, it.y + it.height), 16);
+        const nextItem: FreeFlowCanvasItem = {
+          id: `item-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          type: 'FIELD',
+          x: 24,
+          y: Math.min((v.artboardHeight || 760) - 96, maxY + 16),
+          width: 256,
+          height: 88,
+          zIndex: v.items.length + 2,
+          title: field.label,
+          fieldId: field.id,
+          fieldApiName: field.api_name,
+          fieldLabel: field.label,
+          fieldType: field.field_type,
+          style: { bgColor: '#ffffff', borderColor: '#e2e8f0', borderRadius: 12, fontSize: 'sm', fontWeight: 'semibold', showBorder: true },
+        };
+        return { ...v, items: [...v.items, nextItem] };
+      });
+    });
+    notifySuccess(`Added '${field.label}' onto free-flow canvas`);
+  };
+
   const handleAddPaletteFieldToActiveView = (
     paletteItem: (typeof ALL_PALETTE_FIELDS)[number],
     targetSectionId?: string,
@@ -1385,29 +1451,8 @@ export function ModuleBuilderView({
   ) => {
     const newField = createFieldFromPalette(paletteItem, targetSectionId);
     if (viewMode === 'canvas-free-flow') {
-      // Add as widget slot to first row with default 25% width
-      setCanvasRows((prev) => {
-        if (prev.length === 0) return prev;
-        const copy = [...prev];
-        copy[0] = {
-          ...copy[0],
-          slots: [
-            ...copy[0].slots,
-            {
-              id: `slot-${Date.now()}`,
-              widget: 'FIELD',
-              title: newField.label,
-              fieldKey: newField.api_name,
-              fieldId: newField.id,
-              fieldLabel: newField.label,
-              fieldType: newField.field_type,
-              widthPercent: 25,
-            },
-          ],
-        };
-        return copy;
-      });
-      notifySuccess(`Added '${newField.label}' to Canvas Row`);
+      setAllModuleFields((prev) => [...prev, newField]);
+      appendFieldToActiveCanvas(newField);
     } else {
       insertFieldAtIndex(newField, targetIndex);
     }
@@ -1415,28 +1460,7 @@ export function ModuleBuilderView({
 
   const handleAddAvailableFieldToActiveView = (field: CustomField, targetIndex?: number) => {
     if (viewMode === 'canvas-free-flow') {
-      setCanvasRows((prev) => {
-        if (prev.length === 0) return prev;
-        const copy = [...prev];
-        copy[0] = {
-          ...copy[0],
-          slots: [
-            ...copy[0].slots,
-            {
-              id: `slot-${Date.now()}`,
-              widget: 'FIELD',
-              title: field.label,
-              fieldKey: field.api_name,
-              fieldId: field.id,
-              fieldLabel: field.label,
-              fieldType: field.field_type,
-              widthPercent: 25,
-            },
-          ],
-        };
-        return copy;
-      });
-      notifySuccess(`Added '${field.label}' to Canvas Row`);
+      appendFieldToActiveCanvas(field);
     } else {
       insertFieldAtIndex(field, targetIndex);
     }
@@ -1719,54 +1743,7 @@ export function ModuleBuilderView({
     else if (viewMode === 'quick-view') setQuickViewFields((prev) => prev.map(updateCol));
   };
 
-  // Canvas View Custom Slot Width and Item Handlers
-  const handleSetSlotWidth = (rowId: string, slotId: string, widthPercent: number) => {
-    const clamped = (widthPercent as any) === '' || isNaN(widthPercent) ? ('' as any) : Math.min(100, Math.max(5, widthPercent));
-    setCanvasRows((prev) =>
-      prev.map((r) => {
-        if (r.id !== rowId) return r;
-        return {
-          ...r,
-          slots: r.slots.map((s) => (s.id === slotId ? { ...s, widthPercent: clamped } : s)),
-        };
-      })
-    );
-  };
-
-  const handleAddFieldToCanvasRow = (rowId: string, field: CustomField) => {
-    setCanvasRows((prev) =>
-      prev.map((r) => {
-        if (r.id !== rowId) return r;
-        const newSlot: CanvasSlot = {
-          id: `slot-${Date.now()}-${Math.floor(Math.random() * 100)}`,
-          widget: 'FIELD',
-          title: field.label,
-          fieldKey: field.api_name,
-          fieldId: field.id,
-          fieldLabel: field.label,
-          fieldType: field.field_type,
-          widthPercent: 25,
-        };
-        return {
-          ...r,
-          slots: [...r.slots, newSlot],
-        };
-      })
-    );
-    notifySuccess(`Added '${field.label}' to Canvas Row`);
-  };
-
-  const handleDeleteSlotFromCanvasRow = (rowId: string, slotId: string) => {
-    setCanvasRows((prev) =>
-      prev.map((r) => {
-        if (r.id !== rowId) return r;
-        return {
-          ...r,
-          slots: r.slots.filter((s) => s.id !== slotId),
-        };
-      })
-    );
-  };
+  // Free-flow canvas editing happens directly inside <FreeFlowCanvasEditor />
 
   // -------------------------------------------------------------
   // FIELD CONTROLS (Rename, ColSpan, Required, Delete)
@@ -3009,7 +2986,7 @@ export function ModuleBuilderView({
                   ? detailFields.length
                   : viewMode === 'quick-view'
                   ? quickViewFields.length
-                  : canvasRows.length}{' '}
+                  : activeCanvasView?.items?.length || 0}{' '}
                 / 512
               </span>
             </div>
@@ -3949,232 +3926,29 @@ export function ModuleBuilderView({
             )}
 
             {/* ------------------------------------------------------------- */}
-            {/* VIEW MODE 5: CANVAS FREE FLOW VIEW */}
+            {/* VIEW MODE 5: CANVAS FREE FLOW VIEW (TRUE 2D FREE-FLOW EDITOR) */}
             {/* ------------------------------------------------------------- */}
             {viewMode === 'canvas-free-flow' && (
-              <div className="bg-card border border-border rounded-xl p-4 sm:p-5 shadow-2xs space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
-                  <div>
-                    <h2 className="text-sm font-bold text-foreground">
-                      Canvas Free Flow Visual Grid Designer
-                    </h2>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">
-                      Freely compose modular rows, multi-column slots, stat cards, and dynamic widgets with custom % widths (e.g. 10%, 30%, 20%, 40%).
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => {
-                        const newRow: CanvasRow = {
-                          id: `row-${Date.now()}`,
-                          title: `Row ${canvasRows.length + 1}`,
-                          layout: 'custom',
-                          slots: [
-                            { id: `s-${Date.now()}-1`, widget: 'STAT_CARD', title: 'Metric 1', widthPercent: 25 },
-                            { id: `s-${Date.now()}-2`, widget: 'STAT_CARD', title: 'Metric 2', widthPercent: 25 },
-                            { id: `s-${Date.now()}-3`, widget: 'KEY_VALUE', title: 'Key Highlights', widthPercent: 50 },
-                          ],
-                        };
-                        setCanvasRows((prev) => [...prev, newRow]);
-                        notifySuccess('Added new canvas row');
-                      }}
-                      className="btn-save flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-semibold cursor-pointer shadow-xs"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      <span>Add Row</span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Canvas Rows */}
-                <div className="space-y-4">
-                  {canvasRows.map((row, rIdx) => {
-                    const totalWidth = row.slots.reduce((sum, s) => sum + (s.widthPercent || 25), 0);
-                    return (
-                      <div
-                        key={row.id}
-                        className="border border-border rounded-xl p-3.5 bg-muted/20 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs border-b border-border/70 pb-2">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-foreground">
-                              Row {rIdx + 1}: {row.title}
-                            </span>
-                            <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-primary/10 text-primary font-mono font-semibold">
-                              {row.slots.length} slots • Total: {totalWidth}%
-                            </span>
-                            {totalWidth > 100 && (
-                              <span className="text-[10px] text-amber-500 font-medium">
-                                (wraps to next line)
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const newSlot: CanvasSlot = {
-                                  id: `s-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-                                  widget: 'STAT_CARD',
-                                  title: `Slot ${row.slots.length + 1}`,
-                                  widthPercent: 25,
-                                };
-                                setCanvasRows((prev) =>
-                                  prev.map((r) => (r.id === row.id ? { ...r, slots: [...r.slots, newSlot] } : r))
-                                );
-                              }}
-                              className="px-2 py-1 text-[11px] font-semibold rounded-md border border-border bg-background hover:bg-muted text-foreground cursor-pointer flex items-center gap-1"
-                            >
-                              <Plus className="h-3 w-3 text-primary" />
-                              <span>Add Slot</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => setCanvasRows((prev) => prev.filter((r) => r.id !== row.id))}
-                              className="text-destructive hover:bg-destructive/10 p-1 rounded cursor-pointer"
-                              title="Delete Row"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Flex-wrap Slots Container with Drag & Drop */}
-                        <div
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.dataTransfer.dropEffect = 'move';
-                          }}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            try {
-                              let data = dragItemRef.current;
-                              if (!data) {
-                                const dataStr = e.dataTransfer.getData('application/json') || e.dataTransfer.getData('text/plain');
-                                if (dataStr) data = JSON.parse(dataStr);
-                              }
-                              dragItemRef.current = null;
-                              if (!data) return;
-                              if (data.source === 'AVAILABLE_FIELD' && data.field) {
-                                handleAddFieldToCanvasRow(row.id, data.field);
-                              } else if (data.source === 'PALETTE' && data.item) {
-                                const dummyField: CustomField = {
-                                  id: `f-${Date.now()}`,
-                                  api_name: data.item.defaultLabel.toLowerCase().replace(/[^a-z0-9_]/g, '_'),
-                                  label: data.item.label,
-                                  field_type: data.item.type,
-                                  is_required: false,
-                                  is_custom: true,
-                                  display_order: 1,
-                                };
-                                handleAddFieldToCanvasRow(row.id, dummyField);
-                              }
-                            } catch (err) {
-                              console.error(err);
-                            }
-                          }}
-                          className="flex flex-wrap gap-2.5 items-stretch min-h-[110px] p-2 border border-dashed border-border/80 rounded-lg bg-card/60"
-                        >
-                          {row.slots.map((slot) => {
-                            const widthPct = slot.widthPercent ?? 25;
-                            const effectivePct = Number(widthPct) || 25;
-                            return (
-                              <div
-                                key={slot.id}
-                                style={{ flex: `0 0 calc(${effectivePct}% - 10px)`, minWidth: '140px' }}
-                                className="bg-card border border-border rounded-lg p-2.5 flex flex-col justify-between shadow-2xs space-y-2 group hover:border-primary/50 transition-all"
-                              >
-                                <div className="flex items-center justify-between pb-1.5 border-b border-border/60 text-xs">
-                                  <div className="flex items-center gap-1.5 truncate">
-                                    {slot.fieldType && renderFieldIcon(slot.fieldType)}
-                                    <span className="font-bold text-foreground truncate text-[11px]">
-                                      {slot.title || slot.fieldLabel || slot.widget}
-                                    </span>
-                                  </div>
-                                  <div className="flex items-center gap-1 shrink-0">
-                                    <Badge tone="primary" size="sm" className="text-[9px]">
-                                      {effectivePct}%
-                                    </Badge>
-                                    <button
-                                      type="button"
-                                      onClick={() => handleDeleteSlotFromCanvasRow(row.id, slot.id)}
-                                      className="text-muted-foreground hover:text-destructive p-0.5 cursor-pointer"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                </div>
-
-                                <div className="py-2 px-1 text-center text-[11px] text-muted-foreground bg-muted/20 rounded border border-border/40">
-                                  {slot.widget === 'FIELD' ? (
-                                    <div className="space-y-0.5">
-                                      <span className="font-semibold text-foreground text-xs block truncate">
-                                        {slot.fieldLabel || slot.title}
-                                      </span>
-                                      <span className="text-[10px] text-muted-foreground font-mono">
-                                        Type: {slot.fieldType || 'custom'}
-                                      </span>
-                                    </div>
-                                  ) : (
-                                    <span>Widget: {slot.widget}</span>
-                                  )}
-                                </div>
-
-                                {/* Custom Width Configuration: % Input + Quick Presets */}
-                                <div className="pt-1.5 border-t border-border/60 space-y-1">
-                                  <div className="flex items-center justify-between text-[10px]">
-                                    <span className="font-medium text-muted-foreground">Width:</span>
-                                    <div className="flex items-center gap-1">
-                                      <input
-                                        type="number"
-                                        min={5}
-                                        max={100}
-                                        value={widthPct}
-                                        onChange={(e) => {
-                                          const val = e.target.value;
-                                          handleSetSlotWidth(row.id, slot.id, val === '' ? ('' as any) : parseInt(val, 10));
-                                        }}
-                                        className="w-12 px-1 py-0.5 text-center text-[10.5px] font-bold bg-background border border-border rounded font-mono"
-                                      />
-                                      <span className="font-mono text-muted-foreground">%</span>
-                                    </div>
-                                  </div>
-
-                                  <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                                    {[10, 20, 25, 30, 40, 50, 100].map((preset) => (
-                                      <button
-                                        key={preset}
-                                        type="button"
-                                        onClick={() => handleSetSlotWidth(row.id, slot.id, preset)}
-                                        className={`px-1 py-0.2 text-[9px] rounded font-semibold cursor-pointer transition-all ${
-                                          widthPct === preset
-                                            ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
-                                            : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground'
-                                        }`}
-                                      >
-                                        {preset}%
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-
-                          {row.slots.length === 0 && (
-                            <div className="w-full py-4 text-center text-xs text-muted-foreground border border-dashed border-border rounded-md">
-                              Drag fields here from Available/Palette or click &quot;+ Add Slot&quot; above
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
+              <FreeFlowCanvasEditor
+                views={
+                  canvasViews.length > 0
+                    ? canvasViews
+                    : [createStarterCanvasView(`${activeTitle} Canvas View`, allModuleFields, activeSingularName, false)]
+                }
+                activeViewId={activeCanvasView?.id || ''}
+                onChangeViews={(nextViews, nextId) => {
+                  setCanvasViews(nextViews);
+                  setActiveCanvasViewId(nextId);
+                }}
+                availableFields={allModuleFields}
+                moduleTitle={activeSingularName || activeTitle}
+                dragItemRef={dragItemRef}
+                onCreateFieldFromPalette={(paletteItem) => {
+                  const created = createFieldFromPalette(paletteItem);
+                  setAllModuleFields((prev) => [...prev, created]);
+                  return created;
+                }}
+              />
             )}
           </div>
         </main>
