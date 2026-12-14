@@ -12,6 +12,12 @@ const MIME_TO_EXT = {
   'image/x-icon': 'ico',
   'image/vnd.microsoft.icon': 'ico',
   'application/pdf': 'pdf',
+  'text/plain': 'txt',
+  'text/csv': 'csv',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
 };
 
 function normalizeBaseUrl(rawUrl) {
@@ -447,4 +453,34 @@ export async function fetchR2AssetAsDataUri(url) {
   } catch (_) {
     return null;
   }
+}
+
+/**
+ * Fetches an R2 object (via signed R2 GET or public R2 URL fallback) and returns `{ buffer, contentType }`.
+ * Strictly enforces `isAllowedR2PublicUrl` / `extractR2KeyFromUrl` to prevent SSRF.
+ */
+export async function fetchR2ObjectByUrl(url) {
+  if (!isAllowedR2PublicUrl(url)) {
+    throw new Error('Blocked disallowed external asset URL');
+  }
+  const key = extractR2KeyFromUrl(url);
+  if (key && isR2Configured()) {
+    const obj = await getObjectFromR2(key);
+    if (obj) return obj;
+  }
+  const res = await fetch(url, {
+    method: 'GET',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to fetch R2 asset (HTTP ${res.status})`);
+  }
+  const arrayBuf = await res.arrayBuffer();
+  if (arrayBuf.byteLength > DEFAULT_MAX_BYTES) {
+    throw new Error('Fetched R2 asset exceeds maximum allowed size');
+  }
+  return {
+    buffer: Buffer.from(arrayBuf),
+    contentType: (res.headers.get('content-type') || 'application/octet-stream').split(';')[0].trim(),
+  };
 }

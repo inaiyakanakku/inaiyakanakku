@@ -342,4 +342,15 @@ describe('Universal Email Compose Backend (Context, Merge Resolution, R2 Attachm
     const postFlush = await db.query(`SELECT status FROM message_dispatches WHERE id = $1;`, [schedId]);
     expect(['SENT', 'DELIVERED']).toContain(postFlush.rows[0].status);
   });
+
+  it('5. Serverless entrypoint (api/index.js) and objectStorage.fetchR2ObjectByUrl load cleanly in ESM', async () => {
+    const apiMod = await import('../api/index.js');
+    expect(typeof apiMod.default).toBe('function');
+
+    const storageMod = await import('../server/services/objectStorage.js');
+    expect(typeof storageMod.fetchR2ObjectByUrl).toBe('function');
+    await expect(storageMod.fetchR2ObjectByUrl('https://evil.example.com/secret.pdf')).rejects.toThrow(
+      /disallowed/i
+    );
+  });
 });
