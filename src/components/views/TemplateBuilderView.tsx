@@ -26,7 +26,12 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { RichDocumentEditor, RichDocumentEditorHandle, optimizeHtmlImages } from './RichDocumentEditor';
+import type { RichDocumentEditorHandle } from './RichDocumentEditor';
+import { ChunkLoadFallback } from '@/components/common/ChunkLoadFallback';
+
+const RichDocumentEditor = React.lazy(() =>
+  import('./RichDocumentEditor').then((m) => ({ default: m.RichDocumentEditor }))
+);
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
@@ -845,6 +850,7 @@ export function TemplateBuilderView({
       // Optimize embedded images before persistence with safety timeout (max 6s total, non-blocking fallback)
       let sanitizedHtml = rawHtml;
       try {
+        const { optimizeHtmlImages } = await import('./RichDocumentEditor');
         const optimizePromise = optimizeHtmlImages(rawHtml, 600, 0.78, token);
         const timeoutPromise = new Promise<string>((resolve) =>
           setTimeout(() => resolve(rawHtml), 6000)
@@ -1570,31 +1576,33 @@ export function TemplateBuilderView({
           </div>
 
           {/* Full WYSIWYG Visual Canvas Studio with Components Sidebar & Canvas */}
-          <RichDocumentEditor
-            key={selectedTemplate?.id || 'new-template'}
-            editorRef={editorRef}
-            hideTopBar={true}
-            showAllComponentsSidebar={true}
-            templateName={editorData.name}
-            currentModule={editorData.module_api_name || 'invoices'}
-            onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
-            onCancel={handleExitDesigner}
-            onPdfPreview={() => {
-              loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
-              setPdfPreviewModalOpen(true);
-            }}
-            onSave={(html, css) => handleSaveTemplate(undefined, html, css)}
-            initialHtml={editorData.content_html}
-            initialCss={editorData.content_css}
-            pageSize={editorData.page_size}
-            orientation={editorData.orientation}
-            mergeGroups={mergeGroups}
-            onChange={(html, css) => {
-              setEditorData((prev) => ({ ...prev, content_html: html, content_css: css }));
-            }}
-            token={token}
-            isSaving={savingTemplate}
-          />
+          <React.Suspense fallback={<ChunkLoadFallback label="Loading visual template studio..." />}>
+            <RichDocumentEditor
+              key={selectedTemplate?.id || 'new-template'}
+              editorRef={editorRef}
+              hideTopBar={true}
+              showAllComponentsSidebar={true}
+              templateName={editorData.name}
+              currentModule={editorData.module_api_name || 'invoices'}
+              onNameChange={(name) => setEditorData((prev) => ({ ...prev, name }))}
+              onCancel={handleExitDesigner}
+              onPdfPreview={() => {
+                loadPreview(selectedTemplate?.id || editorData.id || 'default', editorData.content_html, editorData.content_css);
+                setPdfPreviewModalOpen(true);
+              }}
+              onSave={(html, css) => handleSaveTemplate(undefined, html, css)}
+              initialHtml={editorData.content_html}
+              initialCss={editorData.content_css}
+              pageSize={editorData.page_size}
+              orientation={editorData.orientation}
+              mergeGroups={mergeGroups}
+              onChange={(html, css) => {
+                setEditorData((prev) => ({ ...prev, content_html: html, content_css: css }));
+              }}
+              token={token}
+              isSaving={savingTemplate}
+            />
+          </React.Suspense>
         </div>
       )}
         </div>

@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+// `xlsx` (~400KB) is loaded on-demand only when parsing/generating Excel workbooks.
 
 export interface ImportFieldSpec {
   key: string;
@@ -612,10 +612,11 @@ function formatCellValue(cell: unknown): string {
 /**
  * Parses an Excel (.xlsx / .xls) workbook buffer into headers, row objects, and sheet list.
  */
-export function parseSpreadsheetBuffer(
+export async function parseSpreadsheetBuffer(
   buffer: ArrayBuffer | Uint8Array,
   preferredSheetName?: string
-): ParsedSpreadsheetData {
+): Promise<ParsedSpreadsheetData> {
+  const XLSX = await import('xlsx');
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
   const workbook = XLSX.read(bytes, { type: 'array', cellDates: true });
   const sheetNames = Array.isArray(workbook.SheetNames) ? workbook.SheetNames : [];
@@ -758,11 +759,12 @@ export function buildSampleCsvForModule(targetId: string, fields: ImportFieldSpe
   return `${headers.join(',')}\n${sampleRow.join(',')}\n`;
 }
 
-export function buildSampleXlsxForModule(
+export async function buildSampleXlsxForModule(
   targetId: string,
   fields: ImportFieldSpec[],
   sheetName = 'Import Template'
-): Uint8Array {
+): Promise<Uint8Array> {
+  const XLSX = await import('xlsx');
   const headers = fields.map((f) => f.label);
   const sampleRow = getSampleRowValues(targetId, fields);
   const ws = XLSX.utils.aoa_to_sheet([headers, sampleRow]);

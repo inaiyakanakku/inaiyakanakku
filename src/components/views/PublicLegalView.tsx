@@ -11,20 +11,12 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, PasswordInput } from '@/components/ui/input';
+import {
+  getPublicLegalPageFromLocation,
+  type PublicLegalPage,
+} from '@/lib/publicRoutes';
 
-export type PublicLegalPage = 'privacy' | 'terms' | 'delete-account';
-
-export function getPublicLegalPageFromLocation(): PublicLegalPage | null {
-  if (typeof window === 'undefined') return null;
-  const path = (window.location.pathname || '').replace(/^\/+|\/+$/g, '').toLowerCase();
-  const hash = (window.location.hash || '').replace(/^[#/!]+|\/+$/g, '').toLowerCase();
-  const target = path || hash;
-
-  if (target === 'privacy' || target === 'privacy-policy') return 'privacy';
-  if (target === 'terms' || target === 'terms-of-service') return 'terms';
-  if (target === 'delete-account' || target === 'account-deletion') return 'delete-account';
-  return null;
-}
+export { getPublicLegalPageFromLocation, type PublicLegalPage };
 
 interface DeletePreviewData {
   email?: string;

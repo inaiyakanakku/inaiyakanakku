@@ -71,11 +71,24 @@ import { Badge } from '../ui/badge';
 import { Avatar } from '../ui/avatar';
 import { RoleChip, type Role } from '../ui/role-chip';
 import { InlineError } from '../ui/inline-error';
-import { CompanyLogoSettingsView } from './CompanyLogoSettingsView';
-import { ModuleBuilderView } from './ModuleBuilderView';
-import { TemplateBuilderView } from './TemplateBuilderView';
-import { EmailSettingsSection } from './settings/EmailSettingsSection';
-import { DataAdministrationSection, type DataAdminTab } from './settings/DataAdministrationSection';
+import { ChunkLoadFallback } from '../common/ChunkLoadFallback';
+import type { DataAdminTab } from './settings/DataAdministrationSection';
+
+const CompanyLogoSettingsView = React.lazy(() =>
+  import('./CompanyLogoSettingsView').then((m) => ({ default: m.CompanyLogoSettingsView }))
+);
+const ModuleBuilderView = React.lazy(() =>
+  import('./ModuleBuilderView').then((m) => ({ default: m.ModuleBuilderView }))
+);
+const TemplateBuilderView = React.lazy(() =>
+  import('./TemplateBuilderView').then((m) => ({ default: m.TemplateBuilderView }))
+);
+const EmailSettingsSection = React.lazy(() =>
+  import('./settings/EmailSettingsSection').then((m) => ({ default: m.EmailSettingsSection }))
+);
+const DataAdministrationSection = React.lazy(() =>
+  import('./settings/DataAdministrationSection').then((m) => ({ default: m.DataAdministrationSection }))
+);
 import { SignatureModal } from '../common/SignatureModal';
 import { SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS, FREEZE_COLOR_PRESETS, FREEZE_BLUR_PRESETS, hexToRgba } from '@/lib/theme';
 import { notifySuccess, notifyError } from '@/lib/notify';
@@ -2586,57 +2599,63 @@ export function SettingsView({
         {currentSection === 'modules' ? (
           <div className={cn("flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
-              <ModuleBuilderView
-                token={token}
-                companyId={activeCompany.id}
-                mode={moduleStudioMode}
-                onModeChange={setModuleStudioMode}
-                initialModuleId={currentSection === 'modules' ? initialDetailId : undefined}
-                initialCreate={currentSection === 'modules' && !!initialCreate}
-                initialEdit={currentSection === 'modules' && !!initialEdit}
-                moduleNavigationConfig={moduleNavigationConfig}
-                onUpdateModuleNavigationConfig={onUpdateModuleNavigationConfig}
-                customModules={customModules}
-                onPermanentDeleteCustomModule={onPermanentDeleteCustomModule}
-                onModulesChanged={onModulesChanged}
-                hideInnerBackButton
-              />
+              <React.Suspense fallback={<ChunkLoadFallback label="Loading Module Builder..." />}>
+                <ModuleBuilderView
+                  token={token}
+                  companyId={activeCompany.id}
+                  mode={moduleStudioMode}
+                  onModeChange={setModuleStudioMode}
+                  initialModuleId={currentSection === 'modules' ? initialDetailId : undefined}
+                  initialCreate={currentSection === 'modules' && !!initialCreate}
+                  initialEdit={currentSection === 'modules' && !!initialEdit}
+                  moduleNavigationConfig={moduleNavigationConfig}
+                  onUpdateModuleNavigationConfig={onUpdateModuleNavigationConfig}
+                  customModules={customModules}
+                  onPermanentDeleteCustomModule={onPermanentDeleteCustomModule}
+                  onModulesChanged={onModulesChanged}
+                  hideInnerBackButton
+                />
+              </React.Suspense>
             )}
           </div>
         ) : currentSection === 'templates' ? (
           <div className={cn("flex-1 w-full h-full min-h-0 min-w-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
-              <TemplateBuilderView
-                token={token}
-                companyId={activeCompany.id}
-                permissions={permissions || []}
-                mode={templateStudioMode}
-                onModeChange={setTemplateStudioMode}
-                onDirtyChange={setIsTemplateDirty}
-                initialTemplateId={currentSection === 'templates' ? initialDetailId : undefined}
-                initialCreate={currentSection === 'templates' && !!initialCreate}
-                initialEdit={currentSection === 'templates' && !!initialEdit}
-                hideInnerBackButton
-              />
+              <React.Suspense fallback={<ChunkLoadFallback label="Loading Template Builder..." />}>
+                <TemplateBuilderView
+                  token={token}
+                  companyId={activeCompany.id}
+                  permissions={permissions || []}
+                  mode={templateStudioMode}
+                  onModeChange={setTemplateStudioMode}
+                  onDirtyChange={setIsTemplateDirty}
+                  initialTemplateId={currentSection === 'templates' ? initialDetailId : undefined}
+                  initialCreate={currentSection === 'templates' && !!initialCreate}
+                  initialEdit={currentSection === 'templates' && !!initialEdit}
+                  hideInnerBackButton
+                />
+              </React.Suspense>
             )}
           </div>
         ) : currentSection === 'logo' ? (
           <div className={cn("flex-1 w-full h-full min-h-0 overflow-hidden flex flex-col bg-background", mobileView === 'menu' ? "hidden lg:flex" : "flex")}>
             {activeCompany && token && (
-              <CompanyLogoSettingsView
-                activeCompany={activeCompany}
-                token={token}
-                companyProfile={companyProfile}
-                onLogoUpdated={(newLogoUrl) => {
-                  if (setCompanyProfile) {
-                    setCompanyProfile((prev: any) =>
-                      prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
-                    );
-                  }
-                  if (onLogoUpdated) onLogoUpdated(newLogoUrl);
-                }}
-                onCancel={() => selectSection('company_details')}
-              />
+              <React.Suspense fallback={<ChunkLoadFallback label="Loading Brand Logo Studio..." />}>
+                <CompanyLogoSettingsView
+                  activeCompany={activeCompany}
+                  token={token}
+                  companyProfile={companyProfile}
+                  onLogoUpdated={(newLogoUrl) => {
+                    if (setCompanyProfile) {
+                      setCompanyProfile((prev: any) =>
+                        prev ? { ...prev, logo_file_id: newLogoUrl } : { logo_file_id: newLogoUrl }
+                      );
+                    }
+                    if (onLogoUpdated) onLogoUpdated(newLogoUrl);
+                  }}
+                  onCancel={() => selectSection('company_details')}
+                />
+              </React.Suspense>
             )}
           </div>
         ) : (
@@ -4682,11 +4701,13 @@ export function SettingsView({
 
                 {/* TAB: EMAIL & SMTP DELIVERY */}
                 {currentSection === 'email_smtp' && activeCompany && token && (
-                  <EmailSettingsSection
-                    activeCompany={activeCompany}
-                    token={token}
-                    showToast={showToast}
-                  />
+                  <React.Suspense fallback={<ChunkLoadFallback label="Loading Email Settings..." />}>
+                    <EmailSettingsSection
+                      activeCompany={activeCompany}
+                      token={token}
+                      showToast={showToast}
+                    />
+                  </React.Suspense>
                 )}
 
                 {/* TAB 7: ALL USERS & ROLES */}
@@ -5724,40 +5745,42 @@ export function SettingsView({
 
                 {/* TAB 11: DATA ADMINISTRATION (IMPORT, EXPORT, AUDIT LOG, RECYCLE BIN, COPY CUSTOMIZATIONS) */}
                 {(currentSection === 'data_import' || currentSection === 'data_export' || currentSection === 'audit' || currentSection === 'recycle_bin' || currentSection === 'copy_customizations') && activeCompany && token && (
-                  <DataAdministrationSection
-                    token={token}
-                    activeCompany={activeCompany}
-                    activeTab={
-                      currentSection === 'data_export'
-                        ? 'export'
-                        : currentSection === 'audit'
-                          ? 'audit'
-                          : currentSection === 'recycle_bin'
-                            ? 'recycle_bin'
-                            : currentSection === 'copy_customizations'
-                              ? 'copy_customizations'
-                              : 'import'
-                    }
-                    onChangeTab={(tab: DataAdminTab) => {
-                      const target =
-                        tab === 'export'
-                          ? 'data_export'
-                          : tab === 'audit'
+                  <React.Suspense fallback={<ChunkLoadFallback label="Loading Data Administration..." />}>
+                    <DataAdministrationSection
+                      token={token}
+                      activeCompany={activeCompany}
+                      activeTab={
+                        currentSection === 'data_export'
+                          ? 'export'
+                          : currentSection === 'audit'
                             ? 'audit'
-                            : tab === 'recycle_bin'
+                            : currentSection === 'recycle_bin'
                               ? 'recycle_bin'
-                              : tab === 'copy_customizations'
+                              : currentSection === 'copy_customizations'
                                 ? 'copy_customizations'
-                                : 'data_import';
-                      selectSection(target);
-                    }}
-                    customModules={customModules}
-                    auditEvents={auditEvents}
-                    onRefreshAudit={onRefreshAudit}
-                    showToast={showToast}
-                    currentUser={currentUser}
-                    initialDetailId={initialDetailId}
-                  />
+                                : 'import'
+                      }
+                      onChangeTab={(tab: DataAdminTab) => {
+                        const target =
+                          tab === 'export'
+                            ? 'data_export'
+                            : tab === 'audit'
+                              ? 'audit'
+                              : tab === 'recycle_bin'
+                                ? 'recycle_bin'
+                                : tab === 'copy_customizations'
+                                  ? 'copy_customizations'
+                                  : 'data_import';
+                        selectSection(target);
+                      }}
+                      customModules={customModules}
+                      auditEvents={auditEvents}
+                      onRefreshAudit={onRefreshAudit}
+                      showToast={showToast}
+                      currentUser={currentUser}
+                      initialDetailId={initialDetailId}
+                    />
+                  </React.Suspense>
                 )}
               </div>
             </div>

@@ -97,7 +97,14 @@ import {
 } from '@/components/ui/sidebar';
 
 export type ContentWidthMode = 'compact' | 'contained' | 'wide' | 'extra-wide' | 'ultrawide' | 'full' | 'custom';
-import { SidebarCustomizerModal } from '@/components/common/SidebarCustomizerModal';
+import { ChunkLoadFallback } from '@/components/common/ChunkLoadFallback';
+import { LazyEmailComposerHost } from '@/components/common/LazyEmailComposerHost';
+import {
+  getPortalInvoiceTokenFromLocation,
+  getPublicLegalPageFromLocation,
+  type PublicLegalPage,
+} from '@/lib/publicRoutes';
+import type { SubscriptionSnapshot, SubscriptionSubSection } from '@/components/views/SubscriptionView';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Avatar } from '@/components/ui/avatar';
@@ -115,45 +122,91 @@ import {
   type CustomModuleSummary,
   type ModuleNavigationConfig,
 } from '@/lib/modulesConfig';
-import { CustomersView } from '@/components/views/CustomersView';
-import { VendorsView } from '@/components/views/VendorsView';
-import { ProductsView } from '@/components/views/ProductsView';
-import { TasksView } from '@/components/views/TasksView';
-import { ModuleBuilderView } from '@/components/views/ModuleBuilderView';
-import { CustomRecordsView } from '@/components/views/CustomRecordsView';
-import { TemplateBuilderView } from '@/components/views/TemplateBuilderView';
-import { OverviewDashboardView } from '@/components/views/OverviewDashboardView';
-import { InvoicesView } from '@/components/views/InvoicesView';
-import { PaymentsView } from '@/components/views/PaymentsView';
-import { AccountsView } from '@/components/views/AccountsView';
-import { OrdersView } from '@/components/views/OrdersView';
-import { QuotationsView } from '@/components/views/QuotationsView';
-import { ExpensesView } from '@/components/views/ExpensesView';
-import { InventoryView } from '@/components/views/InventoryView';
-import { WorkflowsView } from '@/components/views/WorkflowsView';
-import { CommunicationsView } from '@/components/views/CommunicationsView';
-import { ReportsView } from '@/components/views/ReportsView';
-import { LandingAndAuthView } from '@/components/views/LandingAndAuthView';
-import {
-  getPublicLegalPageFromLocation,
-  PublicLegalPage,
-  PublicLegalView,
-} from '@/components/views/PublicLegalView';
-import {
-  getPortalInvoiceTokenFromLocation,
-  PublicInvoicePortalView,
-} from '@/components/views/PublicInvoicePortalView';
-import { CompanyLogoSettingsView } from '@/components/views/CompanyLogoSettingsView';
-import { SettingsView } from '@/components/views/SettingsView';
-import { SubscriptionView, type SubscriptionSnapshot, type SubscriptionSubSection } from '@/components/views/SubscriptionView';
-import { NotificationsRemindersView } from '@/components/views/NotificationsRemindersView';
+const SidebarCustomizerModal = React.lazy(() =>
+  import('@/components/common/SidebarCustomizerModal').then((m) => ({ default: m.SidebarCustomizerModal }))
+);
+const CustomersView = React.lazy(() =>
+  import('@/components/views/CustomersView').then((m) => ({ default: m.CustomersView }))
+);
+const VendorsView = React.lazy(() =>
+  import('@/components/views/VendorsView').then((m) => ({ default: m.VendorsView }))
+);
+const ProductsView = React.lazy(() =>
+  import('@/components/views/ProductsView').then((m) => ({ default: m.ProductsView }))
+);
+const TasksView = React.lazy(() =>
+  import('@/components/views/TasksView').then((m) => ({ default: m.TasksView }))
+);
+const ModuleBuilderView = React.lazy(() =>
+  import('@/components/views/ModuleBuilderView').then((m) => ({ default: m.ModuleBuilderView }))
+);
+const CustomRecordsView = React.lazy(() =>
+  import('@/components/views/CustomRecordsView').then((m) => ({ default: m.CustomRecordsView }))
+);
+const TemplateBuilderView = React.lazy(() =>
+  import('@/components/views/TemplateBuilderView').then((m) => ({ default: m.TemplateBuilderView }))
+);
+const OverviewDashboardView = React.lazy(() =>
+  import('@/components/views/OverviewDashboardView').then((m) => ({ default: m.OverviewDashboardView }))
+);
+const InvoicesView = React.lazy(() =>
+  import('@/components/views/InvoicesView').then((m) => ({ default: m.InvoicesView }))
+);
+const PaymentsView = React.lazy(() =>
+  import('@/components/views/PaymentsView').then((m) => ({ default: m.PaymentsView }))
+);
+const AccountsView = React.lazy(() =>
+  import('@/components/views/AccountsView').then((m) => ({ default: m.AccountsView }))
+);
+const OrdersView = React.lazy(() =>
+  import('@/components/views/OrdersView').then((m) => ({ default: m.OrdersView }))
+);
+const QuotationsView = React.lazy(() =>
+  import('@/components/views/QuotationsView').then((m) => ({ default: m.QuotationsView }))
+);
+const ExpensesView = React.lazy(() =>
+  import('@/components/views/ExpensesView').then((m) => ({ default: m.ExpensesView }))
+);
+const InventoryView = React.lazy(() =>
+  import('@/components/views/InventoryView').then((m) => ({ default: m.InventoryView }))
+);
+const WorkflowsView = React.lazy(() =>
+  import('@/components/views/WorkflowsView').then((m) => ({ default: m.WorkflowsView }))
+);
+const CommunicationsView = React.lazy(() =>
+  import('@/components/views/CommunicationsView').then((m) => ({ default: m.CommunicationsView }))
+);
+const ReportsView = React.lazy(() =>
+  import('@/components/views/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const LandingAndAuthView = React.lazy(() =>
+  import('@/components/views/LandingAndAuthView').then((m) => ({ default: m.LandingAndAuthView }))
+);
+const PublicLegalView = React.lazy(() =>
+  import('@/components/views/PublicLegalView').then((m) => ({ default: m.PublicLegalView }))
+);
+const PublicInvoicePortalView = React.lazy(() =>
+  import('@/components/views/PublicInvoicePortalView').then((m) => ({ default: m.PublicInvoicePortalView }))
+);
+const SettingsView = React.lazy(() =>
+  import('@/components/views/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const SubscriptionView = React.lazy(() =>
+  import('@/components/views/SubscriptionView').then((m) => ({ default: m.SubscriptionView }))
+);
+const NotificationsRemindersView = React.lazy(() =>
+  import('@/components/views/NotificationsRemindersView').then((m) => ({ default: m.NotificationsRemindersView }))
+);
 import { applyButtonThemes, applyFreezeScreenTheme, SAVE_BUTTON_PRESETS, CANCEL_BUTTON_PRESETS } from '@/lib/theme';
 import { notifySuccess, notifyError, sanitizeErrorMessage } from '@/lib/notify';
 import { GlobalToastHost } from '@/components/common/ToastHost';
-import { QuickReminderDrawer } from '@/components/common/QuickReminderDrawer';
-import { UniversalEmailComposerHost } from '@/components/common/UniversalEmailCompose';
+const QuickReminderDrawer = React.lazy(() =>
+  import('@/components/common/QuickReminderDrawer').then((m) => ({ default: m.QuickReminderDrawer }))
+);
 import { openEmailCompose } from '@/lib/emailCompose';
-import { UserManualModal } from '@/components/common/UserManualModal';
+const UserManualModal = React.lazy(() =>
+  import('@/components/common/UserManualModal').then((m) => ({ default: m.UserManualModal }))
+);
 import {
   NOTIFICATIONS_UPDATED_EVENT,
   OPEN_QUICK_REMINDER_EVENT,
@@ -2676,25 +2729,31 @@ export default function App() {
   });
 
   if (portalInvoiceToken) {
-    return <PublicInvoicePortalView token={portalInvoiceToken} />;
+    return (
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading invoice portal..." />}>
+        <PublicInvoicePortalView token={portalInvoiceToken} />
+      </React.Suspense>
+    );
   }
 
   if (publicLegalPage) {
     return (
-      <PublicLegalView
-        page={publicLegalPage}
-        logoSrc={appLogoSrc}
-        token={token}
-        user={user}
-        googleEnabled={Boolean(oidcConfig?.googleEnabled)}
-        onNavigatePage={navigatePublicLegal}
-        onAccountDeleted={() => {
-          setToken(null);
-          setUser(null);
-          setActiveCompany(null);
-          setCompanies([]);
-        }}
-      />
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading document..." />}>
+        <PublicLegalView
+          page={publicLegalPage}
+          logoSrc={appLogoSrc}
+          token={token}
+          user={user}
+          googleEnabled={Boolean(oidcConfig?.googleEnabled)}
+          onNavigatePage={navigatePublicLegal}
+          onAccountDeleted={() => {
+            setToken(null);
+            setUser(null);
+            setActiveCompany(null);
+            setCompanies([]);
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -2783,31 +2842,33 @@ export default function App() {
   // Render Authentication Screen & Full Marketing Landing Experience (Emerald Ledger default)
   if (!token || !user) {
     return (
-      <LandingAndAuthView
-        theme={theme}
-        setTheme={setTheme}
-        themePreset="emerald"
-        customPrimary="#047857"
-        authMode={authMode}
-        setAuthMode={setAuthMode}
-        handleLogin={handleLogin}
-        handleRegister={handleRegister}
-        regCompany={regCompany}
-        setRegCompany={setRegCompany}
-        regName={regName}
-        setRegName={setRegName}
-        regEmail={regEmail}
-        setRegEmail={setRegEmail}
-        regPassword={regPassword}
-        setRegPassword={setRegPassword}
-        regCurrency={regCurrency}
-        setRegCurrency={setRegCurrency}
-        regError={regError}
-        regBusy={regBusy}
-        oidcConfig={oidcConfig}
-        ssoError={ssoError}
-        onOpenLegalPage={navigatePublicLegal}
-      />
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading sign in..." />}>
+        <LandingAndAuthView
+          theme={theme}
+          setTheme={setTheme}
+          themePreset="emerald"
+          customPrimary="#047857"
+          authMode={authMode}
+          setAuthMode={setAuthMode}
+          handleLogin={handleLogin}
+          handleRegister={handleRegister}
+          regCompany={regCompany}
+          setRegCompany={setRegCompany}
+          regName={regName}
+          setRegName={setRegName}
+          regEmail={regEmail}
+          setRegEmail={setRegEmail}
+          regPassword={regPassword}
+          setRegPassword={setRegPassword}
+          regCurrency={regCurrency}
+          setRegCurrency={setRegCurrency}
+          regError={regError}
+          regBusy={regBusy}
+          oidcConfig={oidcConfig}
+          ssoError={ssoError}
+          onOpenLegalPage={navigatePublicLegal}
+        />
+      </React.Suspense>
     );
   }
 
@@ -3760,6 +3821,7 @@ export default function App() {
           )}
         >
           <ErrorBoundary>
+            <React.Suspense fallback={<ChunkLoadFallback />}>
             {/* TAB: BILLING + CRM OVERVIEW DASHBOARD */}
             {currentTab === 'overview' && (
               <div className="space-y-4">
@@ -4652,34 +4714,39 @@ export default function App() {
                 showToast={showToast}
               />
             )}
+            </React.Suspense>
           </ErrorBoundary>
         </main>
       </div>
 
       {/* Sidebar Live Customization Modal */}
-      <SidebarCustomizerModal
-        open={showSidebarCustomizer}
-        onClose={() => setShowSidebarCustomizer(false)}
-        sidebarStyle={sidebarStyle}
-        setSidebarStyle={setSidebarStyle}
-        sidebarActiveStyle={sidebarActiveStyle}
-        setSidebarActiveStyle={handleSidebarActiveStyleChange}
-        sidebarHoverStyle={sidebarHoverStyle}
-        setSidebarHoverStyle={setSidebarHoverStyle}
-        sidebarHoverColor={sidebarHoverColor}
-        setSidebarHoverColor={setSidebarHoverColor}
-        sidebarIconStyle={sidebarIconStyle}
-        setSidebarIconStyle={setSidebarIconStyle}
-        sidebarWidthPreset={sidebarWidthPreset}
-        setSidebarWidthPreset={setSidebarWidthPreset}
-        sidebarShowGroupLabels={sidebarShowGroupLabels}
-        setSidebarShowGroupLabels={setSidebarShowGroupLabels}
-        sidebarHeaderStyle={sidebarHeaderStyle}
-        setSidebarHeaderStyle={(style) => {
-          setSidebarHeaderStyle(style);
-          localStorage.setItem('app-sidebar-header-style', style);
-        }}
-      />
+      {showSidebarCustomizer && (
+        <React.Suspense fallback={null}>
+          <SidebarCustomizerModal
+            open={showSidebarCustomizer}
+            onClose={() => setShowSidebarCustomizer(false)}
+            sidebarStyle={sidebarStyle}
+            setSidebarStyle={setSidebarStyle}
+            sidebarActiveStyle={sidebarActiveStyle}
+            setSidebarActiveStyle={handleSidebarActiveStyleChange}
+            sidebarHoverStyle={sidebarHoverStyle}
+            setSidebarHoverStyle={setSidebarHoverStyle}
+            sidebarHoverColor={sidebarHoverColor}
+            setSidebarHoverColor={setSidebarHoverColor}
+            sidebarIconStyle={sidebarIconStyle}
+            setSidebarIconStyle={setSidebarIconStyle}
+            sidebarWidthPreset={sidebarWidthPreset}
+            setSidebarWidthPreset={setSidebarWidthPreset}
+            sidebarShowGroupLabels={sidebarShowGroupLabels}
+            setSidebarShowGroupLabels={setSidebarShowGroupLabels}
+            sidebarHeaderStyle={sidebarHeaderStyle}
+            setSidebarHeaderStyle={(style) => {
+              setSidebarHeaderStyle(style);
+              localStorage.setItem('app-sidebar-header-style', style);
+            }}
+          />
+        </React.Suspense>
+      )}
 
       <ConfirmDialog
         open={Boolean(orgToDelete)}
@@ -4944,22 +5011,30 @@ export default function App() {
 
       {token && activeCompany?.id && (
         <>
-          <QuickReminderDrawer
-            open={quickReminderOpen}
-            onOpenChange={setQuickReminderOpen}
-            token={token}
-            companyId={activeCompany.id}
-            initialContext={quickReminderContext}
-            onCreated={(count) => {
-              void loadNotifications();
-              showToast(count > 1 ? `Created ${count} reminders.` : 'Reminder saved.');
-            }}
-          />
-          <UniversalEmailComposerHost token={token} companyId={activeCompany.id} />
+          {quickReminderOpen && (
+            <React.Suspense fallback={null}>
+              <QuickReminderDrawer
+                open={quickReminderOpen}
+                onOpenChange={setQuickReminderOpen}
+                token={token}
+                companyId={activeCompany.id}
+                initialContext={quickReminderContext}
+                onCreated={(count) => {
+                  void loadNotifications();
+                  showToast(count > 1 ? `Created ${count} reminders.` : 'Reminder saved.');
+                }}
+              />
+            </React.Suspense>
+          )}
+          <LazyEmailComposerHost token={token} companyId={activeCompany.id} />
         </>
       )}
 
-      <UserManualModal open={userManualOpen} onClose={() => setUserManualOpen(false)} />
+      {userManualOpen && (
+        <React.Suspense fallback={null}>
+          <UserManualModal open={userManualOpen} onClose={() => setUserManualOpen(false)} />
+        </React.Suspense>
+      )}
     </div>
   );
 }

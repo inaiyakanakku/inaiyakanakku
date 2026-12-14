@@ -59,12 +59,24 @@ import { KanbanBoard, type KanbanColumn, type KanbanTask } from '@/components/ui
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { ViewModeBar, ViewMode, ColumnDefinition } from '@/components/ui/view-mode-bar';
 import { DatePicker } from '@/components/ui/date-picker';
-import { CreateInvoiceView } from './CreateInvoiceView';
-import { InvoiceDetailView } from './InvoiceDetailView';
-import { POSBillingView } from './POSBillingView';
+import { ChunkLoadFallback } from '@/components/common/ChunkLoadFallback';
+
+const CreateInvoiceView = React.lazy(() =>
+  import('./CreateInvoiceView').then((m) => ({ default: m.CreateInvoiceView }))
+);
+const InvoiceDetailView = React.lazy(() =>
+  import('./InvoiceDetailView').then((m) => ({ default: m.InvoiceDetailView }))
+);
+const POSBillingView = React.lazy(() =>
+  import('./POSBillingView').then((m) => ({ default: m.POSBillingView }))
+);
+const InvoicePreviewModal = React.lazy(() =>
+  import('@/components/common/InvoicePreviewModal').then((m) => ({ default: m.InvoicePreviewModal }))
+);
+const DocumentSettingsModal = React.lazy(() =>
+  import('@/components/common/DocumentSettingsModal').then((m) => ({ default: m.DocumentSettingsModal }))
+);
 import { writeCachedInvoiceSequence } from '@/lib/invoiceSequenceCache';
-import { InvoicePreviewModal } from '@/components/common/InvoicePreviewModal';
-import { DocumentSettingsModal } from '@/components/common/DocumentSettingsModal';
 import { ModuleViewsDropdown } from '@/components/common/ModuleViewsDropdown';
 import { ListPaginationBar, usePagination } from '@/components/common/ListPaginationBar';
 import { SavedView, evaluateRecordAgainstCriteria } from '@/lib/savedViews';
@@ -1498,107 +1510,115 @@ export function InvoicesView({
     }
 
     return (
-      <POSBillingView
-        token={token}
-        companyId={companyId}
-        companyName={companyName}
-        baseCurrency={baseCurrency}
-        isGstRegistered={isGstRegistered}
-        onBack={closePosBilling}
-        onSaleCompleted={() => {
-          loadInvoices();
-        }}
-      />
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading Counter Billing..." />}>
+        <POSBillingView
+          token={token}
+          companyId={companyId}
+          companyName={companyName}
+          baseCurrency={baseCurrency}
+          isGstRegistered={isGstRegistered}
+          onBack={closePosBilling}
+          onSaleCompleted={() => {
+            loadInvoices();
+          }}
+        />
+      </React.Suspense>
     );
   }
 
   // If in Create Mode, render the FULL PAGE CreateInvoiceView directly (no modal!)
   if (isCreating) {
     return (
-      <CreateInvoiceView
-        token={token}
-        companyId={companyId}
-        companyName={companyName}
-        baseCurrency={baseCurrency}
-        isGstRegistered={isGstRegistered}
-        onBack={closeCreateInvoice}
-        onCreated={(inv) => {
-          setIsCreating(false);
-          setEditingInvoice(null);
-          if (inv && inv.id) {
-            setSelectedInvoice(inv);
-            if (typeof window !== 'undefined') {
-              const targetId = (inv as any).org_record_id || inv.id;
-              window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading Invoice Editor..." />}>
+        <CreateInvoiceView
+          token={token}
+          companyId={companyId}
+          companyName={companyName}
+          baseCurrency={baseCurrency}
+          isGstRegistered={isGstRegistered}
+          onBack={closeCreateInvoice}
+          onCreated={(inv) => {
+            setIsCreating(false);
+            setEditingInvoice(null);
+            if (inv && inv.id) {
+              setSelectedInvoice(inv);
+              if (typeof window !== 'undefined') {
+                const targetId = (inv as any).org_record_id || inv.id;
+                window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
+              }
+            } else if (typeof window !== 'undefined') {
+              window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
             }
-          } else if (typeof window !== 'undefined') {
-            window.history.replaceState({ tab: 'invoices' }, '', '#/invoices');
-          }
-          loadInvoices();
-        }}
-      />
+            loadInvoices();
+          }}
+        />
+      </React.Suspense>
     );
   }
 
   // Full-page Edit Invoice Mode
   if (editingInvoice) {
     return (
-      <CreateInvoiceView
-        token={token}
-        companyId={companyId}
-        companyName={companyName}
-        baseCurrency={baseCurrency}
-        isGstRegistered={isGstRegistered}
-        initialInvoice={editingInvoice}
-        onBack={closeInvoiceEdit}
-        onBackToList={closeInvoiceDetail}
-        onUpdated={(updatedInv) => {
-          const finalInv = updatedInv || editingInvoice;
-          setEditingInvoice(null);
-          setSelectedInvoice(finalInv);
-          loadInvoices();
-          if (typeof window !== 'undefined') {
-            const targetId = (finalInv as any).org_record_id || finalInv.id;
-            window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
-          }
-        }}
-      />
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading Invoice Editor..." />}>
+        <CreateInvoiceView
+          token={token}
+          companyId={companyId}
+          companyName={companyName}
+          baseCurrency={baseCurrency}
+          isGstRegistered={isGstRegistered}
+          initialInvoice={editingInvoice}
+          onBack={closeInvoiceEdit}
+          onBackToList={closeInvoiceDetail}
+          onUpdated={(updatedInv) => {
+            const finalInv = updatedInv || editingInvoice;
+            setEditingInvoice(null);
+            setSelectedInvoice(finalInv);
+            loadInvoices();
+            if (typeof window !== 'undefined') {
+              const targetId = (finalInv as any).org_record_id || finalInv.id;
+              window.history.replaceState({ tab: 'invoices', invoiceId: targetId }, '', `#/invoices/${targetId}`);
+            }
+          }}
+        />
+      </React.Suspense>
     );
   }
 
   // If an invoice is selected, render the dedicated FULL PAGE InvoiceDetailView (no modal!)
   if (selectedInvoice) {
     return (
-      <InvoiceDetailView
-        token={token}
-        companyId={companyId}
-        invoice={selectedInvoice as any}
-        activeCompany={{ displayName: companyName, baseCurrency }}
-        isGstRegistered={isGstRegistered}
-        onBack={closeInvoiceDetail}
-        onRefreshInvoice={loadInvoices}
-        onEdit={(inv) => openInvoiceEdit(inv as any)}
-        onRecordPayment={(inv) => {
-          handleMarkAsPaid(inv as any);
-        }}
-        onIssueCreditNote={(inv) => {
-          setInvoiceForCreditNote(inv as any);
-          setCreditNoteForm({
-            noteType: 'CREDIT',
-            reason: 'SALES_RETURN',
-            reasonDetails: '',
-            amount: Number(inv.grand_total),
-            notes: '',
-          });
-          closeInvoiceDetail();
-        }}
-        onCancelInvoice={(inv) => {
-          setInvoiceToCancel(inv as any);
-          setCancellationReason('');
-          setCancelError(null);
-          closeInvoiceDetail();
-        }}
-      />
+      <React.Suspense fallback={<ChunkLoadFallback label="Loading Invoice Details..." />}>
+        <InvoiceDetailView
+          token={token}
+          companyId={companyId}
+          invoice={selectedInvoice as any}
+          activeCompany={{ displayName: companyName, baseCurrency }}
+          isGstRegistered={isGstRegistered}
+          onBack={closeInvoiceDetail}
+          onRefreshInvoice={loadInvoices}
+          onEdit={(inv) => openInvoiceEdit(inv as any)}
+          onRecordPayment={(inv) => {
+            handleMarkAsPaid(inv as any);
+          }}
+          onIssueCreditNote={(inv) => {
+            setInvoiceForCreditNote(inv as any);
+            setCreditNoteForm({
+              noteType: 'CREDIT',
+              reason: 'SALES_RETURN',
+              reasonDetails: '',
+              amount: Number(inv.grand_total),
+              notes: '',
+            });
+            closeInvoiceDetail();
+          }}
+          onCancelInvoice={(inv) => {
+            setInvoiceToCancel(inv as any);
+            setCancellationReason('');
+            setCancelError(null);
+            closeInvoiceDetail();
+          }}
+        />
+      </React.Suspense>
     );
   }
 
@@ -3098,41 +3118,47 @@ export function InvoicesView({
       )}
       {/* 4. Invoice Preview Modal (Screenshot 1) */}
       {previewInvoice && (
-        <InvoicePreviewModal
-          isOpen={Boolean(previewInvoice)}
-          onClose={closePreviewModal}
-          invoice={previewInvoice}
-          templateId={previewTemplateId}
-          companyName={companyName}
-          token={token}
-          companyId={companyId}
-          isGstRegistered={isGstRegistered}
-          onEdit={(inv) => {
-            closePreviewModal();
-            openInvoiceDetail(inv);
-          }}
-          onOpenSettings={() => setIsDocumentSettingsOpen(true)}
-        />
+        <React.Suspense fallback={null}>
+          <InvoicePreviewModal
+            isOpen={Boolean(previewInvoice)}
+            onClose={closePreviewModal}
+            invoice={previewInvoice}
+            templateId={previewTemplateId}
+            companyName={companyName}
+            token={token}
+            companyId={companyId}
+            isGstRegistered={isGstRegistered}
+            onEdit={(inv) => {
+              closePreviewModal();
+              openInvoiceDetail(inv);
+            }}
+            onOpenSettings={() => setIsDocumentSettingsOpen(true)}
+          />
+        </React.Suspense>
       )}
 
       {/* 5. Document & Download Formula Settings Modal */}
-      <DocumentSettingsModal
-        isOpen={isDocumentSettingsOpen}
-        onClose={() => setIsDocumentSettingsOpen(false)}
-        token={token}
-        companyId={companyId}
-        companyName={companyName}
-        sampleInvoice={
-          invoices[0]
-            ? {
-                invoiceNumber: invoices[0].invoice_number,
-                customerName: invoices[0].customer_name,
-                issueDate: invoices[0].issue_date,
-                grandTotal: invoices[0].grand_total,
-              }
-            : undefined
-        }
-      />
+      {isDocumentSettingsOpen && (
+        <React.Suspense fallback={null}>
+          <DocumentSettingsModal
+            isOpen={isDocumentSettingsOpen}
+            onClose={() => setIsDocumentSettingsOpen(false)}
+            token={token}
+            companyId={companyId}
+            companyName={companyName}
+            sampleInvoice={
+              invoices[0]
+                ? {
+                    invoiceNumber: invoices[0].invoice_number,
+                    customerName: invoices[0].customer_name,
+                    issueDate: invoices[0].issue_date,
+                    grandTotal: invoices[0].grand_total,
+                  }
+                : undefined
+            }
+          />
+        </React.Suspense>
+      )}
 
       {/* 6. Floating Bulk Action Bar (Prompt: Check box by selecting he is able to do Bulk update, Bulk delete and bulk mark as paid, etc) */}
       {selectedInvoiceIds.size > 0 && (

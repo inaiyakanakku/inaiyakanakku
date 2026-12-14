@@ -48,34 +48,45 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            if (id.includes('recharts') || id.includes('d3-')) {
-              return 'vendor-charts';
-            }
-            if (id.includes('jspdf') || id.includes('html2canvas-pro')) {
-              return 'vendor-pdf';
-            }
-            return undefined;
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('/react/') || id.includes('/react-dom/') || id.includes('/scheduler/')) {
+            return 'vendor-react';
           }
-          if (id.includes('src/components/views/RichDocumentEditor')) {
-            return 'rich-document-editor';
+          if (id.includes('@radix-ui/')) {
+            return 'vendor-radix';
           }
-          if (id.includes('src/components/views/ModuleBuilderView') || id.includes('src/components/views/LayoutCustomizationView')) {
-            return 'module-builder';
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
           }
-          if (id.includes('src/components/views/SettingsView') || id.includes('src/components/views/CompanyLogoSettingsView') || id.includes('src/components/views/SalesPersonsSettingsView')) {
-            return 'settings-view';
+          if (id.includes('@tiptap/') || id.includes('prosemirror-')) {
+            return 'vendor-editor';
           }
-          if (id.includes('src/components/views/InvoicesView') || id.includes('src/components/views/CreateInvoiceView') || id.includes('src/components/views/InvoiceDetailView')) {
-            return 'invoices-view';
+          if (id.includes('recharts') || id.includes('/d3-') || id.includes('victory-vendor')) {
+            return 'vendor-charts';
           }
-          if (id.includes('src/components/views/ReportsView')) {
-            return 'reports-view';
+          if (id.includes('jspdf')) {
+            return 'vendor-jspdf';
           }
+          if (id.includes('html2canvas-pro')) {
+            return 'vendor-html2canvas';
+          }
+          if (id.includes('canvg') || id.includes('dompurify') || id.includes('rgbcolor') || id.includes('stackblur-canvas')) {
+            return 'vendor-pdf-helpers';
+          }
+          if (id.includes('/xlsx/')) {
+            return 'vendor-xlsx';
+          }
+          if (id.includes('framer-motion')) {
+            return 'vendor-motion';
+          }
+          if (id.includes('@tanstack/react-table')) {
+            return 'vendor-table';
+          }
+          return undefined;
         },
       },
     },
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 600,
   },
   preview: {
     port: 5174,

@@ -1,5 +1,4 @@
-import html2canvas from 'html2canvas-pro';
-import { jsPDF } from 'jspdf';
+// `html2canvas-pro` and `jspdf` are lazy-loaded only when fallback canvas PDF rendering runs.
 
 export interface ClientPdfRenderOptions {
   pageSize?: string;
@@ -1280,6 +1279,7 @@ async function canvasToPdfBlob(
   widthMm: number,
   heightMm: number
 ): Promise<Blob> {
+  const { jsPDF } = await import('jspdf');
   const imgData = canvas.toDataURL('image/png', 0.98);
   const pdf = new jsPDF({
     orientation: widthMm > heightMm ? 'landscape' : 'portrait',
@@ -1347,6 +1347,7 @@ export async function renderElementToPdfBlob(
       await (document as any).fonts.ready.catch(() => {});
     }
     restoreWatermarks = normalizeWatermarksForCanvasCapture(element);
+    const { default: html2canvas } = await import('html2canvas-pro');
     const canvas = await html2canvas(element, {
       scale: 2,
       useCORS: true,
@@ -1426,6 +1427,7 @@ export async function renderHtmlSnapshotToPdfBlob(
         const scrollH = Math.max(targetEl.scrollHeight || 0, iBody.scrollHeight || 0, 1122);
         iframe.style.height = `${scrollH}px`;
 
+        const { default: html2canvas } = await import('html2canvas-pro');
         const canvas = await html2canvas(targetEl, {
           scale: 2,
           useCORS: true,
@@ -1470,6 +1472,7 @@ export async function renderHtmlSnapshotToPdfBlob(
       await (document as any).fonts.ready.catch(() => {});
     }
     restoreWatermarks = normalizeWatermarksForCanvasCapture(hostDiv);
+    const { default: html2canvas } = await import('html2canvas-pro');
     const canvas = await html2canvas(hostDiv, {
       scale: 2,
       useCORS: true,

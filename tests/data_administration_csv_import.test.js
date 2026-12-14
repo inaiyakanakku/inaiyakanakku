@@ -111,9 +111,9 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(customMapping.notes).toBe('Notes');
   });
 
-  it('parses XLSX workbooks (including multi-sheet workbooks) and auto-maps columns', () => {
-    const sampleBytes = buildSampleXlsxForModule('CUSTOMERS', SYSTEM_IMPORT_FIELDS.CUSTOMERS, 'Customers');
-    const parsedSample = parseSpreadsheetBuffer(sampleBytes);
+  it('parses XLSX workbooks (including multi-sheet workbooks) and auto-maps columns', async () => {
+    const sampleBytes = await buildSampleXlsxForModule('CUSTOMERS', SYSTEM_IMPORT_FIELDS.CUSTOMERS, 'Customers');
+    const parsedSample = await parseSpreadsheetBuffer(sampleBytes);
     expect(parsedSample.rows).toHaveLength(1);
     expect(parsedSample.rows[0]['Customer / Trade Name']).toBe('Green Valley Organics');
 
@@ -135,7 +135,7 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
       'Accounts'
     );
     const multiOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-    const sheet2 = parseSpreadsheetBuffer(new Uint8Array(multiOut), 'Accounts');
+    const sheet2 = await parseSpreadsheetBuffer(new Uint8Array(multiOut), 'Accounts');
     expect(sheet2.sheetNames).toEqual(['Products', 'Accounts']);
     expect(sheet2.activeSheet).toBe('Accounts');
     expect(sheet2.rows[0]['Account Name']).toBe('Axis Operating Bank');
@@ -225,7 +225,7 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(xlsxExpRes.status).toBe(201);
     expect(xlsxExpRes.body.data.format).toBe('XLSX');
     expect(xlsxExpRes.body.data.encoding).toBe('base64');
-    const parsedXlsxExport = parseSpreadsheetBuffer(
+    const parsedXlsxExport = await parseSpreadsheetBuffer(
       new Uint8Array(Buffer.from(xlsxExpRes.body.data.payload, 'base64'))
     );
     const exportedCust = parsedXlsxExport.rows.find((r) => r['Customer Name'] === 'CSV Imported Mart');

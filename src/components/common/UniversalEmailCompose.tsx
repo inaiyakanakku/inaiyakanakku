@@ -1698,12 +1698,21 @@ export function UniversalEmailCompose({
 export function UniversalEmailComposerHost({
   token,
   companyId,
+  initialOptions,
 }: {
   token: string;
   companyId: string;
+  initialOptions?: OpenEmailComposeOptions;
 }) {
-  const [open, setOpen] = React.useState(false);
-  const [composeOptions, setComposeOptions] = React.useState<OpenEmailComposeOptions>({});
+  const [open, setOpen] = React.useState(Boolean(initialOptions));
+  const [composeOptions, setComposeOptions] = React.useState<OpenEmailComposeOptions>(initialOptions || {});
+
+  React.useEffect(() => {
+    if (initialOptions) {
+      setComposeOptions(initialOptions);
+      setOpen(true);
+    }
+  }, [initialOptions]);
 
   React.useEffect(() => {
     const handler = (ev: Event) => {

@@ -219,7 +219,7 @@ export function DataAdministrationSection({
       if (isExcelFileName(file.name)) {
         const buffer = await file.arrayBuffer();
         setWorkbookBuffer(buffer);
-        parsed = parseSpreadsheetBuffer(buffer);
+        parsed = await parseSpreadsheetBuffer(buffer);
       } else {
         setWorkbookBuffer(null);
         parsed = await parseSpreadsheetFile(file);
@@ -246,9 +246,9 @@ export function DataAdministrationSection({
     }
   };
 
-  const handleSheetChange = (nextSheet: string) => {
+  const handleSheetChange = async (nextSheet: string) => {
     if (!workbookBuffer) return;
-    const parsed = parseSpreadsheetBuffer(workbookBuffer, nextSheet);
+    const parsed = await parseSpreadsheetBuffer(workbookBuffer, nextSheet);
     if (parsed.headers.length === 0 || parsed.rows.length === 0) {
       const msg = `Sheet "${nextSheet}" has no header or data rows.`;
       showToast ? showToast(msg, true) : notifyError(msg);
@@ -274,8 +274,8 @@ export function DataAdministrationSection({
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadSampleXlsx = () => {
-    const bytes = buildSampleXlsxForModule(selectedTargetId, targetFields, selectedTargetOption.label);
+  const handleDownloadSampleXlsx = async () => {
+    const bytes = await buildSampleXlsxForModule(selectedTargetId, targetFields, selectedTargetOption.label);
     const blob = new Blob([bytes.buffer as ArrayBuffer], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
