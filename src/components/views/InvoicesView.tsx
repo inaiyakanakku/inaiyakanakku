@@ -1568,6 +1568,7 @@ export function InvoicesView({
     return (
       <React.Suspense fallback={<ChunkLoadFallback label="Loading Invoice Editor..." />}>
         <CreateInvoiceView
+          key={editingInvoice.id}
           token={token}
           companyId={companyId}
           companyName={companyName}
@@ -1577,7 +1578,7 @@ export function InvoicesView({
           onBack={closeInvoiceEdit}
           onBackToList={closeInvoiceDetail}
           onUpdated={(updatedInv) => {
-            const finalInv = updatedInv || editingInvoice;
+            const finalInv = updatedInv ? { ...editingInvoice, ...updatedInv } : editingInvoice;
             setEditingInvoice(null);
             setSelectedInvoice(finalInv);
             loadInvoices();

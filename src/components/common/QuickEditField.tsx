@@ -3,6 +3,7 @@ import { Check, Loader2, Pencil, X } from 'lucide-react';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { DatePicker } from '@/components/ui/date-picker';
+import { formatAppDate } from '@/lib/dateTimeFormat';
 import {
   validateEmailValue,
   validateIsoDateValue,
@@ -40,6 +41,8 @@ function normalizeDraft(value: string | number | null | undefined, type: QuickEd
   if (value === null || value === undefined) return '';
   const raw = String(value);
   if (type === 'date') {
+    const formatted = formatAppDate(raw, 'YYYY-MM-DD');
+    if (formatted) return formatted;
     const match = raw.match(/^(\d{4}-\d{2}-\d{2})/);
     return match ? match[1] : raw;
   }
