@@ -88,6 +88,11 @@ import {
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { appConfirm } from '@/lib/appDialog';
 import { downloadGeneratedDocumentPdf } from '@/lib/clientPdfDownload';
+import {
+  buildUnifiedInvoiceGeneratePayload,
+  fetchFullInvoiceIfIncomplete,
+} from '@/lib/invoiceDocumentPayload';
+import { loadModuleDocumentSettings } from '@/lib/watermarkHelper';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
 import {
@@ -596,20 +601,21 @@ export function InvoicesView({
       .filter(Boolean) as InvoiceColumnConfig[];
   }, [columnOrder, visibleColumns]);
 
-  // Direct download PDF using evaluated formula filename
+  // Direct download PDF unified with Preview & Download flow
   const handleDownloadInvoiceDirectly = async (inv: Invoice) => {
     try {
+      const resolvedInvoice = await fetchFullInvoiceIfIncomplete(inv, token);
       const formula = getSavedFilenameFormula();
       const dateFormat = getSavedDateFormat();
       const computedFilename = evaluateFilenameFormula(
         formula,
         {
-          invoiceNumber: inv.invoice_number,
-          customerName: inv.customer_name,
+          invoiceNumber: resolvedInvoice.invoice_number,
+          customerName: resolvedInvoice.customer_name,
           companyName: companyName,
-          issueDate: inv.issue_date,
-          dueDate: inv.due_date || inv.issue_date,
-          grandTotal: inv.grand_total,
+          issueDate: resolvedInvoice.issue_date,
+          dueDate: resolvedInvoice.due_date || resolvedInvoice.issue_date,
+          grandTotal: resolvedInvoice.grand_total,
         },
         dateFormat
       );
@@ -617,16 +623,17 @@ export function InvoicesView({
       const finalName = `${computedFilename}.pdf`;
 
       const defaultTemplateId = previewTemplateId || availableTemplates.find((t) => t.is_default)?.id;
+      const docSettings = loadModuleDocumentSettings('INVOICES');
       const dlResult = await downloadGeneratedDocumentPdf({
         token,
         filename: computedFilename,
-        generatePayload: {
-          moduleApiName: 'INVOICES',
-          entityId: inv.id,
-          documentNumber: inv.invoice_number,
-          templateId: defaultTemplateId || undefined,
-          ...(isGstRegistered === false ? { company: { gst_enabled: false } } : {}),
-        },
+        generatePayload: buildUnifiedInvoiceGeneratePayload(resolvedInvoice, {
+          moduleApiName: 'invoices',
+          templateId: defaultTemplateId,
+          isGstRegistered,
+          copyTitle: 'ORIGINAL FOR RECIPIENT',
+        }),
+        orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
       });
       if (dlResult.ok) {
         notifySuccess(`Downloaded: ${finalName}`);

@@ -45,6 +45,7 @@ import { InlineError } from '@/components/ui/inline-error';
 import { ProductImageUpload } from '@/components/ui/ProductImageUpload';
 import { BarcodeDisplay } from '@/components/ui/BarcodeDisplay';
 import { DatePicker } from '@/components/ui/date-picker';
+import { formatAppDate } from '@/lib/dateTimeFormat';
 import { getCurrencySymbol } from '@/lib/utils';
 import { matchesCustomerQuery } from '@/lib/customerSearch';
 import { buildSelectUnitOptions, resolveMeasurementTypeFromUnit } from '@/lib/productUnits';
@@ -112,6 +113,13 @@ function getTodayLocalIsoDate(): string {
   const m = String(now.getMonth() + 1).padStart(2, '0');
   const d = String(now.getDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+function toLocalCalendarIsoDate(val: unknown): string {
+  if (!val) return '';
+  const formatted = formatAppDate(val as string | Date | number, 'YYYY-MM-DD');
+  if (formatted) return formatted;
+  return String(val).split('T')[0];
 }
 
 export interface PaymentMethodOption {
@@ -269,21 +277,22 @@ export function CreateInvoiceView({
   const [editableInvoiceNumber, setEditableInvoiceNumber] = useState(() => {
     return initialInvoice?.invoice_number || '';
   });
+  const [invoiceDateEdited, setInvoiceDateEdited] = useState(false);
   const [invoiceDate, setInvoiceDate] = useState(() => {
-    if (initialInvoice?.issue_date) return String(initialInvoice.issue_date).split('T')[0];
-    if (initialInvoice?.invoice_date) return String(initialInvoice.invoice_date).split('T')[0];
-    if (initialInvoice?.created_at) return String(initialInvoice.created_at).split('T')[0];
+    if (initialInvoice?.issue_date) return toLocalCalendarIsoDate(initialInvoice.issue_date);
+    if (initialInvoice?.invoice_date) return toLocalCalendarIsoDate(initialInvoice.invoice_date);
+    if (initialInvoice?.created_at) return toLocalCalendarIsoDate(initialInvoice.created_at);
     return getTodayLocalIsoDate();
   });
   const [dueDateEdited, setDueDateEdited] = useState(() => Boolean(initialInvoice?.due_date));
   const [dueDate, setDueDate] = useState(() => {
-    if (initialInvoice?.due_date) return String(initialInvoice.due_date).split('T')[0];
+    if (initialInvoice?.due_date) return toLocalCalendarIsoDate(initialInvoice.due_date);
     const baseInvoiceDate = initialInvoice?.issue_date
-      ? String(initialInvoice.issue_date).split('T')[0]
+      ? toLocalCalendarIsoDate(initialInvoice.issue_date)
       : initialInvoice?.invoice_date
-      ? String(initialInvoice.invoice_date).split('T')[0]
+      ? toLocalCalendarIsoDate(initialInvoice.invoice_date)
       : initialInvoice?.created_at
-      ? String(initialInvoice.created_at).split('T')[0]
+      ? toLocalCalendarIsoDate(initialInvoice.created_at)
       : getTodayLocalIsoDate();
     return addDaysToIsoDate(baseInvoiceDate, 1);
   });
@@ -559,6 +568,14 @@ export function CreateInvoiceView({
           if (json.data) {
             if (json.data.invoice_number && !invoiceNumberEdited) {
               setEditableInvoiceNumber(json.data.invoice_number);
+            }
+            if ((json.data.issue_date || json.data.invoice_date) && !invoiceDateEdited) {
+              const fetchedDate = toLocalCalendarIsoDate(json.data.issue_date || json.data.invoice_date);
+              if (fetchedDate) setInvoiceDate(fetchedDate);
+            }
+            if (json.data.due_date && !dueDateEdited) {
+              const fetchedDue = toLocalCalendarIsoDate(json.data.due_date);
+              if (fetchedDue) setDueDate(fetchedDue);
             }
             if (json.data.items) {
               const parsed = parseInvoiceItems(json.data.items);
@@ -1788,6 +1805,7 @@ export function CreateInvoiceView({
       customerName: selectedCustomer?.display_name || '',
       customerId: selectedCustomer?.id === 'SHOP_SALES' ? null : (selectedCustomer?.id || null),
       placeOfSupply,
+      issueDate: invoiceDate,
       dueDate,
       salesPerson,
       ...(isEditMode
@@ -2255,6 +2273,7 @@ export function CreateInvoiceView({
                   value={invoiceDate}
                   onChange={(val) => {
                     setInvoiceDate(val);
+                    setInvoiceDateEdited(true);
                     clearFieldError('invoiceDate');
                     if (!initialInvoice && !dueDateEdited && val) {
                       setDueDate(addDaysToIsoDate(val, 1));

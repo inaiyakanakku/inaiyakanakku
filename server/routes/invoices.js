@@ -23,6 +23,27 @@ import {
 } from '../services/invoicePortalService.js';
 import { generateGstEInvoicePayload } from '../services/gstComplianceService.js';
 
+function normalizeIsoDateParam(raw) {
+  if (raw === undefined || raw === null) return { provided: false, value: null, valid: true };
+  const s = String(raw).trim();
+  if (!s) return { provided: true, value: null, valid: true };
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/);
+  if (!match) return { provided: true, value: null, valid: false };
+  const [, yyyy, mm, dd] = match;
+  const year = Number(yyyy);
+  const month = Number(mm);
+  const day = Number(dd);
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  if (
+    dt.getUTCFullYear() !== year ||
+    dt.getUTCMonth() + 1 !== month ||
+    dt.getUTCDate() !== day
+  ) {
+    return { provided: true, value: null, valid: false };
+  }
+  return { provided: true, value: `${yyyy}-${mm}-${dd}`, valid: true };
+}
+
 export function createInvoicesRouter(db, authenticate) {
   const router = express.Router();
   router.use(authenticate);
@@ -258,6 +279,13 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(400).json({ error: { code: 'INVALID_INVOICE', message: 'Customer name is required.' } });
       }
 
+      const issueDateRes = normalizeIsoDateParam(
+        req.body?.issueDate ?? req.body?.issue_date ?? req.body?.invoiceDate
+      );
+      if (!issueDateRes.valid) {
+        return res.status(400).json({ error: { code: 'INVALID_INVOICE_DATE', message: 'Invalid invoice date format. Expected YYYY-MM-DD.' } });
+      }
+
       // Safely resolve customerId across UUID, public_id, org_record_id, 'SHOP_SALES', or name match
       customerId = await resolveCustomerId(companyId, customerId, customerName, db);
 
@@ -354,10 +382,11 @@ export function createInvoicesRouter(db, authenticate) {
           const effectiveQrUrl = qrResolved.qrCodeUrl;
           const effectiveQrData = qrResolved.qrCodeData;
 
-          issueSnapshot = {
+            issueSnapshot = {
             snapshotVersion: '1.0',
             issuedAt: new Date().toISOString(),
             invoiceNumber: allocatedNumber,
+            ...(issueDateRes.value ? { issueDate: issueDateRes.value } : {}),
             placeOfSupply,
             company: {
               id: company.id,
@@ -429,7 +458,7 @@ export function createInvoicesRouter(db, authenticate) {
             eway_bill, einvoice, round_off, extra_discount, tds_applicable, tcs_applicable,
             issue_snapshot, public_id, org_record_id
           ) VALUES (
-            $1, $2, $3, $4, $5, CURRENT_DATE, $6,
+            $1, $2, $3, $4, $5, COALESCE($36::date, CURRENT_DATE), $6,
             $7, $8, $9, $10, $11, $12, $13,
             $14, $15, $16, $17,
             $18, $19, $20, $21, $22,
@@ -474,6 +503,7 @@ export function createInvoicesRouter(db, authenticate) {
             issueSnapshot ? JSON.stringify(issueSnapshot) : null,
             publicId,
             orgRecordId,
+            issueDateRes.value,
           ]
         );
 
@@ -787,6 +817,13 @@ export function createInvoicesRouter(db, authenticate) {
           return res.status(400).json({ error: { code: 'INVALID_INVOICE', message: 'Customer name is required.' } });
         }
 
+        const issueDateRes = normalizeIsoDateParam(
+          req.body?.issueDate ?? req.body?.issue_date ?? req.body?.invoiceDate
+        );
+        if (!issueDateRes.valid) {
+          return res.status(400).json({ error: { code: 'INVALID_INVOICE_DATE', message: 'Invalid invoice date format. Expected YYYY-MM-DD.' } });
+        }
+
         // Fetch existing invoice record
         const existingRes = await db.query(
           `SELECT * FROM invoices WHERE company_id = $1 AND ${lookup.clause};`,
@@ -887,6 +924,7 @@ export function createInvoicesRouter(db, authenticate) {
           snapshotVersion: '1.0',
           updatedAt: new Date().toISOString(),
           invoiceNumber,
+          ...(issueDateRes.value ? { issueDate: issueDateRes.value } : {}),
           placeOfSupply,
           company: {
             id: company.id,
@@ -945,6 +983,7 @@ export function createInvoicesRouter(db, authenticate) {
         const updateResult = await db.query(
           `UPDATE invoices SET
             invoice_number = $34,
+            issue_date = COALESCE($35::date, issue_date),
             customer_id = $3,
             customer_name = $4,
             place_of_supply = $5,
@@ -1014,6 +1053,7 @@ export function createInvoicesRouter(db, authenticate) {
             !!tcsApplicable,
             JSON.stringify(issueSnapshot),
             invoiceNumber,
+            issueDateRes.value,
           ]
         );
 
@@ -1031,8 +1071,13 @@ export function createInvoicesRouter(db, authenticate) {
         return res.status(200).json({ data: serializeRecord(updateResult.rows[0]) });
       }
 
-      // 2. Partial Quick Update (status, notes, dueDate, amountPaid, termsConditions, paymentMode, placeOfSupply)
+      // 2. Partial Quick Update (status, notes, issueDate, dueDate, amountPaid, termsConditions, paymentMode, placeOfSupply)
       const { status, notes, dueDate, amountPaid, termsConditions, paymentMode, placeOfSupply } = req.body || {};
+      const rawIssueDate = req.body?.issueDate ?? req.body?.issue_date ?? req.body?.invoiceDate;
+      const issueDateRes = normalizeIsoDateParam(rawIssueDate);
+      if (issueDateRes.provided && (!issueDateRes.valid || !issueDateRes.value)) {
+        return res.status(400).json({ error: { code: 'INVALID_INVOICE_DATE', message: 'Valid invoice date (YYYY-MM-DD) is required.' } });
+      }
 
       const existingLookup = await db.query(
         `SELECT id, grand_total, status FROM invoices WHERE company_id = $1 AND ${lookup.clause} AND deleted_at IS NULL;`,
@@ -1074,6 +1119,10 @@ export function createInvoicesRouter(db, authenticate) {
       if (dueDate !== undefined) {
         updates.push(`due_date = $${pIdx++}`);
         params.push(dueDate === '' || dueDate === null ? null : dueDate);
+      }
+      if (issueDateRes.provided && issueDateRes.value) {
+        updates.push(`issue_date = $${pIdx++}::date`);
+        params.push(issueDateRes.value);
       }
       if (amountPaid !== undefined) {
         const grand = Math.max(0, Number(existingInv.grand_total || 0));

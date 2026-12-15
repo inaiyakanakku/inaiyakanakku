@@ -45,6 +45,13 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { downloadGeneratedDocumentPdf, sanitizeDocumentHtml } from '@/lib/clientPdfDownload';
+import {
+  buildInvoiceDocumentData,
+  buildUnifiedInvoiceGeneratePayload,
+  fetchFullInvoiceIfIncomplete,
+  normalizeInvoiceForDocument,
+} from '@/lib/invoiceDocumentPayload';
+import { loadModuleDocumentSettings } from '@/lib/watermarkHelper';
 import { numberToWords } from '@/lib/numberToWords';
 import {
   evaluateFilenameFormula,
@@ -424,6 +431,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     const tmplId = templateIdToUse || selectedTemplateId || 'default';
     setLoadingPreview(true);
     try {
+      const resolvedInvoice = await fetchFullInvoiceIfIncomplete(invoice, token);
+      const normalizedDoc = normalizeInvoiceForDocument(resolvedInvoice, { isGstRegistered });
       const res = await fetch(`/api/v1/templates/${tmplId}/preview`, {
         method: 'POST',
         headers: {
@@ -431,9 +440,13 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          entityId: invoice.id,
+          entityId: resolvedInvoice.id,
           moduleApiName: 'invoices',
-          ...(hideGstInTotals ? { data: { document: { totals_mode: 'no-gst' } } } : {}),
+          data: buildInvoiceDocumentData(resolvedInvoice, normalizedDoc, {
+            isGstRegistered,
+            copyTitle: 'ORIGINAL FOR RECIPIENT',
+            hideGstInTotals,
+          }),
         }),
       });
       const json = await res.json();
@@ -758,36 +771,42 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
     }
   }, [activeTab, selectedTemplateId, hideGstInTotals]);
 
-  // 4. Download PDF with chosen template
+  // 4. Download PDF unified with Preview & Download flow
   const handleDownloadInvoice = async () => {
     setDownloadingPdf(true);
     setStatusMessage('Generating PDF with selected template...');
     try {
+      const resolvedInvoice = await fetchFullInvoiceIfIncomplete(invoice, token);
+      if (resolvedInvoice !== invoice) {
+        setInvoice((prev) => ({ ...prev, ...resolvedInvoice }));
+      }
       const formula = getSavedFilenameFormula();
       const dateFormat = getSavedDateFormat();
       const computedFilename = evaluateFilenameFormula(
         formula,
         {
-          invoiceNumber: invoice.invoice_number,
-          customerName: invoice.customer_name,
+          invoiceNumber: resolvedInvoice.invoice_number,
+          customerName: resolvedInvoice.customer_name,
           companyName: activeCompany?.displayName || 'AK ENTERPRISES',
-          issueDate: invoice.issue_date,
-          dueDate: invoice.due_date || undefined,
-          grandTotal: invoice.grand_total,
+          issueDate: resolvedInvoice.issue_date,
+          dueDate: resolvedInvoice.due_date || undefined,
+          grandTotal: resolvedInvoice.grand_total,
         },
         dateFormat
       );
 
+      const docSettings = loadModuleDocumentSettings('INVOICES');
       const dlResult = await downloadGeneratedDocumentPdf({
         token,
         filename: computedFilename,
-        generatePayload: {
-          moduleApiName: 'INVOICES',
-          entityId: invoice.id,
-          documentNumber: invoice.invoice_number,
-          templateId: selectedTemplateId || undefined,
-          ...(hideGstInTotals ? { data: { document: { totals_mode: 'no-gst' } } } : {}),
-        },
+        generatePayload: buildUnifiedInvoiceGeneratePayload(resolvedInvoice, {
+          moduleApiName: 'invoices',
+          templateId: selectedTemplateId,
+          isGstRegistered,
+          copyTitle: 'ORIGINAL FOR RECIPIENT',
+          hideGstInTotals,
+        }),
+        orientation: docSettings?.pdfOrientation === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT',
       });
 
       if (!dlResult.ok) {
@@ -1494,10 +1513,18 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div>
+                <div className="group/quick-row">
                   <span className="text-muted-foreground">Issue Date</span>
-                  <div className="font-semibold text-foreground mt-0.5">
-                    {formatAppDate(invoice.issue_date)}
+                  <div className="mt-0.5">
+                    <QuickEditField
+                      label="Issue Date"
+                      type="date"
+                      clearable={false}
+                      value={invoice.issue_date || ''}
+                      displayValue={formatAppDate(invoice.issue_date)}
+                      displayClassName="font-semibold text-foreground"
+                      onSave={(nextIssue) => handleQuickEditInvoice({ issueDate: nextIssue })}
+                    />
                   </div>
                 </div>
                 <div className="group/quick-row">

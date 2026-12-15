@@ -81,6 +81,7 @@ describe('Edit Invoice Full Page Flow', () => {
     expect(createInvoiceCode).toContain("isEditMode ? 'Update Invoice \\u2192' : 'Save Invoice \\u2192'");
     expect(createInvoiceCode).toContain("const url = isEditMode ? `/api/v1/invoices/${initialInvoice.id}` : '/api/v1/invoices';");
     expect(createInvoiceCode).toContain("const method = isEditMode ? 'PUT' : 'POST';");
+    expect(createInvoiceCode).toContain('issueDate: invoiceDate,');
   });
 
   it('PUT /api/v1/invoices/:id performs full invoice editing with recalculations', async () => {
@@ -90,6 +91,7 @@ describe('Edit Invoice Full Page Flow', () => {
       body: {
         customerName: 'Original Customer',
         placeOfSupply: '33-Tamil Nadu',
+        issueDate: '2026-11-20',
         dueDate: '2026-12-01',
         paymentMode: 'Bank',
         items: [
@@ -103,6 +105,7 @@ describe('Edit Invoice Full Page Flow', () => {
     const created = createRes.body.data;
     const invId = created.id;
     expect(Number(created.grand_total)).toBe(200);
+    expect(new Date(created.issue_date).toISOString().slice(0, 10)).toBe('2026-11-20');
 
     // 2. Full Edit via PUT /api/v1/invoices/:id
     const updateRes = await request(app, 'PUT', `/api/v1/invoices/${invId}`, {
@@ -110,6 +113,7 @@ describe('Edit Invoice Full Page Flow', () => {
       body: {
         customerName: 'Updated Customer Name',
         placeOfSupply: '33-Tamil Nadu',
+        issueDate: '2026-12-10',
         dueDate: '2026-12-15',
         paymentMode: 'UPI',
         items: [
@@ -124,6 +128,8 @@ describe('Edit Invoice Full Page Flow', () => {
     expect(updateRes.status).toBe(200);
     const updated = updateRes.body.data;
     expect(updated.customer_name).toBe('Updated Customer Name');
+    expect(new Date(updated.issue_date).toISOString().slice(0, 10)).toBe('2026-12-10');
+    expect(new Date(updated.due_date).toISOString().slice(0, 10)).toBe('2026-12-15');
     expect(updated.payment_mode).toBe('UPI');
     expect(updated.notes).toBe('Updated operational notes from full editor');
     expect(updated.terms_conditions).toBe('Updated terms and conditions');
@@ -143,7 +149,41 @@ describe('Edit Invoice Full Page Flow', () => {
     });
     expect(getRes.status).toBe(200);
     expect(getRes.body.data.customer_name).toBe('Updated Customer Name');
+    expect(new Date(getRes.body.data.issue_date).toISOString().slice(0, 10)).toBe('2026-12-10');
     expect(getRes.body.data.notes).toBe('Updated operational notes from full editor');
+
+    // 4. Reject invalid issueDate cleanly
+    const badDateRes = await request(app, 'PUT', `/api/v1/invoices/${invId}`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Updated Customer Name',
+        issueDate: '2026-02-30',
+        items: [
+          { productName: 'Thinai Adhirasam 250g', quantity: 1, unitPrice: 100, taxPercent: 0, discountPercent: 0, total: 100 },
+        ],
+      },
+    });
+    expect(badDateRes.status).toBe(400);
+  });
+
+  it('PATCH /api/v1/invoices/:id supports quick partial issueDate updates', async () => {
+    const createRes = await request(app, 'POST', '/api/v1/invoices', {
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: {
+        customerName: 'Quick Issue Date Customer',
+        issueDate: '2026-12-01',
+        items: [{ productName: 'Sample Widget', quantity: 1, unitPrice: 100, total: 100 }],
+      },
+    });
+    expect(createRes.status).toBe(201);
+    const invId = createRes.body.data.id;
+
+    const patchRes = await request(app, 'PATCH', `/api/v1/invoices/${invId}`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: { issueDate: '2026-12-18' },
+    });
+    expect(patchRes.status).toBe(200);
+    expect(new Date(patchRes.body.data.issue_date).toISOString().slice(0, 10)).toBe('2026-12-18');
   });
 
   it('PATCH /api/v1/invoices/:id still supports quick partial status updates for backward compatibility', async () => {
