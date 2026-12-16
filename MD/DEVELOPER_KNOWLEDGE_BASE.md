@@ -8137,3 +8137,16 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Added `normalizeMobileInvoiceForDocument()` and `buildMobileInvoiceDocumentData()` so mobile template preview and PDF download send the normalized tax-inclusive payload alongside `entityId`, and mobile fallback HTML, detail totals cards, and offline optimistic line totals render `(X% GST Incl.)`, full `discount_total`, `Total Amount (Incl. GST)`, `Taxable Total`, and `Grand Total` accurately.
 - **Verification**:
   - Verified with [`org_gst_totals.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/org_gst_totals.test.js), [`unified_invoice_download_and_date.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/unified_invoice_download_and_date.test.ts), `cd mobile && npx tsc --noEmit`, and `npm run build`.
+
+---
+
+## 158. Admin Operations Navigation Heading & Standalone Coupon Manager (`App.tsx`, `CouponManagerView.tsx`, `SubscriptionView.tsx`)
+
+- **Dedicated Sidebar Heading (`ADMIN OPERATIONS`) ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+  - Added `'admin-coupons'` to `AppTab`, mapped `#/admin/coupons`, `#/admin-coupons`, `#/admin-operations`, and `#/coupons` in `ROUTE_TO_TAB`, `TAB_TO_ROUTE`, and `parseRouteFromPath()`.
+  - Added a dedicated sidebar section `<SidebarGroup label="ADMIN OPERATIONS">` with **Coupon Manager** (`navigateToTab('admin-coupons')`) visible strictly when `isCouponAdmin` is true (`inaiyakanakku@gmail.com`).
+  - Removed **Coupon Studio** from the user profile dropdown and **Promo Coupon Studio** from [`SubscriptionView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/SubscriptionView.tsx) so `SubscriptionView` stays focused on customer plans, usage, and checkout.
+- **Standalone Coupon Manager View ([`CouponManagerView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CouponManagerView.tsx))**:
+  - Extracted single-use promo coupon generation (10%–100%), statistics cards, scoped filters, clipboard copy, and revoke actions into `CouponManagerView`, enforcing an explicit **Admin Operations Access Restricted** guard whenever a non-`inaiyakanakku@gmail.com` account attempts to access `#/admin/coupons`.
+- **Verification**:
+  - Verified with [`routing.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/routing.test.js), [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx), [`subscription_and_coupons.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/subscription_and_coupons.test.js), and `npm run build`.

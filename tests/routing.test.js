@@ -212,5 +212,21 @@ describe('Routing, Browser History & Permalinks', () => {
       globalThis.localStorage.clear();
       expect(parseRouteFromLocation()).toEqual({ tab: 'overview', subTab: 'profile' });
     });
+
+    it('parses Admin Operations coupon manager routes and preserves canonical permalink', () => {
+      expect(buildPermalink('admin-coupons')).toBe('#/admin/coupons');
+
+      globalThis.window.location.hash = '#/admin/coupons';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'admin-coupons', subTab: 'profile' });
+
+      globalThis.window.location.hash = '#/admin-coupons';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'admin-coupons', subTab: 'profile' });
+
+      globalThis.window.location.hash = '#/admin-operations';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'admin-coupons', subTab: 'profile' });
+
+      globalThis.window.location.hash = '#/coupons';
+      expect(parseRouteFromLocation()).toEqual({ tab: 'admin-coupons', subTab: 'profile' });
+    });
   });
 });

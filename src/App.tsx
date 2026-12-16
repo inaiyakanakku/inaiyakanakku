@@ -194,6 +194,9 @@ const SettingsView = React.lazy(() =>
 const SubscriptionView = React.lazy(() =>
   import('@/components/views/SubscriptionView').then((m) => ({ default: m.SubscriptionView }))
 );
+const CouponManagerView = React.lazy(() =>
+  import('@/components/views/CouponManagerView').then((m) => ({ default: m.CouponManagerView }))
+);
 const NotificationsRemindersView = React.lazy(() =>
   import('@/components/views/NotificationsRemindersView').then((m) => ({ default: m.NotificationsRemindersView }))
 );
@@ -355,7 +358,8 @@ export type AppTab =
   | 'workflows'
   | 'communications'
   | 'notifications'
-  | 'subscription';
+  | 'subscription'
+  | 'admin-coupons';
 
 export type SettingsSubTab =
   | 'company_details'
@@ -498,7 +502,10 @@ export const ROUTE_TO_TAB: Record<string, { tab: AppTab; subTab?: SettingsSubTab
   billing: { tab: 'subscription' },
   subscription: { tab: 'subscription' },
   subscriptions: { tab: 'subscription' },
-  coupons: { tab: 'subscription' },
+  coupons: { tab: 'admin-coupons' },
+  'admin/coupons': { tab: 'admin-coupons' },
+  'admin-coupons': { tab: 'admin-coupons' },
+  'admin-operations': { tab: 'admin-coupons' },
   'settings/ai': { tab: 'settings', subTab: 'ai' },
   'settings/payment-gateway': { tab: 'settings', subTab: 'payment_gateway' },
   'settings/payment_gateway': { tab: 'settings', subTab: 'payment_gateway' },
@@ -550,6 +557,7 @@ export const TAB_TO_ROUTE: Record<AppTab, string> = {
   communications: '#/communications',
   notifications: '#/notifications',
   subscription: '#/subscription',
+  'admin-coupons': '#/admin/coupons',
   'module-builder': '#/custom-modules',
   'custom-records': '#/custom-records',
   'template-builder': '#/settings/templates',
@@ -744,6 +752,13 @@ export function parseRouteFromPath(pathOrHash: string): ParsedRoute | null {
   // 4b. Customization Transfer: /accept-transfer/:token or /accept-customization-transfer/:token
   if (first === 'accept-transfer' || first === 'accept-customization-transfer') {
     return { tab: 'settings', subTab: 'copy_customizations', detailId: parts[1] };
+  }
+
+  if (first === 'admin' || first === 'admin-coupons' || first === 'admin-operations') {
+    const sub = parts[1]?.toLowerCase();
+    if (!sub || sub === 'coupons' || sub === 'coupon-manager') {
+      return { tab: 'admin-coupons', subTab: 'profile' };
+    }
   }
 
   // 5. Standard modules: /invoices/create, /invoices/:id/edit, /invoices/:id/delete, /customers/...
@@ -1100,6 +1115,9 @@ export default function App() {
   const [showSidebarCustomizer, setShowSidebarCustomizer] = useState<boolean>(false);
   const [subscriptionSnapshot, setSubscriptionSnapshot] = useState<SubscriptionSnapshot | null>(null);
   const [subscriptionInitialSection, setSubscriptionInitialSection] = useState<SubscriptionSubSection>('plans');
+  const isCouponAdmin = Boolean(
+    subscriptionSnapshot?.isCouponAdmin || user?.email?.trim().toLowerCase() === 'inaiyakanakku@gmail.com'
+  );
   const [loading, setLoading] = useState(false);
 
   // Sync hover style with active style whenever active style is updated
@@ -3026,6 +3044,24 @@ export default function App() {
           </span>
         </SidebarItem>
       </SidebarGroup>
+
+      {/* Fixed Group 4: Admin Operations (strictly restricted to inaiyakanakku@gmail.com) */}
+      {isCouponAdmin && (
+        <SidebarGroup label="ADMIN OPERATIONS">
+          <SidebarItem
+            icon={<Ticket className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />}
+            active={currentTab === 'admin-coupons'}
+            href={buildPermalink('admin-coupons')}
+            onClick={(e?: React.MouseEvent) => {
+              e?.preventDefault();
+              navigateToTab('admin-coupons');
+              setMobileSidebarOpen(false);
+            }}
+          >
+            Coupon Manager
+          </SidebarItem>
+        </SidebarGroup>
+      )}
     </>
   );
 
@@ -3774,25 +3810,6 @@ export default function App() {
                       <BookOpen className="h-3.5 w-3.5 text-muted-foreground" />
                       <span>User Manual</span>
                     </button>
-                    {(subscriptionSnapshot?.isCouponAdmin || user?.email?.toLowerCase() === 'inaiyakanakku@gmail.com') && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSubscriptionInitialSection('coupons');
-                          navigateToTab('subscription');
-                          setUserMenuOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs text-foreground hover:bg-accent text-left whitespace-nowrap cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Ticket className="h-3.5 w-3.5 text-primary shrink-0" />
-                          <span>Coupon Studio</span>
-                        </span>
-                        <span className="shrink-0 whitespace-nowrap rounded-full bg-primary/10 text-primary px-2 py-0.5 text-[10px] font-semibold leading-none">
-                          Admin
-                        </span>
-                      </button>
-                    )}
                     <div className="h-px bg-border my-1" />
                     <button
                       type="button"
@@ -4701,7 +4718,7 @@ export default function App() {
               />
             )}
 
-            {/* Subscription Plans, Checkout & Promo Coupon Studio */}
+            {/* Subscription Plans & Checkout */}
             {currentTab === 'subscription' && activeCompany && token && (
               <SubscriptionView
                 token={token}
@@ -4711,6 +4728,18 @@ export default function App() {
                 initialSnapshot={subscriptionSnapshot}
                 onBackToOverview={() => navigateToTab('overview')}
                 onSubscriptionChanged={(nextSnap) => setSubscriptionSnapshot(nextSnap)}
+                showToast={showToast}
+              />
+            )}
+
+            {/* Admin Operations: Coupon Manager (inaiyakanakku@gmail.com only) */}
+            {currentTab === 'admin-coupons' && activeCompany && token && (
+              <CouponManagerView
+                token={token}
+                companyId={activeCompany.id}
+                userEmail={user?.email}
+                isCouponAdmin={isCouponAdmin}
+                onBackToOverview={() => navigateToTab('overview')}
                 showToast={showToast}
               />
             )}

@@ -10,6 +10,7 @@ import { RecycleBinPanel } from '../src/components/views/settings/RecycleBinPane
 import { GlobalToastHost } from '../src/components/common/ToastHost';
 import { PublicInvoicePortalView } from '../src/components/views/PublicInvoicePortalView';
 import { AuditTimelinePanel } from '../src/components/views/settings/AuditTimelinePanel';
+import { CouponManagerView } from '../src/components/views/CouponManagerView';
 import { notifyError, notifySuccess } from '../src/lib/notify';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -465,6 +466,66 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
       });
     }
 
+    expect(fetchSpy.mock.calls.length).toBe(1);
+  });
+
+  it('7b. CouponManagerView restricts access for non-admin users and stays mount-stable for inaiyakanakku@gmail.com', async () => {
+    const fetchSpy = vi.fn(() =>
+      makeJsonResponse({
+        data: {
+          coupons: [],
+          stats: { total: 0, active: 0, expired: 0, revoked: 0 },
+        },
+      })
+    );
+    vi.stubGlobal('fetch', fetchSpy);
+
+    // Non-admin email should not fetch coupons and must display restriction notice
+    await act(async () => {
+      root.render(
+        <CouponManagerView
+          token="tok-1"
+          companyId="comp-1"
+          userEmail="customer@example.com"
+          showToast={() => {}}
+        />
+      );
+      await flushMicrotasks();
+    });
+    expect(fetchSpy.mock.calls.length).toBe(0);
+    expect(container.textContent).toContain('Admin Operations Access Restricted');
+
+    // Authorized admin email should load once cleanly across parent callback re-renders
+    let forceParentRender!: () => void;
+    function AdminHarness() {
+      const [, setTick] = useState(0);
+      forceParentRender = () => setTick((t) => t + 1);
+      return (
+        <CouponManagerView
+          token="tok-1"
+          companyId="comp-1"
+          userEmail="inaiyakanakku@gmail.com"
+          isCouponAdmin
+          onBackToOverview={() => {}}
+          showToast={() => {}}
+        />
+      );
+    }
+
+    await act(async () => {
+      root.render(<AdminHarness />);
+      await flushMicrotasks();
+    });
+    expect(fetchSpy.mock.calls.length).toBe(1);
+    expect(container.textContent).toContain('Admin Operations');
+    expect(container.textContent).toContain('Coupon Manager');
+
+    for (let i = 0; i < 3; i += 1) {
+      await act(async () => {
+        forceParentRender();
+        await flushMicrotasks();
+      });
+    }
     expect(fetchSpy.mock.calls.length).toBe(1);
   });
 });
