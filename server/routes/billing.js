@@ -527,6 +527,18 @@ export function createBillingRouter(db, authenticate) {
           discountAmountInr = validated.pricing.discountAmountInr;
         }
 
+        const cashfreeActive = getCashfreeConfig().configured;
+        if (
+          finalAmountInr > 0 &&
+          planId !== 'starter' &&
+          (cashfreeActive || process.env.NODE_ENV === 'production')
+        ) {
+          const err = new Error('Paid subscription upgrades must be completed through Cashfree Checkout verification.');
+          err.code = 'PAYMENT_GATEWAY_REQUIRED';
+          err.statusCode = 400;
+          throw err;
+        }
+
         const effectiveMethod =
           planId === 'starter'
             ? 'FREE_DOWNGRADE'

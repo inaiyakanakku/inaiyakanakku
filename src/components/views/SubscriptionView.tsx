@@ -1379,7 +1379,7 @@ export function SubscriptionView({
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {checkoutPreview?.payment?.cashfree?.enabled && (
+                    {checkoutPreview?.payment?.cashfree?.enabled ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -1399,45 +1399,48 @@ export function SubscriptionView({
                           <div className="text-[10px] text-muted-foreground">Instant automated verification &amp; activation</div>
                         </div>
                       </button>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            paymentMethodManualRef.current = true;
+                            setPaymentMethod('UPI');
+                          }}
+                          className={cn(
+                            'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
+                            paymentMethod === 'UPI'
+                              ? 'border-primary bg-primary/[0.05] text-foreground'
+                              : 'border-border text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          <QrCode className="w-4 h-4 text-primary shrink-0" />
+                          <div>
+                            <div className="text-xs font-bold">UPI QR + UTR Reference</div>
+                            <div className="text-[10px] text-muted-foreground">GPay, PhonePe, Paytm, BHIM</div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            paymentMethodManualRef.current = true;
+                            setPaymentMethod('TEST_CONFIRMATION');
+                          }}
+                          className={cn(
+                            'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
+                            paymentMethod === 'TEST_CONFIRMATION'
+                              ? 'border-primary bg-primary/[0.05] text-foreground'
+                              : 'border-border text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                          <div>
+                            <div className="text-xs font-bold">Test Payment Confirmation</div>
+                            <div className="text-[10px] text-muted-foreground">Instant sandbox verification</div>
+                          </div>
+                        </button>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        paymentMethodManualRef.current = true;
-                        setPaymentMethod('UPI');
-                      }}
-                      className={cn(
-                        'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
-                        paymentMethod === 'UPI'
-                          ? 'border-primary bg-primary/[0.05] text-foreground'
-                          : 'border-border text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <QrCode className="w-4 h-4 text-primary shrink-0" />
-                      <div>
-                        <div className="text-xs font-bold">UPI QR + UTR Reference</div>
-                        <div className="text-[10px] text-muted-foreground">GPay, PhonePe, Paytm, BHIM</div>
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        paymentMethodManualRef.current = true;
-                        setPaymentMethod('TEST_CONFIRMATION');
-                      }}
-                      className={cn(
-                        'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
-                        paymentMethod === 'TEST_CONFIRMATION'
-                          ? 'border-primary bg-primary/[0.05] text-foreground'
-                          : 'border-border text-muted-foreground hover:text-foreground'
-                      )}
-                    >
-                      <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <div>
-                        <div className="text-xs font-bold">Test Payment Confirmation</div>
-                        <div className="text-[10px] text-muted-foreground">Instant sandbox verification</div>
-                      </div>
-                    </button>
                   </div>
 
                   {paymentMethod === 'CASHFREE' && checkoutPreview?.payment?.cashfree?.enabled && (

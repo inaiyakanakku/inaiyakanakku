@@ -4,7 +4,7 @@ import http from 'http';
 import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
-import { setCashfreeClientFactoryForTest } from '../server/services/cashfreeService.js';
+import { resolvePublicBaseUrl, setCashfreeClientFactoryForTest } from '../server/services/cashfreeService.js';
 
 let db;
 let app;
@@ -324,5 +324,64 @@ describe('Cashfree Payment Gateway Integration (Subscriptions, Portal & Webhooks
       [akmCompanyId, orderId]
     );
     expect(payCountAfter.rows[0].cnt).toBe(1);
+  });
+
+  it('enforces paid-upgrade gateway requirement, 5-minute webhook replay window, and safe base URL resolution', async () => {
+    // 1. Direct /api/v1/billing/upgrade must reject paid upgrades when Cashfree is configured
+    const bypassTry = await apiFetch('/api/v1/billing/upgrade', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: { planId: 'enterprise', billingCycle: 'ANNUAL', paymentMethod: 'TEST_CONFIRMATION' },
+    });
+    expect(bypassTry.status).toBe(400);
+    expect(bypassTry.body.error.code).toBe('PAYMENT_GATEWAY_REQUIRED');
+
+    // Free starter downgrade still works directly
+    const starterRes = await apiFetch('/api/v1/billing/upgrade', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${ownerToken}` },
+      body: { planId: 'starter', billingCycle: 'ANNUAL', paymentMethod: 'FREE_DOWNGRADE' },
+    });
+    expect(starterRes.status).toBe(200);
+
+    // 2. Stale webhook timestamp (> 5 minutes old) is rejected even with valid HMAC signature
+    const stalePayload = JSON.stringify({
+      type: 'PAYMENT_FAILED_WEBHOOK',
+      data: { order: { order_id: 'CFINV-STALE-1' } },
+    });
+    const staleTs = String(Date.now() - 10 * 60 * 1000);
+    const staleSig = signCashfreeWebhook(stalePayload, staleTs, process.env.CASHFREE_SECRET_KEY);
+    const staleRes = await apiFetch('/api/v1/payments/cashfree/webhook', {
+      method: 'POST',
+      headers: {
+        'x-webhook-timestamp': staleTs,
+        'x-webhook-signature': staleSig,
+      },
+      body: stalePayload,
+    });
+    expect(staleRes.status).toBe(401);
+    expect(staleRes.body.error.code).toBe('EXPIRED_WEBHOOK_TIMESTAMP');
+
+    // 3. Spoofed X-Forwarded-Host / Host cannot poison return_url or notify_url when APP_URL is unset
+    const prevAppUrl = process.env.APP_URL;
+    const prevVercelUrl = process.env.VERCEL_URL;
+    const prevVercelProd = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    delete process.env.APP_URL;
+    delete process.env.VERCEL_URL;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    try {
+      const safeBase = resolvePublicBaseUrl({
+        headers: {
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'evil-attacker.example',
+          host: 'evil-attacker.example',
+        },
+      });
+      expect(safeBase).toBe('https://www.inaiyakanakku.com');
+    } finally {
+      if (prevAppUrl !== undefined) process.env.APP_URL = prevAppUrl;
+      if (prevVercelUrl !== undefined) process.env.VERCEL_URL = prevVercelUrl;
+      if (prevVercelProd !== undefined) process.env.VERCEL_PROJECT_PRODUCTION_URL = prevVercelProd;
+    }
   });
 });

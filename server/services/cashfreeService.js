@@ -91,13 +91,25 @@ export function sanitizeCashfreeId(rawId, fallback = 'cust_inaiya') {
 export function resolvePublicBaseUrl(req) {
   const configured = String(process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (configured) return configured;
+  const vercelProdHost = String(process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL || '').trim();
+  if (vercelProdHost) {
+    return `https://${vercelProdHost.replace(/^https?:\/\//i, '').replace(/\/+$/, '')}`;
+  }
   const proto = String(req?.headers?.['x-forwarded-proto'] || req?.protocol || 'https')
     .split(',')[0]
     .trim();
   const host = String(req?.headers?.['x-forwarded-host'] || req?.headers?.host || 'localhost:3000')
     .split(',')[0]
     .trim();
-  return `${proto}://${host}`.replace(/\/+$/, '');
+  const candidate = `${proto}://${host}`.replace(/\/+$/, '');
+  const allowed = String(process.env.CORS_ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean);
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(candidate) || allowed.includes(candidate.toLowerCase())) {
+    return candidate;
+  }
+  return 'https://www.inaiyakanakku.com';
 }
 
 function formatCashfreeApiError(err, fallbackMessage) {
@@ -175,6 +187,18 @@ export function verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, 
     const err = new Error('Missing Cashfree webhook signature headers or raw body.');
     err.statusCode = 401;
     err.code = 'MISSING_WEBHOOK_SIGNATURE';
+    throw err;
+  }
+
+  const numericTs = /^\d+$/.test(cleanTs) ? Number(cleanTs) : Date.parse(cleanTs);
+  const eventMs =
+    Number.isFinite(numericTs) && /^\d+$/.test(cleanTs) && numericTs < 1e12
+      ? numericTs * 1000
+      : numericTs;
+  if (!Number.isFinite(eventMs) || Math.abs(Date.now() - eventMs) > 5 * 60 * 1000) {
+    const err = new Error('Cashfree webhook timestamp is missing, invalid, or outside the 5-minute replay window.');
+    err.statusCode = 401;
+    err.code = 'EXPIRED_WEBHOOK_TIMESTAMP';
     throw err;
   }
 

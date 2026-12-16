@@ -5,6 +5,7 @@
 > [!IMPORTANT]
 > **Strict Local-First & Explicit Push Policy**:
 > - All code modifications, bug fixes, UI enhancements, and local commits must remain strictly in the **local Git repository**.
+> - **Commit Locally Upon Completion**: Whenever a change is completed and verified, stage and create a local commit immediately so work is cleanly saved locally.
 > - **NEVER run `git push` automatically** upon completing a task or running tests.
 > - Only push commits to the remote repository when the user explicitly commands to push (e.g., *"push the changes"*, *"push to repo"*, *"push it"*).
 > - **Default Push Target**: Whenever the user explicitly commands to push, push `main` to `inaiyakanakku` (`https://github.com/inaiyakanakku/inaiyakanakku.git`).
