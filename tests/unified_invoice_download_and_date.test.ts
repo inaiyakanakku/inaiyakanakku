@@ -6,6 +6,10 @@ import {
   buildUnifiedInvoiceGeneratePayload,
   normalizeInvoiceForDocument,
 } from '../src/lib/invoiceDocumentPayload.js';
+import {
+  buildMobileInvoiceDocumentData,
+  normalizeMobileInvoiceForDocument,
+} from '../mobile/src/utils/invoiceDocumentPayload.ts';
 import { compileTemplateHtml } from '../server/services/documentEngine.js';
 
 describe('Unified Invoice Preview & Download Payload', () => {
@@ -116,5 +120,27 @@ describe('Unified Invoice Preview & Download Payload', () => {
       { isGstRegistered: true }
     );
     expect(docData.document.gross_total_incl_gst).toBe('750.00');
+  });
+
+  it('normalizes mobile invoice preview, PDF download, and fallback HTML without double GST', () => {
+    const mobileNormalized = normalizeMobileInvoiceForDocument(sampleInclusiveInvoice);
+    expect(mobileNormalized.hasTaxInclusiveItems).toBe(true);
+    expect(mobileNormalized.grossTotalInclGstAmount).toBe(750);
+    expect(mobileNormalized.totalDiscount).toBe(187.5);
+    expect(mobileNormalized.subtotalAmount).toBe(535.72);
+    expect(mobileNormalized.effectiveTaxTotal).toBe(26.78);
+    expect(mobileNormalized.grandTotal).toBe(563);
+
+    const mobileDocData = buildMobileInvoiceDocumentData(sampleInclusiveInvoice);
+    expect(mobileDocData.document.gross_total_incl_gst).toBe('750.00');
+    expect(mobileDocData.document.has_tax_inclusive_items).toBe('true');
+    expect(mobileDocData.lines.every((l) => l.is_tax_inclusive === true)).toBe(true);
+
+    const mobileScreenCode = fs.readFileSync(
+      path.resolve(__dirname, '../mobile/src/screens/InvoicesScreen.tsx'),
+      'utf8'
+    );
+    expect(mobileScreenCode).toContain('buildMobileInvoiceDocumentData');
+    expect(mobileScreenCode).toContain('normalizeMobileInvoiceForDocument');
   });
 });

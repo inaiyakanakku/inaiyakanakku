@@ -8,6 +8,8 @@ import {
   escapeHtml,
   compileTemplateHtml,
   computeChecksum,
+  computeDbInvoiceDocumentSummary,
+  formatInvoiceLinesForDocument,
   generatePdfResult,
   inlineHtmlAssetsForPdf,
   numberToWords,
@@ -15,6 +17,7 @@ import {
   sanitizeDocumentHtml,
   generateServerWatermarkHtml,
 } from '../services/documentEngine.js';
+import { resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import { hydrateTemplateRecord } from '../services/templateContentStorage.js';
 
 export function createDocumentsRouter(db, authenticate) {
@@ -289,6 +292,9 @@ export function createDocumentsRouter(db, authenticate) {
                 rawItems = itmRes.rows || [];
               }
               dbItems = Array.isArray(rawItems) ? rawItems : [];
+              if (dbItems.length > 0) {
+                dbItems = await resolveItemsTaxInclusivity(db, companyId, dbItems);
+              }
             }
           }
         } catch (e) {
@@ -343,44 +349,11 @@ export function createDocumentsRouter(db, authenticate) {
         sigImageUrl = `data:image/svg+xml;base64,${Buffer.from(rawSvg).toString('base64')}`;
       }
 
-      // Formatted line items
-      const formattedLines = dbItems.map((it, idx) => {
-        const pName = it.product_name || it.productName || it.item_name || it.description || it.name || `Item ${idx + 1}`;
-        const desc = it.description && it.description !== pName ? it.description : '';
-        const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
-        const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
-        const uom = it.uom || it.unit || 'PCS';
-        const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : 0)));
-        const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
-        const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
-        const discStr = formatLineDiscount(
-          it.discount,
-          it.discountPercent ?? it.discount_percent,
-          it.discountAmount ?? it.discount_amount,
-          (Number(price) || 0) * (Number(qty) || 1)
-        );
-        const taxAmt = it.tax_amount !== undefined
-          ? Number(it.tax_amount).toFixed(2)
-          : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));
-        const total = it.line_total !== undefined
-          ? it.line_total
-          : (it.lineTotal !== undefined ? it.lineTotal : (it.total !== undefined ? it.total : (it.taxable_amount || it.taxableValue || it.amount || 0)));
-        const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
-
-        return {
-          item_number: idx + 1,
-          product_name: pName,
-          description: desc,
-          hsn_code: hsn,
-          quantity: qty,
-          uom,
-          unit_price: rateStr,
-          tax_rate: String(taxRate),
-          discount: discStr,
-          tax_amount: taxAmt,
-          line_total: totalStr,
-        };
-      });
+      // Formatted line items (preserving is_tax_inclusive & discount breakdown)
+      const formattedLines = formatInvoiceLinesForDocument(dbItems);
+      const dbSummary = dbInvoice
+        ? computeDbInvoiceDocumentSummary(dbInvoice, dbItems, { orgGstEnabled })
+        : null;
 
       const requestDoc = (data && data.document) || {};
       const requestInv = (data && data.invoices) || {};
@@ -504,7 +477,13 @@ export function createDocumentsRouter(db, authenticate) {
       const discountTotalStr = discountNum.toFixed(2);
       const grossTotal = (requestDoc.gross_total !== undefined && Number(requestDoc.gross_total) > 0)
         ? Number(requestDoc.gross_total).toFixed(2)
-        : (calcLineGrossSum > 0 ? calcLineGrossSum : (Number(subtotal) + discountNum)).toFixed(2);
+        : (dbSummary?.docData?.gross_total || (calcLineGrossSum > 0 ? calcLineGrossSum : (Number(subtotal) + discountNum)).toFixed(2));
+      const hasTaxInclusiveItemsFlag = requestDoc.has_tax_inclusive_items !== undefined
+        ? String(requestDoc.has_tax_inclusive_items)
+        : (dbSummary?.docData?.has_tax_inclusive_items || (effectiveLines.some((it) => Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive)) ? 'true' : 'false'));
+      const grossTotalInclGst = (requestDoc.gross_total_incl_gst !== undefined && Number(requestDoc.gross_total_incl_gst) > 0)
+        ? Number(requestDoc.gross_total_incl_gst).toFixed(2)
+        : (dbSummary?.docData?.gross_total_incl_gst || '');
 
       const calcTotalItems = requestDoc.total_items
         ? String(requestDoc.total_items)
@@ -591,6 +570,8 @@ export function createDocumentsRouter(db, authenticate) {
           payment_due_date: dueDate,
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
           gross_total: grossTotal,
+          ...(grossTotalInclGst ? { gross_total_incl_gst: grossTotalInclGst } : {}),
+          has_tax_inclusive_items: hasTaxInclusiveItemsFlag,
           subtotal,
           taxable_total: subtotal,
           tax_total: taxTotal,
@@ -644,6 +625,8 @@ export function createDocumentsRouter(db, authenticate) {
           due_date: dueDate,
           place_of_supply: dbInvoice?.place_of_supply || '33 - Tamil Nadu',
           gross_total: grossTotal,
+          ...(grossTotalInclGst ? { gross_total_incl_gst: grossTotalInclGst } : {}),
+          has_tax_inclusive_items: hasTaxInclusiveItemsFlag,
           subtotal,
           taxable_total: subtotal,
           tax_total: taxTotal,

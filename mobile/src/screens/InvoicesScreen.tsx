@@ -43,6 +43,11 @@ import {
 } from '../offline/syncEngine';
 import { formatMoney, formatShortDate, useAppTheme } from '../theme';
 import {
+  buildMobileInvoiceDocumentData,
+  normalizeMobileInvoiceForDocument,
+  parseMobileInvoiceItems,
+} from '../utils/invoiceDocumentPayload';
+import {
   CustomerFormModal,
   DropdownButton,
   GST_RATES,
@@ -80,20 +85,6 @@ type InvoiceSubModal =
   | 'productForm';
 
 const STATUS_FILTERS = ['ALL', 'ISSUED', 'PAID', 'PARTIALLY_PAID', 'OVERDUE', 'CANCELLED'] as const;
-
-function parseItems(inv: any): any[] {
-  const raw = inv?.issue_snapshot?.items ?? inv?.items ?? [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
 
 function getCustomerLabel(c: any): string {
   return c?.display_name || c?.legal_name || c?.name || 'Customer';
@@ -313,33 +304,30 @@ export function InvoicesScreen({
 
   const buildFallbackInvoiceHtml = useCallback(() => {
     const inv = detailInvoice || {};
-    const items = parseItems(inv);
+    const summary = normalizeMobileInvoiceForDocument(inv);
     const esc = (v: any) =>
       String(v ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-    const rowsHtml = items
+    const rowsHtml = summary.normalizedItems
       .map(
-        (it: any, i: number) => `
+        (it, i) => `
           <tr>
             <td>${i + 1}</td>
-            <td><strong>${esc(it.productName || it.product_name || it.name || 'Item')}</strong></td>
-            <td style="text-align:right">${esc(it.quantity ?? 1)} ${esc(it.unit || 'PCS')}</td>
-            <td style="text-align:right">${esc(formatMoney(it.unitPrice ?? it.unit_price ?? 0, currency))}</td>
-            <td style="text-align:right">${esc(it.taxPercent ?? it.taxRate ?? it.tax_rate ?? 0)}%</td>
-            <td style="text-align:right"><strong>${esc(
-              formatMoney(
-                it.lineTotal ??
-                  it.line_total ??
-                  Number(it.quantity || 1) * Number(it.unitPrice ?? it.unit_price ?? 0),
-                currency
-              )
-            )}</strong></td>
+            <td><strong>${esc(it.name)}</strong></td>
+            <td style="text-align:right">${esc(it.qty)} ${esc(it.unit)}</td>
+            <td style="text-align:right">${esc(formatMoney(it.rate, currency))}</td>
+            <td style="text-align:right">${esc(it.taxRate)}%${it.isTaxInclusive && it.taxRate > 0 ? ' (Incl.)' : ''}</td>
+            <td style="text-align:right"><strong>${esc(formatMoney(it.lineTotal, currency))}</strong></td>
           </tr>`
       )
       .join('');
+    const roundOffStr =
+      summary.roundOffAmount !== 0
+        ? `<div><span>Round Off</span><strong>${summary.roundOffAmount >= 0 ? '+' : '-'}${esc(formatMoney(Math.abs(summary.roundOffAmount), currency))}</strong></div>`
+        : '';
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -362,9 +350,9 @@ export function InvoicesScreen({
   <div class="head">
     <div>
       <div class="brand">${esc(company.displayName || company.legalName)}</div>
-      <div class="meta">Bill To: <strong>${esc(inv.customer_name || '')}</strong></div>
-      ${inv.customer_phone ? `<div class="meta">Phone: ${esc(inv.customer_phone)}</div>` : ''}
-      ${inv.customer_gstin ? `<div class="meta">GSTIN: ${esc(inv.customer_gstin)}</div>` : ''}
+      <div class="meta">Bill To: <strong>${esc(summary.customerName)}</strong></div>
+      ${summary.customerPhone ? `<div class="meta">Phone: ${esc(summary.customerPhone)}</div>` : ''}
+      ${summary.customerGstin ? `<div class="meta">GSTIN: ${esc(summary.customerGstin)}</div>` : ''}
     </div>
     <div>
       <div class="invTitle">TAX INVOICE</div>
@@ -387,16 +375,22 @@ export function InvoicesScreen({
     <tbody>${rowsHtml}</tbody>
   </table>
   <div class="totals">
-    <div><span>Subtotal</span><strong>${esc(formatMoney(inv.subtotal ?? 0, currency))}</strong></div>
     ${
-      Number(inv.extra_discount || 0) > 0
-        ? `<div><span>Overall Discount</span><strong>-${esc(formatMoney(inv.extra_discount, currency))}</strong></div>`
+      summary.hasTaxInclusiveItems
+        ? `<div><span>Total Amount (Incl. GST)</span><strong>${esc(formatMoney(summary.grossTotalInclGstAmount, currency))}</strong></div>`
         : ''
     }
-    <div><span>Tax Total</span><strong>${esc(formatMoney(inv.tax_total ?? 0, currency))}</strong></div>
-    <div class="grand"><span>Grand Total</span><span>${esc(formatMoney(inv.grand_total ?? 0, currency))}</span></div>
-    <div><span>Amount Paid</span><strong>${esc(formatMoney(inv.amount_paid ?? 0, currency))}</strong></div>
-    <div><span>Balance Due</span><strong>${esc(formatMoney(inv.balance_due ?? 0, currency))}</strong></div>
+    ${
+      summary.totalDiscount > 0
+        ? `<div><span>Discount</span><strong>-${esc(formatMoney(summary.totalDiscount, currency))}</strong></div>`
+        : ''
+    }
+    <div><span>${summary.hasTaxInclusiveItems ? 'Taxable Total' : 'Subtotal'}</span><strong>${esc(formatMoney(summary.subtotalAmount, currency))}</strong></div>
+    <div><span>Tax Total</span><strong>${esc(formatMoney(summary.effectiveTaxTotal, currency))}</strong></div>
+    ${roundOffStr}
+    <div class="grand"><span>Grand Total</span><span>${esc(formatMoney(summary.grandTotal, currency))}</span></div>
+    <div><span>Amount Paid</span><strong>${esc(formatMoney(summary.amountPaidAmount, currency))}</strong></div>
+    <div><span>Balance Due</span><strong>${esc(formatMoney(summary.netAmountPayable, currency))}</strong></div>
   </div>
 </body>
 </html>`;
@@ -405,6 +399,9 @@ export function InvoicesScreen({
   const fetchRenderedInvoiceHtml = useCallback(
     async (tmplId?: string) => {
       if (!detailInvoice?.id) throw new Error('Invoice not loaded');
+      if (isTempOfflineId(detailInvoice.id) || detailInvoice.__offlinePending) {
+        return buildFallbackInvoiceHtml();
+      }
       const targetId = tmplId || selectedTemplateId || 'default';
       try {
         const data = await apiRequest<{ html?: string; rendered_html?: string }>(
@@ -414,6 +411,7 @@ export function InvoicesScreen({
             body: JSON.stringify({
               entityId: detailInvoice.id,
               moduleApiName: 'invoices',
+              data: buildMobileInvoiceDocumentData(detailInvoice),
             }),
           }
         );
@@ -427,7 +425,7 @@ export function InvoicesScreen({
       }
       return buildFallbackInvoiceHtml();
     },
-    [detailInvoice?.id, selectedTemplateId, templates.length, prepareTemplateHtml, buildFallbackInvoiceHtml]
+    [detailInvoice, selectedTemplateId, templates.length, prepareTemplateHtml, buildFallbackInvoiceHtml]
   );
 
   const handleOpenPreview = async (tmplIdOverride?: string) => {
@@ -686,24 +684,33 @@ export function InvoicesScreen({
         due_date: new Date().toISOString().slice(0, 10),
         subtotal: Math.round(subtotalPreview * 100) / 100,
         tax_total: Math.round(taxPreview * 100) / 100,
+        discount_total: extraDiscountAmount,
+        extra_discount: extraDiscountAmount,
         discount_amount: unappliedDiscount,
         grand_total: grandTotalPreview,
         amount_paid: paidAmt,
         balance_due: Math.max(0, grandTotalPreview - paidAmt),
         status: provisionalStatus,
         notes: notesInput.trim() || null,
-        items: draftItemsPreview.map((it, idx) => ({
-          id: `${tempId}_item_${idx}`,
-          product_id: it.productId || null,
-          description: it.productName,
-          product_name: it.productName,
-          unit: it.unit || 'PCS',
-          quantity: it.quantity,
-          unit_price: it.unitPrice,
-          tax_rate: it.taxRate,
-          is_tax_inclusive: Boolean(it.isTaxInclusive),
-          line_total: Math.round(it.quantity * it.unitPrice * 100) / 100,
-        })),
+        items: draftItemsPreview.map((it, idx) => {
+          const gross = it.quantity * it.unitPrice;
+          const lineTotal =
+            it.isTaxInclusive || it.taxRate <= 0
+              ? Math.round(gross * 100) / 100
+              : Math.round(gross * (1 + it.taxRate / 100) * 100) / 100;
+          return {
+            id: `${tempId}_item_${idx}`,
+            product_id: it.productId || null,
+            description: it.productName,
+            product_name: it.productName,
+            unit: it.unit || 'PCS',
+            quantity: it.quantity,
+            unit_price: it.unitPrice,
+            tax_rate: it.taxRate,
+            is_tax_inclusive: Boolean(it.isTaxInclusive),
+            line_total: lineTotal,
+          };
+        }),
       };
 
       const res = await mutateWithOfflineQueue<any>({
@@ -917,7 +924,8 @@ export function InvoicesScreen({
     );
   });
 
-  const detailItems = detailInvoice ? parseItems(detailInvoice) : [];
+  const detailItems = detailInvoice ? parseMobileInvoiceItems(detailInvoice) : [];
+  const detailSummary = detailInvoice ? normalizeMobileInvoiceForDocument(detailInvoice) : null;
 
   const customerPickerOptions: PickerOption[] = customers.map((c) => {
     const details = [c.phone, c.billing_city, c.gstin ? `GSTIN ${c.gstin}` : '']
@@ -1249,31 +1257,28 @@ export function InvoicesScreen({
                 <Text style={[styles.sectionHeading, { color: colors.text }]}>
                   Line Items ({detailItems.length})
                 </Text>
-                {detailItems.length === 0 ? (
+                {detailSummary && detailSummary.normalizedItems.length === 0 ? (
                   <Text style={[styles.metaSmall, { color: colors.muted }]}>
                     No itemized lines recorded.
                   </Text>
                 ) : (
-                  detailItems.map((it: any, idx: number) => (
+                  (detailSummary?.normalizedItems || []).map((it, idx) => (
                     <View key={idx} style={[styles.itemLine, { borderTopColor: colors.divider }]}>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.itemLineName, { color: colors.text }]}>
-                          {it.productName || it.product_name || it.name || 'Item'}
+                          {it.name}
                         </Text>
                         <Text style={[styles.metaSmall, { color: colors.muted }]}>
-                          Qty {it.quantity} × {formatMoney(it.unitPrice ?? it.unit_price ?? 0, currency)}
-                          {Number(it.taxPercent ?? it.taxRate ?? it.tax_rate ?? 0) > 0
-                            ? ` (+${it.taxPercent ?? it.taxRate ?? it.tax_rate}% GST)`
+                          Qty {it.qty} × {formatMoney(it.rate, currency)}
+                          {it.taxRate > 0
+                            ? it.isTaxInclusive
+                              ? ` (${it.taxRate}% GST Incl.)`
+                              : ` (+${it.taxRate}% GST)`
                             : ''}
                         </Text>
                       </View>
                       <Text style={[styles.itemLineAmt, { color: colors.text }]}>
-                        {formatMoney(
-                          it.lineTotal ??
-                            it.line_total ??
-                            Number(it.quantity || 1) * Number(it.unitPrice ?? it.unit_price ?? 0),
-                          currency
-                        )}
+                        {formatMoney(it.lineTotal, currency)}
                       </Text>
                     </View>
                   ))
@@ -1281,36 +1286,51 @@ export function InvoicesScreen({
               </View>
 
               <View style={[styles.detailCard, { backgroundColor: colors.card, borderColor: colors.border }]}>
-                <DetailRow
-                  label="Subtotal"
-                  value={formatMoney(detailInvoice.subtotal ?? 0, currency)}
-                />
-                {Number(detailInvoice.extra_discount || 0) > 0 && (
+                {detailSummary?.hasTaxInclusiveItems && (
                   <DetailRow
-                    label="Overall Discount"
-                    value={`-${formatMoney(detailInvoice.extra_discount, currency)}`}
+                    label="Total Amount (Incl. GST)"
+                    value={formatMoney(detailSummary.grossTotalInclGstAmount, currency)}
+                  />
+                )}
+                {(detailSummary?.totalDiscount || 0) > 0 && (
+                  <DetailRow
+                    label="Discount"
+                    value={`-${formatMoney(detailSummary!.totalDiscount, currency)}`}
                     color={colors.primary}
                   />
                 )}
                 <DetailRow
-                  label="Tax Total"
-                  value={formatMoney(detailInvoice.tax_total ?? 0, currency)}
+                  label={detailSummary?.hasTaxInclusiveItems ? 'Taxable Total' : 'Subtotal'}
+                  value={formatMoney(detailSummary?.subtotalAmount ?? detailInvoice.subtotal ?? 0, currency)}
                 />
                 <DetailRow
+                  label="Tax Total"
+                  value={formatMoney(detailSummary?.effectiveTaxTotal ?? detailInvoice.tax_total ?? 0, currency)}
+                />
+                {(detailSummary?.roundOffAmount || 0) !== 0 && (
+                  <DetailRow
+                    label="Round Off"
+                    value={`${detailSummary!.roundOffAmount >= 0 ? '+' : '-'}${formatMoney(
+                      Math.abs(detailSummary!.roundOffAmount),
+                      currency
+                    )}`}
+                  />
+                )}
+                <DetailRow
                   label="Grand Total"
-                  value={formatMoney(detailInvoice.grand_total ?? 0, currency)}
+                  value={formatMoney(detailSummary?.grandTotal ?? detailInvoice.grand_total ?? 0, currency)}
                   bold
                 />
                 <DetailRow
                   label="Amount Paid"
-                  value={formatMoney(detailInvoice.amount_paid ?? 0, currency)}
+                  value={formatMoney(detailSummary?.amountPaidAmount ?? detailInvoice.amount_paid ?? 0, currency)}
                   color={colors.primary}
                 />
                 <DetailRow
                   label="Balance Due"
-                  value={formatMoney(detailInvoice.balance_due ?? 0, currency)}
+                  value={formatMoney(detailSummary?.netAmountPayable ?? detailInvoice.balance_due ?? 0, currency)}
                   bold
-                  color={Number(detailInvoice.balance_due || 0) > 0 ? colors.warning : colors.primary}
+                  color={(detailSummary?.netAmountPayable ?? Number(detailInvoice.balance_due || 0)) > 0 ? colors.warning : colors.primary}
                 />
               </View>
 

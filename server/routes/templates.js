@@ -14,6 +14,8 @@ import {
   escapeHtml,
   compileTemplateHtml,
   computeChecksum,
+  computeDbInvoiceDocumentSummary,
+  formatInvoiceLinesForDocument,
   getMergeFieldsForModule,
   numberToWords,
   formatLineDiscount,
@@ -24,6 +26,7 @@ import {
   getObjectFromR2,
   isAllowedR2PublicUrl,
 } from '../services/objectStorage.js';
+import { resolveItemsTaxInclusivity } from '../services/taxEngine.js';
 import {
   saveTemplateContentToR2,
   hydrateTemplateRecord,
@@ -846,6 +849,21 @@ export function createTemplatesRouter(db, authenticate) {
       let payloadData = req.body.data || {};
       const entityId = req.body.entityId || req.body.recordId;
 
+      // Fetch company profile early so entity hydration and sample context share GST status
+      const compRes = await db.query(
+        `SELECT c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency,
+                cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
+                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
+                gp.gstin, gp.registration_type
+         FROM companies c
+         LEFT JOIN company_profiles cp ON cp.company_id = c.id
+         LEFT JOIN company_gst_profiles gp ON gp.company_id = c.id
+         WHERE c.id = $1`,
+        [companyId]
+      );
+      const companyProfile = compRes.rows[0] || {};
+      const orgGstEnabled = companyProfile.registration_type !== 'UNREGISTERED';
+
       // Demonstration sample data fallback
       const defaultSampleLines = [
         {
@@ -950,150 +968,21 @@ export function createTemplatesRouter(db, authenticate) {
               rawItems = itemsRes.rows || [];
             }
 
+            if (Array.isArray(rawItems) && rawItems.length > 0) {
+              rawItems = await resolveItemsTaxInclusivity(db, companyId, rawItems);
+            }
+
             const itemsSource = Array.isArray(rawItems) && rawItems.length > 0 ? rawItems : defaultSampleLines;
-            const formattedLines = itemsSource.map((it, idx) => {
-              const pName = it.product_name || it.productName || it.item_name || it.description || it.name || `Item ${idx + 1}`;
-              const desc = it.description && it.description !== pName ? it.description : '';
-              const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
-              const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
-              const uom = it.uom || it.unit || 'PCS';
-              const price = it.unit_price !== undefined ? it.unit_price : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : (it.selling_price ?? it.sellingPrice ?? 0))));
-              const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
-              const rawSellingPrice = it.selling_price !== undefined ? it.selling_price : (it.sellingPrice !== undefined ? it.sellingPrice : price);
-              const sellingPriceStr = isNaN(Number(rawSellingPrice)) ? String(rawSellingPrice) : Number(rawSellingPrice).toFixed(2);
-              const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
-              const discStr = formatLineDiscount(
-                it.discount,
-                it.discountPercent ?? it.discount_percent,
-                it.discountAmount ?? it.discount_amount,
-                (Number(price) || 0) * (Number(qty) || 1)
-              );
-              const taxAmt = it.tax_amount !== undefined
-                ? Number(it.tax_amount).toFixed(2)
-                : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));
-              const total = it.line_total !== undefined
-                ? it.line_total
-                : (it.lineTotal !== undefined ? it.lineTotal : (it.total !== undefined ? it.total : (it.taxable_amount || it.taxableValue || it.amount || 0)));
-              const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
+            const {
+              formattedLines,
+              docData,
+              invoiceData,
+              customerData,
+            } = computeDbInvoiceDocumentSummary(inv, itemsSource, { orgGstEnabled });
 
-              return {
-                item_number: idx + 1,
-                product_name: pName,
-                description: desc,
-                hsn_code: hsn,
-                quantity: qty,
-                uom,
-                unit_price: rateStr,
-                selling_price: sellingPriceStr,
-                tax_rate: String(taxRate),
-                discount: discStr,
-                tax_amount: taxAmt,
-                line_total: totalStr,
-              };
-            });
-
-            const custName = inv.customer_display_name || inv.customer_name || 'Customer';
-            const custAddress = (inv.billing_address || inv.shipping_address || '').trim();
-            const custGstin = (inv.customer_gstin || inv.gstin || '').trim();
-            const custPhone = inv.customer_phone || inv.phone || '';
-            const custEmail = inv.customer_email || inv.email || '';
-            const invNotes = inv.notes || inv.terms_conditions || '';
-            const custNotes = inv.customer_notes || '';
-            const effectiveNotes = invNotes || custNotes || 'Thank you for your business!';
-            const issueDate = inv.issue_date
-              ? (typeof inv.issue_date === 'string' && inv.issue_date.includes('-') && inv.issue_date.length === 10 ? inv.issue_date : new Date(inv.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
-              : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
-            const dueDate = inv.due_date
-              ? (typeof inv.due_date === 'string' && inv.due_date.includes('-') && inv.due_date.length === 10 ? inv.due_date : new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
-              : issueDate;
-            const grandTotalNum = Number(inv.grand_total || inv.total || 0);
-            const amountPaidNum = Number(inv.amount_paid || 0);
-            const balanceDueNum = inv.balance_due !== undefined && inv.balance_due !== null && amountPaidNum > 0
-              ? Number(inv.balance_due)
-              : Math.max(0, grandTotalNum - amountPaidNum);
-            const lineGrossSum = formattedLines.reduce(
-              (acc, it) => acc + ((Number(it.unit_price) || 0) * (Number(it.quantity) || 0)),
-              0
-            );
-            const rawDiscountTotal = Number(inv.discount_total || 0);
-            const rawExtraDiscount = Number(inv.extra_discount || 0);
-            const lineDiscountSum = itemsSource.reduce((acc, it) => {
-              const explicitAmt = Number(it.discountAmount ?? it.discount_amount ?? 0);
-              if (explicitAmt > 0) return acc + explicitAmt;
-              const q = Number(it.quantity ?? it.qty ?? 1) || 0;
-              const p = Number(it.unit_price ?? it.unitPrice ?? it.price ?? it.rate ?? it.selling_price ?? it.sellingPrice ?? 0) || 0;
-              const pct = Number(it.discountPercent ?? it.discount_percent ?? 0) || 0;
-              return acc + (pct > 0 ? Math.round(q * p * (pct / 100) * 100) / 100 : 0);
-            }, 0);
-            const discountTotalNum = rawDiscountTotal > 0
-              ? rawDiscountTotal
-              : Math.round((lineDiscountSum + rawExtraDiscount) * 100) / 100;
-            const grossTotalNum = lineGrossSum > 0
-              ? lineGrossSum
-              : (Number(inv.subtotal || 0) + discountTotalNum);
-
-            const grandTotal = grandTotalNum.toFixed(2);
-            const grossTotal = grossTotalNum.toFixed(2);
-            const amountPaid = amountPaidNum.toFixed(2);
-            const netAmount = balanceDueNum.toFixed(2);
-            const subtotal = Number(inv.subtotal || 0).toFixed(2);
-            const taxTotal = Number(inv.tax_total || 0).toFixed(2);
-            const words = numberToWords(netAmount);
-
-            const docData = {
-              document_number: inv.invoice_number,
-              invoice_number: inv.invoice_number,
-              issue_date: issueDate,
-              due_date: dueDate,
-              place_of_supply: inv.place_of_supply || '33 - Tamil Nadu',
-              gross_total: grossTotal,
-              subtotal,
-              taxable_total: subtotal,
-              tax_total: taxTotal,
-              cgst_total: Number(inv.cgst_total || 0).toFixed(2),
-              sgst_total: Number(inv.sgst_total || 0).toFixed(2),
-              igst_total: Number(inv.igst_total || 0).toFixed(2),
-              round_off: Number(inv.round_off || 0).toFixed(2),
-              total_discount: discountTotalNum.toFixed(2),
-              discount_total: discountTotalNum.toFixed(2),
-              extra_discount: rawExtraDiscount.toFixed(2),
-              amount_paid: amountPaid,
-              already_paid: amountPaid,
-              balance_due: netAmount,
-              net_amount: netAmount,
-              grand_total: grandTotal,
-              amount_payable: netAmount,
-              total: grandTotal,
-              amount_in_words: words,
-              total_items: String(formattedLines.length),
-              total_qty: String(formattedLines.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)),
-              notes: effectiveNotes,
-              terms: inv.terms_conditions || invNotes || '',
-              terms_conditions: inv.terms_conditions || invNotes || '',
-            };
-
-            const invoiceData = {
-              ...docData,
-              invoice_no: inv.invoice_number,
-              number: inv.invoice_number,
-              date: issueDate,
-              payment_due_date: dueDate,
-              customer_notes: custNotes || effectiveNotes,
-              status: inv.status || 'ISSUED',
-            };
-
-            const customerData = {
-              name: custName,
-              customer_name: custName,
-              customer_code: inv.customer_code || '',
-              address: custAddress,
-              billing_address: custAddress,
-              shipping_address: inv.shipping_address || custAddress,
-              phone: custPhone,
-              gstin: custGstin,
-              email: custEmail,
-              notes: custNotes || effectiveNotes,
-            };
+            const callerLines = Array.isArray(payloadData.lines) && payloadData.lines.length > 0
+              ? payloadData.lines
+              : (Array.isArray(payloadData.items) && payloadData.items.length > 0 ? payloadData.items : formattedLines);
 
             payloadData = {
               ...payloadData,
@@ -1102,8 +991,8 @@ export function createTemplatesRouter(db, authenticate) {
               invoice: { ...invoiceData, ...(payloadData.invoice || {}) },
               customers: { ...customerData, ...(payloadData.customers || {}) },
               customer: { ...customerData, ...(payloadData.customer || {}) },
-              lines: formattedLines,
-              items: formattedLines,
+              lines: callerLines,
+              items: callerLines,
             };
           }
         } catch (fetchErr) {
@@ -1172,21 +1061,6 @@ export function createTemplatesRouter(db, authenticate) {
       if (template && template.content_r2_url) {
         template = await hydrateTemplateRecord(template, db);
       }
-
-      // Fetch company profile for tokens
-      const compRes = await db.query(
-        `SELECT c.legal_name, c.display_name, c.country_code, c.timezone, c.base_currency,
-                cp.address_line1, cp.address_line2, cp.city, cp.state_region as state_name,
-                cp.postal_code, cp.contact_phone, cp.contact_email, cp.website, cp.logo_file_id,
-                gp.gstin, gp.registration_type
-         FROM companies c
-         LEFT JOIN company_profiles cp ON cp.company_id = c.id
-         LEFT JOIN company_gst_profiles gp ON gp.company_id = c.id
-         WHERE c.id = $1`,
-        [companyId]
-      );
-      const companyProfile = compRes.rows[0] || {};
-      const orgGstEnabled = companyProfile.registration_type !== 'UNREGISTERED';
 
       // Load company signature asset if configured
       let defaultSig = null;

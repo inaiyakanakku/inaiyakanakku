@@ -259,6 +259,271 @@ export function formatLineDiscount(discountVal, discountPercentVal, discountAmou
  * Converts numbers into standard Indian English words representation.
  * E.g., 744 -> "Seven Hundred And Forty-Four Rupees Only"
  */
+/**
+ * Resolves whether a raw line item should be treated as tax-inclusive.
+ * Honors explicit booleans first and safely infers legacy inclusive rows when
+ * lineTotal matches net price while taxAmt is strictly inside (lineTotal - taxableVal).
+ */
+export function resolveLineTaxInclusiveFlag(item) {
+  if (!item || typeof item !== 'object') return false;
+  const explicit = item.is_tax_inclusive ?? item.isTaxInclusive ?? item.priceInclusive;
+  if (explicit !== undefined && explicit !== null && explicit !== '') {
+    if (typeof explicit === 'string') {
+      const norm = explicit.trim().toLowerCase();
+      return norm === 'true' || norm === '1' || norm === 'yes';
+    }
+    return Boolean(explicit);
+  }
+  const qty = Number(item.quantity ?? item.qty ?? 1) || 0;
+  const unitPrice = Number(
+    item.unit_price ?? item.unitPrice ?? item.price ?? item.rate ?? item.selling_price ?? item.sellingPrice ?? 0
+  ) || 0;
+  const taxRate = Number(item.tax_rate ?? item.taxRate ?? item.gst_rate ?? item.taxPercent ?? 0) || 0;
+  const taxAmt = Number(
+    item.tax_amount ?? item.taxAmount ?? item.total_tax ?? item.totalTax ?? 0
+  ) || 0;
+  const lineTotal = Number(item.line_total ?? item.lineTotal ?? item.total ?? item.amount ?? 0) || 0;
+  const taxableVal = item.taxable_value ?? item.taxableValue ?? item.taxable_amount;
+  if (taxRate > 0 && taxAmt > 0 && lineTotal > 0 && taxableVal !== undefined && taxableVal !== null) {
+    const numTaxable = Number(taxableVal) || 0;
+    const gross = qty * unitPrice;
+    if (
+      numTaxable > 0 &&
+      Math.abs((numTaxable + taxAmt) - lineTotal) <= 0.1 &&
+      Math.abs(lineTotal - numTaxable) > 0.05 &&
+      (gross <= 0 || lineTotal <= gross + 0.05)
+    ) {
+      const expectedTaxable = lineTotal / (1 + taxRate / 100);
+      if (Math.abs(numTaxable - expectedTaxable) <= 0.15 && (gross <= 0 || Math.abs(gross - lineTotal) <= gross * 0.99)) {
+        const discPct = Number(item.discount_percent ?? item.discountPercent ?? 0) || 0;
+        const discAmt = Number(item.discount_amount ?? item.discountAmount ?? 0) || 0;
+        const netBeforeTax = discAmt > 0 ? Math.max(0, gross - discAmt) : gross * (1 - discPct / 100);
+        if (netBeforeTax > 0 && Math.abs(netBeforeTax - lineTotal) <= 0.15 && Math.abs(netBeforeTax - numTaxable) > 0.05) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Normalizes DB/raw invoice line items into template-ready line objects while
+ * preserving is_tax_inclusive, discount fields, and selling_price.
+ */
+export function formatInvoiceLinesForDocument(itemsSource = []) {
+  return (Array.isArray(itemsSource) ? itemsSource : []).map((it, idx) => {
+    const pName = it.product_name || it.productName || it.item_name || it.description || it.name || `Item ${idx + 1}`;
+    const desc = it.description && it.description !== pName ? it.description : '';
+    const hsn = it.hsn_code || it.hsnSac || it.hsn || it.hsn_sac || '-';
+    const qty = it.quantity !== undefined ? it.quantity : (it.qty !== undefined ? it.qty : 1);
+    const uom = it.uom || it.unit || 'PCS';
+    const price = it.unit_price !== undefined
+      ? it.unit_price
+      : (it.unitPrice !== undefined ? it.unitPrice : (it.price !== undefined ? it.price : (it.rate !== undefined ? it.rate : (it.selling_price ?? it.sellingPrice ?? 0))));
+    const rateStr = isNaN(Number(price)) ? String(price) : Number(price).toFixed(2);
+    const rawSellingPrice = it.selling_price !== undefined ? it.selling_price : (it.sellingPrice !== undefined ? it.sellingPrice : price);
+    const sellingPriceStr = isNaN(Number(rawSellingPrice)) ? String(rawSellingPrice) : Number(rawSellingPrice).toFixed(2);
+    const taxRate = it.tax_rate !== undefined ? it.tax_rate : (it.taxRate !== undefined ? it.taxRate : (it.gst_rate !== undefined ? it.gst_rate : (it.taxPercent || 0)));
+    const discPct = Number(it.discountPercent ?? it.discount_percent ?? 0) || 0;
+    const discAmt = Number(it.discountAmount ?? it.discount_amount ?? 0) || 0;
+    const discStr = formatLineDiscount(
+      it.discount,
+      it.discountPercent ?? it.discount_percent,
+      it.discountAmount ?? it.discount_amount,
+      (Number(price) || 0) * (Number(qty) || 1)
+    );
+    const taxAmt = it.tax_amount !== undefined
+      ? Number(it.tax_amount).toFixed(2)
+      : (it.taxAmount !== undefined ? Number(it.taxAmount).toFixed(2) : (it.totalTax !== undefined ? Number(it.totalTax).toFixed(2) : '0.00'));
+    const total = it.line_total !== undefined
+      ? it.line_total
+      : (it.lineTotal !== undefined ? it.lineTotal : (it.total !== undefined ? it.total : (it.taxable_amount || it.taxableValue || it.amount || 0)));
+    const totalStr = isNaN(Number(total)) ? String(total) : Number(total).toFixed(2);
+    const isTaxInclusive = resolveLineTaxInclusiveFlag(it);
+
+    return {
+      item_number: idx + 1,
+      product_name: pName,
+      description: desc,
+      hsn_code: hsn,
+      quantity: qty,
+      uom,
+      unit_price: rateStr,
+      selling_price: sellingPriceStr,
+      tax_rate: String(taxRate),
+      discount: discStr,
+      discount_percent: discPct,
+      discount_amount: discAmt,
+      tax_amount: taxAmt,
+      is_tax_inclusive: isTaxInclusive,
+      line_total: totalStr,
+    };
+  });
+}
+
+/**
+ * Computes consistent document/invoice summary tokens from a persisted DB invoice
+ * row so direct entityId previews (e.g. mobile app) match web payload normalization.
+ */
+export function computeDbInvoiceDocumentSummary(
+  inv,
+  itemsSource = [],
+  { orgGstEnabled = true, hideGstInTotals = false } = {}
+) {
+  let snap = inv?.issue_snapshot;
+  if (typeof snap === 'string') {
+    try { snap = JSON.parse(snap); } catch (_) { snap = null; }
+  }
+  const snapFin = (snap && typeof snap === 'object' && snap.financials) || {};
+  const formattedLines = formatInvoiceLinesForDocument(itemsSource);
+
+  const custName = inv.customer_display_name || inv.customer_name || 'Customer';
+  const custAddress = (inv.billing_address || inv.shipping_address || '').trim();
+  const custGstin = (inv.customer_gstin || inv.gstin || '').trim();
+  const custPhone = inv.customer_phone || inv.phone || '';
+  const custEmail = inv.customer_email || inv.email || '';
+  const invNotes = inv.notes || inv.terms_conditions || '';
+  const custNotes = inv.customer_notes || '';
+  const effectiveNotes = invNotes || custNotes || 'Thank you for your business!';
+  const issueDate = inv.issue_date
+    ? (typeof inv.issue_date === 'string' && inv.issue_date.includes('-') && inv.issue_date.length === 10
+        ? inv.issue_date
+        : new Date(inv.issue_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+    : new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const dueDate = inv.due_date
+    ? (typeof inv.due_date === 'string' && inv.due_date.includes('-') && inv.due_date.length === 10
+        ? inv.due_date
+        : new Date(inv.due_date).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))
+    : issueDate;
+
+  const lineGrossSum = formattedLines.reduce(
+    (acc, it) => acc + ((Number(it.unit_price) || 0) * (Number(it.quantity) || 0)),
+    0
+  );
+  const rawDiscountTotal = Number(inv.discount_total ?? snapFin.totalDiscount ?? 0);
+  const rawExtraDiscount = Number(inv.extra_discount ?? snapFin.extraDiscount ?? 0);
+  const lineDiscountSum = (Array.isArray(itemsSource) ? itemsSource : []).reduce((acc, it) => {
+    const explicitAmt = Number(it.discountAmount ?? it.discount_amount ?? 0);
+    if (explicitAmt > 0) return acc + explicitAmt;
+    const q = Number(it.quantity ?? it.qty ?? 1) || 0;
+    const p = Number(it.unit_price ?? it.unitPrice ?? it.price ?? it.rate ?? it.selling_price ?? it.sellingPrice ?? 0) || 0;
+    const pct = Number(it.discountPercent ?? it.discount_percent ?? 0) || 0;
+    return acc + (pct > 0 ? Math.round(q * p * (pct / 100) * 100) / 100 : 0);
+  }, 0);
+  const discountTotalNum = rawDiscountTotal > 0
+    ? rawDiscountTotal
+    : Math.round((lineDiscountSum + rawExtraDiscount) * 100) / 100;
+  const itemDiscountOnlyNum = lineDiscountSum > 0
+    ? Math.round(lineDiscountSum * 100) / 100
+    : Math.max(0, Math.round((discountTotalNum - rawExtraDiscount) * 100) / 100);
+
+  const rawSubtotalNum = Number(inv.subtotal ?? snapFin.subtotal ?? 0);
+  const rawInvTaxNum = Number(inv.tax_total ?? snapFin.taxTotal ?? 0);
+  const taxTotalNum = orgGstEnabled ? rawInvTaxNum : 0;
+  const cgstNum = orgGstEnabled ? Number(inv.cgst_total ?? snapFin.cgstTotal ?? 0) : 0;
+  const sgstNum = orgGstEnabled ? Number(inv.sgst_total ?? snapFin.sgstTotal ?? 0) : 0;
+  const igstNum = orgGstEnabled ? Number(inv.igst_total ?? snapFin.igstTotal ?? 0) : 0;
+  const roundOffNum = Number(inv.round_off ?? snapFin.roundOff ?? 0);
+
+  const rawGrandWithPossibleTax = Number(inv.grand_total || inv.total || snapFin.grandTotal || 0);
+  const grandTotalNum = (!orgGstEnabled && rawSubtotalNum > 0 && rawInvTaxNum > 0 && Math.abs((rawSubtotalNum + rawInvTaxNum - discountTotalNum) - rawGrandWithPossibleTax) < 1)
+    ? Math.max(0, rawSubtotalNum - discountTotalNum)
+    : rawGrandWithPossibleTax;
+  const amountPaidNum = Math.max(0, Number(inv.amount_paid ?? snapFin.amountPaid ?? 0));
+  const balanceDueNum = Math.max(0, Math.round((grandTotalNum - amountPaidNum) * 100) / 100);
+
+  const grossTotalNum = lineGrossSum > 0
+    ? Math.round(lineGrossSum * 100) / 100
+    : Math.round((rawSubtotalNum + itemDiscountOnlyNum) * 100) / 100;
+
+  const hasTaxInclusiveItems = orgGstEnabled && (
+    Boolean(snapFin.hasTaxInclusiveItems) ||
+    formattedLines.some((it) => Boolean(it.is_tax_inclusive))
+  );
+  const allLinesLackFlag = formattedLines.every((it) => !it.is_tax_inclusive);
+  const derivedGrossInclGst = formattedLines.reduce((sum, it) => {
+    const lineGross = (Number(it.unit_price) || 0) * (Number(it.quantity) || 0);
+    const rate = orgGstEnabled ? (Number(it.tax_rate) || 0) : 0;
+    const treatIncl = Boolean(it.is_tax_inclusive) || (hasTaxInclusiveItems && allLinesLackFlag);
+    return sum + (treatIncl || rate <= 0 ? lineGross : Math.round((lineGross * (1 + rate / 100)) * 100) / 100);
+  }, 0);
+  const grossTotalInclGstNum = Number(snapFin.grossTotalInclGst || 0) > 0
+    ? Number(snapFin.grossTotalInclGst)
+    : (derivedGrossInclGst > 0
+        ? Math.round(derivedGrossInclGst * 100) / 100
+        : Math.max(0, Math.round((rawSubtotalNum + taxTotalNum + discountTotalNum) * 100) / 100));
+
+  const grandTotal = grandTotalNum.toFixed(2);
+  const grossTotal = grossTotalNum.toFixed(2);
+  const grossTotalInclGst = grossTotalInclGstNum.toFixed(2);
+  const amountPaid = amountPaidNum.toFixed(2);
+  const netAmount = balanceDueNum.toFixed(2);
+  const subtotal = rawSubtotalNum.toFixed(2);
+  const taxTotal = taxTotalNum.toFixed(2);
+  const words = numberToWords(netAmount);
+
+  const docData = {
+    document_number: inv.invoice_number,
+    invoice_number: inv.invoice_number,
+    issue_date: issueDate,
+    due_date: dueDate,
+    place_of_supply: inv.place_of_supply || '33 - Tamil Nadu',
+    gross_total: grossTotal,
+    gross_total_incl_gst: grossTotalInclGst,
+    has_tax_inclusive_items: hasTaxInclusiveItems ? 'true' : 'false',
+    ...(hideGstInTotals ? { totals_mode: 'no-gst' } : {}),
+    subtotal,
+    taxable_total: subtotal,
+    tax_total: taxTotal,
+    cgst_total: cgstNum.toFixed(2),
+    sgst_total: sgstNum.toFixed(2),
+    igst_total: igstNum.toFixed(2),
+    round_off: roundOffNum.toFixed(2),
+    total_discount: discountTotalNum.toFixed(2),
+    discount_total: discountTotalNum.toFixed(2),
+    extra_discount: rawExtraDiscount.toFixed(2),
+    amount_paid: amountPaid,
+    already_paid: amountPaid,
+    balance_due: netAmount,
+    net_amount: netAmount,
+    grand_total: grandTotal,
+    amount_payable: netAmount,
+    total: grandTotal,
+    amount_in_words: words,
+    total_items: String(formattedLines.length),
+    total_qty: String(formattedLines.reduce((acc, it) => acc + (Number(it.quantity) || 0), 0)),
+    notes: effectiveNotes,
+    terms: inv.terms_conditions || invNotes || '',
+    terms_conditions: inv.terms_conditions || invNotes || '',
+  };
+
+  const invoiceData = {
+    ...docData,
+    invoice_no: inv.invoice_number,
+    number: inv.invoice_number,
+    date: issueDate,
+    payment_due_date: dueDate,
+    customer_notes: custNotes || effectiveNotes,
+    status: inv.status || 'ISSUED',
+  };
+
+  const customerData = {
+    name: custName,
+    customer_name: custName,
+    customer_code: inv.customer_code || '',
+    address: custAddress,
+    billing_address: custAddress,
+    shipping_address: inv.shipping_address || custAddress,
+    phone: custPhone,
+    gstin: custGstin,
+    email: custEmail,
+    notes: custNotes || effectiveNotes,
+  };
+
+  return { formattedLines, docData, invoiceData, customerData };
+}
+
 export function numberToWords(num) {
   const a = [
     '', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
@@ -1530,6 +1795,11 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
   const hasTaxInclusiveLines =
     ctxLines.some((it) => Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive)) ||
     String(flatDict['document.has_tax_inclusive_items'] || ctx?.document?.hasTaxInclusiveItems || '').toLowerCase() === 'true';
+  const hasAnyExplicitLineInclFlag = ctxLines.some(
+    (it) =>
+      it &&
+      (it.is_tax_inclusive !== undefined || it.isTaxInclusive !== undefined || it.priceInclusive !== undefined)
+  );
 
   const explicitGrossIncl = toNum(
     flatDict['invoices.gross_total_incl_gst'] ||
@@ -1540,7 +1810,8 @@ export function compileTemplateHtml(html, css, dataContext = {}) {
     const q = toNum(it?.quantity ?? it?.qty ?? 1);
     const up = toNum(it?.unit_price ?? it?.unitPrice ?? it?.rate ?? it?.selling_price ?? it?.sellingPrice);
     const lineGross = q * up;
-    const isIncl = Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive);
+    const explicitIncl = Boolean(it?.is_tax_inclusive ?? it?.isTaxInclusive ?? it?.priceInclusive);
+    const isIncl = explicitIncl || (hasTaxInclusiveLines && !hasAnyExplicitLineInclFlag) || resolveLineTaxInclusiveFlag(it);
     const rate = orgGstEnabled ? toNum(it?.tax_rate ?? it?.taxRate ?? it?.taxPercent) : 0;
     return sum + (isIncl || rate <= 0 ? lineGross : Math.round((lineGross * (1 + rate / 100)) * 100) / 100);
   }, 0);

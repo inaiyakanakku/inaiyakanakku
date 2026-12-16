@@ -787,4 +787,124 @@ describe('Organization GST Status — Totals Calculation & Total Section Renderi
     expect(attrCompiled).not.toContain('CGST');
     expect(attrCompiled).not.toContain('SGST');
   });
+
+  it('preserves tax-inclusive gross total without double-applying GST when preview or document generate is called with only entityId (mobile app flow)', async () => {
+    // Switch company back to GST-registered and ensure product + invoice are persisted in DB
+    await db.query(
+      `UPDATE company_gst_profiles SET registration_type = 'REGULAR', gstin = '33BYVPA5417R1ZT' WHERE company_id = $1;`,
+      [companyId]
+    );
+
+    const createInvRes = await request(app, 'POST', '/api/v1/invoices', {
+      headers: {
+        authorization: `Bearer ${ownerToken}`,
+        'x-company-id': companyId,
+      },
+      body: {
+        customerName: 'Mr. Subramaniyan',
+        placeOfSupply: '33-Tamil Nadu',
+        items: [
+          {
+            productName: 'Varagu Thenkuzhal',
+            quantity: 0.5,
+            unit: 'KG',
+            unitPrice: 600,
+            discountPercent: 25,
+            taxRate: 5,
+            isTaxInclusive: true,
+          },
+          {
+            productName: 'Thooyamalli Butter Murukku',
+            quantity: 0.5,
+            unit: 'KG',
+            unitPrice: 600,
+            discountPercent: 25,
+            taxRate: 5,
+            isTaxInclusive: true,
+          },
+          {
+            productName: 'Kambu Mixture',
+            quantity: 0.25,
+            unit: 'KG',
+            unitPrice: 600,
+            discountPercent: 25,
+            taxRate: 5,
+            isTaxInclusive: true,
+          },
+        ],
+      },
+    });
+    expect(createInvRes.status).toBe(201);
+    const createdInv = createInvRes.body.data;
+
+    // Install an inclusive totals-block template matching production template structure
+    await db.query(
+      `UPDATE document_templates
+       SET content_html = $1
+       WHERE id = $2 AND company_id = $3;`,
+      [
+        `<div class="invoice-sheet">
+           <table><tbody>{{#lines}}<tr><td>\${lines.product_name}</td><td>\${lines.unit_price}</td><td>\${lines.line_total}</td></tr>{{/lines}}</tbody></table>
+           <div class="totals-bank-grid">
+             <div class="right-pane">
+               <div class="calc-row"><span>Grand Total</span><span>₹\${document.grand_total}</span></div>
+             </div>
+           </div>
+         </div>`,
+        tmplId,
+        companyId,
+      ]
+    );
+
+    // Simulate mobile app calling preview with ONLY { entityId, moduleApiName: 'invoices' } (no data payload)
+    const previewRes = await request(app, 'POST', `/api/v1/templates/${tmplId}/preview`, {
+      headers: {
+        authorization: `Bearer ${ownerToken}`,
+        'x-company-id': companyId,
+      },
+      body: {
+        entityId: createdInv.id,
+        moduleApiName: 'invoices',
+      },
+    });
+    expect(previewRes.status).toBe(200);
+    const renderedHtml = previewRes.body.data.rendered_html;
+    expect(renderedHtml).toContain('Total Amount');
+    expect(renderedHtml).toContain('₹750.00');
+    expect(renderedHtml).not.toContain('₹787.50');
+    expect(renderedHtml).toContain('Taxable Total');
+    expect(renderedHtml).toContain('₹535.72');
+    expect(renderedHtml).toContain('₹563.00');
+
+    // Simulate /documents/generate called with recordId + documentNumber without client-side data
+    const genRes = await request(app, 'POST', '/api/v1/documents/generate', {
+      headers: {
+        authorization: `Bearer ${ownerToken}`,
+        'x-company-id': companyId,
+      },
+      body: {
+        moduleApiName: 'invoices',
+        recordId: createdInv.id,
+        documentNumber: createdInv.invoice_number,
+        templateId: tmplId,
+        outputFormat: 'HTML',
+      },
+    });
+    expect([200, 201]).toContain(genRes.status);
+    const genDocId = genRes.body.data?.id;
+    expect(genDocId).toBeTruthy();
+    const docSnapRes = await db.query(
+      `SELECT content_snapshot_html, data_snapshot FROM generated_documents WHERE id = $1;`,
+      [genDocId]
+    );
+    const snapHtml = docSnapRes.rows[0]?.content_snapshot_html || '';
+    const snapData = typeof docSnapRes.rows[0]?.data_snapshot === 'string'
+      ? JSON.parse(docSnapRes.rows[0].data_snapshot)
+      : docSnapRes.rows[0]?.data_snapshot;
+    expect(snapHtml).toContain('₹750.00');
+    expect(snapHtml).not.toContain('₹787.50');
+    expect(snapData?.document?.gross_total_incl_gst).toBe('750.00');
+    expect(snapData?.document?.has_tax_inclusive_items).toBe('true');
+    expect(snapData?.lines?.every((l) => l.is_tax_inclusive === true)).toBe(true);
+  });
 });
