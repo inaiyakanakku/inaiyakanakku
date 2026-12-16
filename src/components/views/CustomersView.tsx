@@ -82,6 +82,7 @@ export interface Customer {
   billing_pincode?: string;
   billing_city?: string;
   billing_state?: string;
+  billing_country?: string;
   shipping_address_line1?: string;
   shipping_address_line2?: string;
   shipping_address_line3?: string;
@@ -90,6 +91,7 @@ export interface Customer {
   shipping_pincode?: string;
   shipping_city?: string;
   shipping_state?: string;
+  shipping_country?: string;
   customer_type: 'RETAIL' | 'WHOLESALE';
   default_discount_percent?: number | string;
   gstin?: string;
@@ -98,7 +100,9 @@ export interface Customer {
   gst_registration_status?: string;
   status: 'ACTIVE' | 'ARCHIVED';
   notes?: string;
+  org_record_id?: string;
   created_at: string;
+  updated_at?: string;
 }
 
 interface CustomersViewProps {
@@ -111,18 +115,71 @@ interface CustomersViewProps {
   initialCustomerId?: string;
 }
 
-const CUSTOMER_COLUMNS: ColumnDefinition[] = [
+export const CUSTOMER_COLUMNS: ColumnDefinition[] = [
   { key: 'image', label: 'Photo', defaultVisible: true },
   { key: 'customer_code', label: 'Code', defaultVisible: true },
   { key: 'display_name', label: 'Customer Name', required: true, defaultVisible: true },
+  { key: 'legal_name', label: 'Legal Name', defaultVisible: false },
   { key: 'phone', label: 'Phone', required: true, defaultVisible: true },
   { key: 'email', label: 'Email', defaultVisible: true },
   { key: 'customer_type', label: 'Type', defaultVisible: true },
+  { key: 'default_discount_percent', label: 'Default Discount (%)', defaultVisible: false },
   { key: 'gstin', label: 'GSTIN', defaultVisible: true },
+  { key: 'gst_registration_status', label: 'GST Status', defaultVisible: false },
   { key: 'billing_address', label: 'Billing Address', defaultVisible: false },
+  { key: 'billing_address_line1', label: 'Billing Line 1', defaultVisible: false },
+  { key: 'billing_address_line2', label: 'Billing Line 2', defaultVisible: false },
+  { key: 'billing_city', label: 'Billing City', defaultVisible: false },
+  { key: 'billing_state', label: 'Billing State', defaultVisible: false },
+  { key: 'billing_pincode', label: 'Billing Pincode', defaultVisible: false },
+  { key: 'billing_country', label: 'Billing Country', defaultVisible: false },
+  { key: 'shipping_address', label: 'Shipping Address', defaultVisible: false },
+  { key: 'shipping_address_line1', label: 'Shipping Line 1', defaultVisible: false },
+  { key: 'shipping_address_line2', label: 'Shipping Line 2', defaultVisible: false },
+  { key: 'shipping_city', label: 'Shipping City', defaultVisible: false },
+  { key: 'shipping_state', label: 'Shipping State', defaultVisible: false },
+  { key: 'shipping_pincode', label: 'Shipping Pincode', defaultVisible: false },
+  { key: 'shipping_country', label: 'Shipping Country', defaultVisible: false },
+  { key: 'notes', label: 'Notes', defaultVisible: false },
+  { key: 'created_at', label: 'Created Date', defaultVisible: false },
+  { key: 'updated_at', label: 'Updated Date', defaultVisible: false },
+  { key: 'org_record_id', label: 'Record ID', defaultVisible: false },
   { key: 'status', label: 'Status', defaultVisible: true },
   { key: 'actions', label: 'Actions', required: true, defaultVisible: true },
 ];
+
+const CUSTOMER_COLUMN_META: Record<string, { label: string; headerClass?: string; cellClass?: string }> = {
+  image: { label: 'Photo', headerClass: 'py-3 px-3 w-12 text-center' },
+  customer_code: { label: 'Code', cellClass: 'py-3 px-4 font-mono font-medium text-muted-foreground' },
+  display_name: { label: 'Customer Name' },
+  legal_name: { label: 'Legal Name', cellClass: 'py-3 px-4 text-foreground max-w-[200px] truncate' },
+  phone: { label: 'Phone', cellClass: 'py-3 px-4 font-mono text-foreground' },
+  email: { label: 'Email', cellClass: 'py-3 px-4 text-muted-foreground' },
+  customer_type: { label: 'Type' },
+  default_discount_percent: { label: 'Default Discount (%)', headerClass: 'py-3 px-4 text-right' },
+  gstin: { label: 'GSTIN', cellClass: 'py-3 px-4 font-mono text-[11px] text-foreground' },
+  gst_registration_status: { label: 'GST Status' },
+  billing_address: { label: 'Billing Address', cellClass: 'py-3 px-4 text-muted-foreground max-w-xs truncate' },
+  billing_address_line1: { label: 'Billing Line 1', cellClass: 'py-3 px-4 text-muted-foreground max-w-[200px] truncate' },
+  billing_address_line2: { label: 'Billing Line 2', cellClass: 'py-3 px-4 text-muted-foreground max-w-[200px] truncate' },
+  billing_city: { label: 'Billing City', cellClass: 'py-3 px-4 text-foreground' },
+  billing_state: { label: 'Billing State', cellClass: 'py-3 px-4 text-foreground' },
+  billing_pincode: { label: 'Billing Pincode', cellClass: 'py-3 px-4 font-mono text-muted-foreground' },
+  billing_country: { label: 'Billing Country', cellClass: 'py-3 px-4 text-muted-foreground' },
+  shipping_address: { label: 'Shipping Address', cellClass: 'py-3 px-4 text-muted-foreground max-w-xs truncate' },
+  shipping_address_line1: { label: 'Shipping Line 1', cellClass: 'py-3 px-4 text-muted-foreground max-w-[200px] truncate' },
+  shipping_address_line2: { label: 'Shipping Line 2', cellClass: 'py-3 px-4 text-muted-foreground max-w-[200px] truncate' },
+  shipping_city: { label: 'Shipping City', cellClass: 'py-3 px-4 text-foreground' },
+  shipping_state: { label: 'Shipping State', cellClass: 'py-3 px-4 text-foreground' },
+  shipping_pincode: { label: 'Shipping Pincode', cellClass: 'py-3 px-4 font-mono text-muted-foreground' },
+  shipping_country: { label: 'Shipping Country', cellClass: 'py-3 px-4 text-muted-foreground' },
+  notes: { label: 'Notes', cellClass: 'py-3 px-4 text-muted-foreground max-w-xs truncate' },
+  created_at: { label: 'Created Date', cellClass: 'py-3 px-4 text-muted-foreground whitespace-nowrap' },
+  updated_at: { label: 'Updated Date', cellClass: 'py-3 px-4 text-muted-foreground whitespace-nowrap' },
+  org_record_id: { label: 'Record ID', cellClass: 'py-3 px-4 font-mono text-[11px] text-muted-foreground' },
+  status: { label: 'Status', headerClass: 'py-3 px-4 text-center' },
+  actions: { label: 'Actions', headerClass: 'py-3 px-4 text-right' },
+};
 
 export function CustomersView({
   token,
@@ -1799,21 +1856,13 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                 />
                               </th>
                               {orderedVisibleColumns.map((colKey) => {
-                                const headerMap: Record<string, { label: string; className?: string }> = {
-                                  image: { label: 'Photo', className: 'py-3 px-3 w-12 text-center' },
-                                  customer_code: { label: 'Code', className: 'py-3 px-4' },
-                                  display_name: { label: 'Customer Name', className: 'py-3 px-4' },
-                                  phone: { label: 'Phone', className: 'py-3 px-4' },
-                                  email: { label: 'Email', className: 'py-3 px-4' },
-                                  customer_type: { label: 'Type', className: 'py-3 px-4' },
-                                  gstin: { label: 'GSTIN', className: 'py-3 px-4' },
-                                  billing_address: { label: 'Address', className: 'py-3 px-4' },
-                                  status: { label: 'Status', className: 'py-3 px-4 text-center' },
-                                  actions: { label: 'Actions', className: 'py-3 px-4 text-right' },
-                                };
-                                const cfg = headerMap[colKey];
+                                const cfg = CUSTOMER_COLUMN_META[colKey];
                                 if (!cfg) return null;
-                                return <th key={colKey} className={cfg.className}>{cfg.label}</th>;
+                                return (
+                                  <th key={colKey} className={cfg.headerClass || 'py-3 px-4'}>
+                                    {cfg.label}
+                                  </th>
+                                );
                               })}
                             </tr>
                           </thead>
@@ -1923,6 +1972,20 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                             {cust.billing_address || '—'}
                                           </td>
                                         );
+                                      case 'default_discount_percent':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold">
+                                            {Number(cust.default_discount_percent ?? 0)}%
+                                          </td>
+                                        );
+                                      case 'gst_registration_status':
+                                        return (
+                                          <td key={colKey} className="py-3 px-4">
+                                            <span className="inline-block px-2 py-0.5 rounded text-[10px] font-semibold bg-muted text-muted-foreground">
+                                              {cust.gst_registration_status || 'UNREGISTERED'}
+                                            </span>
+                                          </td>
+                                        );
                                       case 'status':
                                         return (
                                           <td key={colKey} className="py-3 px-4 text-center">
@@ -1962,8 +2025,22 @@ const wholesaleCount = customers.filter((c) => c.customer_type === 'WHOLESALE').
                                             />
                                           </td>
                                         );
-                                      default:
-                                        return null;
+                                      default: {
+                                        const meta = CUSTOMER_COLUMN_META[colKey];
+                                        if (!meta) return null;
+                                        const rawVal = (cust as any)[colKey];
+                                        const displayVal =
+                                          (colKey === 'created_at' || colKey === 'updated_at') && rawVal
+                                            ? formatAppDate(rawVal)
+                                            : rawVal != null && String(rawVal).trim() !== ''
+                                              ? String(rawVal)
+                                              : '—';
+                                        return (
+                                          <td key={colKey} className={meta.cellClass || 'py-3 px-4 text-muted-foreground'}>
+                                            {displayVal}
+                                          </td>
+                                        );
+                                      }
                                     }
                                   })}
                                 </tr>

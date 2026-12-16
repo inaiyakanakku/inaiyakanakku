@@ -8087,3 +8087,19 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Updated `server/routes/invoices.js` (`normalizeIsoDateParam`) so `POST /api/v1/invoices`, full-edit `PUT /api/v1/invoices/:id`, and partial quick-edit `PUT/PATCH /api/v1/invoices/:id` all validate and persist `issue_date` (and update `issue_snapshot.issueDate`).
 - **Verification**:
   - Verified with [`unified_invoice_download_and_date.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/unified_invoice_download_and_date.test.ts), [`edit_invoice_full_page.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/edit_invoice_full_page.test.ts), [`invoice_edit_date_ui.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/invoice_edit_date_ui.test.tsx), and `npm run build`.
+
+## 154. Complete Customers List View Column Coverage (`CustomersView.tsx`, `layouts.js`)
+
+- **All Available Customer Fields in `Customize Columns` ([`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx), [`layouts.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/layouts.js))**:
+  - Expanded `CUSTOMER_COLUMNS`, `CUSTOMER_COLUMN_META`, and table cell rendering in `CustomersView.tsx` from 10 to all 30 customer record fields returned by `GET /api/v1/customers`: `image`, `customer_code`, `display_name`, `legal_name`, `phone`, `email`, `customer_type`, `default_discount_percent`, `gstin`, `gst_registration_status`, `billing_address`, `billing_address_line1`, `billing_address_line2`, `billing_city`, `billing_state`, `billing_pincode`, `billing_country`, `shipping_address`, `shipping_address_line1`, `shipping_address_line2`, `shipping_city`, `shipping_state`, `shipping_pincode`, `shipping_country`, `notes`, `created_at`, `updated_at`, `org_record_id`, `status`, and `actions`.
+  - Synced `CUSTOMERS` `LIST_VIEW` defaults in `server/routes/layouts.js` to match all 30 columns and added regression coverage in [`list_view_columns_and_ux_fixes.test.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/list_view_columns_and_ux_fixes.test.ts).
+
+## 155. Public Contact Us Page (`publicRoutes.ts`, `PublicLegalView.tsx`, `LandingAndAuthView.tsx`)
+
+- **Dedicated Public `/contact` Route ([`publicRoutes.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/publicRoutes.ts), [`PublicLegalView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/PublicLegalView.tsx))**:
+  - Extended `PublicLegalPage` with `'contact'` and mapped `/contact`, `/contact-us`, `#/contact`, and `#/contact-us` in `getPublicLegalPageFromLocation()`.
+  - Added the semantic **Contact Us** view inside `PublicLegalView.tsx` displaying `AK Millet Snacks`, GSTIN `33BYVPA5417R1ZT`, `No : 2, Mailai Ramamurthy street, Vembuli Nagar, Sembakkam, Chengalpattu - 600073`, `inaiyakanakku@gmail.com` (`mailto:`), `8939308053` (`tel:`), working hours (`Monday – Saturday: 9:30 AM – 6:30 PM IST`), billing/compliance support notes, policy cross-links, an accessible inquiry form, and top navigation link.
+- **Landing Navigation & Footer ([`LandingAndAuthView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/LandingAndAuthView.tsx))**:
+  - Added `Contact Us` (`/contact`) links to the landing header (desktop & mobile) and footer, and updated the landing contact section and footer details to include `AK Millet Snacks`, GSTIN `33BYVPA5417R1ZT`, working hours (`Mon – Sat: 9:30 AM – 6:30 PM IST`), `inaiyakanakku@gmail.com`, and `8939308053`.
+- **Verification**:
+  - Verified with [`public_contact_page.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/public_contact_page.test.tsx) and `npm run build`.

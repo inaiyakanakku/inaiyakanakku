@@ -2,15 +2,22 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Building2,
   CheckCircle2,
+  Clock,
   FileText,
   Lock,
   Mail,
+  MapPin,
+  Phone,
+  Receipt,
+  Send,
   ShieldCheck,
   Trash2,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input, PasswordInput } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import {
   getPublicLegalPageFromLocation,
   type PublicLegalPage,
@@ -66,6 +73,12 @@ export function PublicLegalView({
     email?: string;
     displayName?: string;
   } | null>(null);
+
+  const [contactName, setContactName] = useState('');
+  const [contactEmail, setContactEmail] = useState('');
+  const [contactMobile, setContactMobile] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
+  const [contactSubmitted, setContactSubmitted] = useState(false);
 
   useEffect(() => {
     if (parentToken && parentUser) {
@@ -200,9 +213,10 @@ export function PublicLegalView({
             />
           </button>
 
-          <nav className="flex items-center gap-1.5 sm:gap-2">
+          <nav aria-label="Public pages" className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
             {(
               [
+                { id: 'contact', label: 'Contact Us' },
                 { id: 'privacy', label: 'Privacy Policy' },
                 { id: 'delete-account', label: 'Delete Account' },
                 { id: 'terms', label: 'Terms' },
@@ -240,6 +254,252 @@ export function PublicLegalView({
 
       {/* Main Content */}
       <main className="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-12">
+        {page === 'contact' && (
+          <article className="bg-card border border-border rounded-2xl p-6 sm:p-10 space-y-8 shadow-xs">
+            <div className="space-y-2 border-b border-border pb-6">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-semibold">
+                <Mail className="h-3.5 w-3.5" aria-hidden="true" /> Contact Us
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                Contact AK Millet Snacks &amp; Inaiya Kanakku
+              </h1>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                Reach out for product inquiries, billing support, or onboarding assistance.
+              </p>
+            </div>
+
+            <div className="grid sm:grid-cols-2 gap-6 items-start">
+              <section className="space-y-4">
+                <h2 className="text-base font-bold text-foreground">Business &amp; Support Details</h2>
+                <address className="not-italic rounded-xl border border-border bg-muted/20 p-5 space-y-4 text-sm">
+                  <div className="flex items-start gap-3">
+                    <Building2 className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">Company Name</div>
+                      <div className="font-semibold text-foreground">AK Millet Snacks</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Receipt className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">GSTIN</div>
+                      <div className="font-mono font-semibold text-foreground">33BYVPA5417R1ZT</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <MapPin className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">Registered Address</div>
+                      <div className="text-foreground leading-relaxed">
+                        No : 2, Mailai Ramamurthy street, Vembuli Nagar, Sembakkam, Chengalpattu - 600073
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Mail className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">Email</div>
+                      <a
+                        href="mailto:inaiyakanakku@gmail.com"
+                        className="font-mono font-medium text-primary hover:underline break-all"
+                      >
+                        inaiyakanakku@gmail.com
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Phone className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">Mobile</div>
+                      <a
+                        href="tel:8939308053"
+                        className="font-mono font-medium text-foreground hover:text-primary hover:underline"
+                      >
+                        8939308053
+                      </a>
+                    </div>
+                  </div>
+
+                  <div className="flex items-start gap-3">
+                    <Clock className="h-4 w-4 text-primary shrink-0 mt-0.5" aria-hidden="true" />
+                    <div>
+                      <div className="text-xs font-semibold text-muted-foreground">Working Hours</div>
+                      <div className="text-foreground font-medium">
+                        Monday – Saturday: 9:30 AM – 6:30 PM IST
+                      </div>
+                      <div className="text-xs text-muted-foreground mt-0.5">
+                        Sunday: Closed · Support responses within 1 business day
+                      </div>
+                    </div>
+                  </div>
+                </address>
+              </section>
+
+              <section className="space-y-4">
+                <h2 className="text-base font-bold text-foreground">Send a Message</h2>
+                {contactSubmitted ? (
+                  <div
+                    role="status"
+                    className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-5 space-y-3 text-sm"
+                  >
+                    <div className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400 font-bold">
+                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      <span>Message Ready</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Thank you{contactName ? `, ${contactName}` : ''}. You can reach us directly at{' '}
+                      <a href="mailto:inaiyakanakku@gmail.com" className="font-mono text-foreground underline">
+                        inaiyakanakku@gmail.com
+                      </a>{' '}
+                      or{' '}
+                      <a href="tel:8939308053" className="font-mono text-foreground underline">
+                        8939308053
+                      </a>
+                      .
+                    </p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setContactSubmitted(false);
+                        setContactName('');
+                        setContactEmail('');
+                        setContactMobile('');
+                        setContactMessage('');
+                      }}
+                      className="text-xs cursor-pointer"
+                    >
+                      Send Another Message
+                    </Button>
+                  </div>
+                ) : (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setContactSubmitted(true);
+                    }}
+                    className="rounded-xl border border-border p-5 space-y-3.5"
+                  >
+                    <div className="space-y-1">
+                      <label htmlFor="public-contact-name" className="text-xs font-semibold text-foreground block">
+                        Your Name
+                      </label>
+                      <Input
+                        id="public-contact-name"
+                        name="name"
+                        autoComplete="name"
+                        required
+                        value={contactName}
+                        onChange={(e) => setContactName(e.target.value)}
+                        placeholder="Enter your name"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="public-contact-email" className="text-xs font-semibold text-foreground block">
+                        Email
+                      </label>
+                      <Input
+                        id="public-contact-email"
+                        name="email"
+                        type="email"
+                        autoComplete="email"
+                        required
+                        value={contactEmail}
+                        onChange={(e) => setContactEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="public-contact-mobile" className="text-xs font-semibold text-foreground block">
+                        Mobile
+                      </label>
+                      <Input
+                        id="public-contact-mobile"
+                        name="tel"
+                        type="tel"
+                        autoComplete="tel"
+                        value={contactMobile}
+                        onChange={(e) => setContactMobile(e.target.value)}
+                        placeholder="8939308053"
+                        className="h-9 text-xs"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="public-contact-message" className="text-xs font-semibold text-foreground block">
+                        Message
+                      </label>
+                      <Textarea
+                        id="public-contact-message"
+                        name="message"
+                        rows={3}
+                        required
+                        value={contactMessage}
+                        onChange={(e) => setContactMessage(e.target.value)}
+                        placeholder="How can we help?"
+                        className="text-xs"
+                      />
+                    </div>
+                    <Button type="submit" size="sm" className="btn-save w-full gap-1.5 text-xs font-semibold cursor-pointer">
+                      <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Submit Inquiry</span>
+                    </Button>
+                  </form>
+                )}
+              </section>
+            </div>
+
+            <section className="border-t border-border pt-6 grid sm:grid-cols-2 gap-4 text-xs text-muted-foreground">
+              <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-1">
+                <div className="font-semibold text-foreground">Billing &amp; Compliance Support</div>
+                <p className="leading-relaxed">
+                  For GST invoicing queries, subscription billing, or account assistance, email{' '}
+                  <a href="mailto:inaiyakanakku@gmail.com" className="font-mono text-primary hover:underline">
+                    inaiyakanakku@gmail.com
+                  </a>{' '}
+                  or call <span className="font-mono text-foreground">8939308053</span> during working hours.
+                </p>
+              </div>
+              <div className="rounded-xl border border-border bg-muted/15 p-4 space-y-1">
+                <div className="font-semibold text-foreground">Policies &amp; Account Governance</div>
+                <p className="leading-relaxed">
+                  Review our{' '}
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('privacy')}
+                    className="text-primary font-medium hover:underline cursor-pointer"
+                  >
+                    Privacy Policy
+                  </button>
+                  ,{' '}
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('terms')}
+                    className="text-primary font-medium hover:underline cursor-pointer"
+                  >
+                    Terms of Service
+                  </button>
+                  , or{' '}
+                  <button
+                    type="button"
+                    onClick={() => onNavigatePage('delete-account')}
+                    className="text-primary font-medium hover:underline cursor-pointer"
+                  >
+                    Account Deletion
+                  </button>{' '}
+                  guidelines.
+                </p>
+              </div>
+            </section>
+          </article>
+        )}
+
         {page === 'privacy' && (
           <article className="bg-card border border-border rounded-2xl p-6 sm:p-10 space-y-8 shadow-xs">
             <div className="space-y-2 border-b border-border pb-6">

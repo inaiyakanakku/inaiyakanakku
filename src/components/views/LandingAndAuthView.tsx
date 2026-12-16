@@ -5,6 +5,7 @@ import {
   Boxes,
   Building2,
   Check,
+  Clock,
   CreditCard,
   FileSpreadsheet,
   GitBranch,
@@ -31,6 +32,7 @@ import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { appAlert } from '@/lib/appDialog';
 import { cn } from '@/lib/utils';
 import { syncDocumentThemeBranding, useThemeBrandAssets } from '@/lib/brandTheme';
+import type { PublicLegalPage } from '@/lib/publicRoutes';
 
 export interface LandingAndAuthViewProps {
   theme: 'dark' | 'light';
@@ -62,7 +64,7 @@ export interface LandingAndAuthViewProps {
     googleRedirectUri?: string;
   } | null;
   ssoError?: string | null;
-  onOpenLegalPage?: (page: 'privacy' | 'terms' | 'delete-account') => void;
+  onOpenLegalPage?: (page: PublicLegalPage) => void;
 }
 
 function resolveResponsiveLayout(width: number): {
@@ -594,6 +596,18 @@ export function LandingAndAuthView({
               >
                 Resources
               </a>
+              <a
+                href="/contact"
+                onClick={(e) => {
+                  if (onOpenLegalPage) {
+                    e.preventDefault();
+                    onOpenLegalPage('contact');
+                  }
+                }}
+                className="hover:text-foreground transition-colors"
+              >
+                Contact Us
+              </a>
             </nav>
 
             <div className="flex items-center gap-2 sm:gap-2.5">
@@ -653,6 +667,19 @@ export function LandingAndAuthView({
               </a>
               <a href="#resources" onClick={(e) => scrollToSection(e, 'resources')} className="px-3 py-2 rounded-lg hover:bg-muted">
                 Resources
+              </a>
+              <a
+                href="/contact"
+                onClick={(e) => {
+                  setMobileMenuOpen(false);
+                  if (onOpenLegalPage) {
+                    e.preventDefault();
+                    onOpenLegalPage('contact');
+                  }
+                }}
+                className="px-3 py-2 rounded-lg hover:bg-muted"
+              >
+                Contact Us
               </a>
             </nav>
             <div className="pt-2 border-t border-border flex items-center gap-2">
@@ -1764,13 +1791,13 @@ export function LandingAndAuthView({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-5 pt-2 text-[0.8438rem]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2 text-[0.8438rem]">
                   <div className="space-y-1">
                     <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
                       <Mail className="h-3.5 w-3.5 text-primary" /> Email
                     </div>
-                    <a href="mailto:kanakkupro@gmail.com" className="font-medium text-foreground hover:text-primary">
-                      kanakkupro@gmail.com
+                    <a href="mailto:inaiyakanakku@gmail.com" className="font-medium text-foreground hover:text-primary">
+                      inaiyakanakku@gmail.com
                     </a>
                   </div>
                   <div className="space-y-1">
@@ -1778,15 +1805,31 @@ export function LandingAndAuthView({
                       <Phone className="h-3.5 w-3.5 text-primary" /> Phone &amp; WhatsApp
                     </div>
                     <a href="tel:8939308053" className="font-medium text-foreground hover:text-primary">
-                      +91 8939308053
+                      8939308053
                     </a>
                   </div>
                   <div className="space-y-1">
                     <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5 text-primary" /> Working Hours
+                    </div>
+                    <div className="font-medium text-foreground">
+                      Mon – Sat: 9:30 AM – 6:30 PM IST (Sun Closed)
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
+                      <Receipt className="h-3.5 w-3.5 text-primary" /> GSTIN
+                    </div>
+                    <div className="font-mono font-medium text-foreground">
+                      33BYVPA5417R1ZT
+                    </div>
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <div className="text-[0.75rem] font-medium text-muted-foreground flex items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 text-primary" /> Office
                     </div>
                     <div className="font-medium text-foreground">
-                      Sembakkam, Chengalpattu - 600073
+                      AK Millet Snacks · No : 2, Mailai Ramamurthy street, Vembuli Nagar, Sembakkam, Chengalpattu - 600073
                     </div>
                   </div>
                 </div>
@@ -1906,6 +1949,9 @@ export function LandingAndAuthView({
               <a href="#pricing" onClick={(e) => scrollToSection(e, 'pricing')} className="hover:text-foreground transition-colors">
                 Pricing
               </a>
+              <a href="/contact" onClick={(e) => { if (onOpenLegalPage) { e.preventDefault(); onOpenLegalPage('contact'); } }} className="hover:text-foreground transition-colors">
+                Contact Us
+              </a>
               <a href="/privacy" onClick={(e) => { if (onOpenLegalPage) { e.preventDefault(); onOpenLegalPage('privacy'); } }} className="hover:text-foreground transition-colors">
                 Privacy Policy
               </a>
@@ -1923,7 +1969,7 @@ export function LandingAndAuthView({
               &copy; {new Date().getFullYear()} INAIYA KANAKKU (இணையக் கணக்கு). Your Business, Connected.
             </div>
             <div>
-              No:2, Mylai Ramamurthy Street, Vembuli Nagar, Sembakkam, Chengalpattu - 600073
+              AK Millet Snacks (GSTIN: 33BYVPA5417R1ZT) · No : 2, Mailai Ramamurthy street, Vembuli Nagar, Sembakkam, Chengalpattu - 600073
             </div>
           </div>
         </div>

@@ -207,4 +207,48 @@ describe('List View Column Persistence & UX Fixes', () => {
     expect(content).not.toContain("id: 'item-1'");
     expect(content).toContain('No items added yet. Use the search bar above to add products to this bill.');
   });
+
+  it('11. CustomersView exposes all available Customer fields in CUSTOMER_COLUMNS and layouts defaults', () => {
+    const customersContent = fs.readFileSync(path.join(viewsDir, 'CustomersView.tsx'), 'utf8');
+    const layoutsContent = fs.readFileSync(
+      path.resolve(__dirname, '../server/routes/layouts.js'),
+      'utf8'
+    );
+    const expectedKeys = [
+      'image',
+      'customer_code',
+      'display_name',
+      'legal_name',
+      'phone',
+      'email',
+      'customer_type',
+      'default_discount_percent',
+      'gstin',
+      'gst_registration_status',
+      'billing_address',
+      'billing_address_line1',
+      'billing_address_line2',
+      'billing_city',
+      'billing_state',
+      'billing_pincode',
+      'billing_country',
+      'shipping_address',
+      'shipping_address_line1',
+      'shipping_address_line2',
+      'shipping_city',
+      'shipping_state',
+      'shipping_pincode',
+      'shipping_country',
+      'notes',
+      'created_at',
+      'updated_at',
+      'org_record_id',
+      'status',
+      'actions',
+    ];
+    for (const key of expectedKeys) {
+      expect(customersContent, `CustomersView missing column ${key}`).toContain(`key: '${key}'`);
+      expect(layoutsContent, `layouts.js CUSTOMERS missing column ${key}`).toContain(`key: '${key}'`);
+    }
+  });
 });
