@@ -11,6 +11,7 @@ import {
 import { allocateDocumentNumber } from '../services/documentSequence.js';
 import { publishOutboxEvent } from '../services/outboxService.js';
 import { softDeleteRecordsByIds } from '../services/recycleBin.js';
+import { processCashfreeWebhook } from '../services/cashfreeService.js';
 
 export function createPaymentsRouter(db, authenticate) {
   const router = express.Router();
@@ -175,6 +176,32 @@ export function createPaymentsRouter(db, authenticate) {
     } catch (err) {
       console.error('[PaymentsRoute] Gateway webhook error:', err);
       return res.status(500).json({ error: { code: 'WEBHOOK_PROCESS_ERROR', message: err.message } });
+    }
+  });
+
+  // Cashfree Payment Gateway Webhook (verifies HMAC-SHA256 timestamp + rawBody signature)
+  router.post('/cashfree/webhook', async (req, res) => {
+    try {
+      const rawBody =
+        typeof req.rawBody === 'string'
+          ? req.rawBody
+          : Buffer.isBuffer(req.body)
+          ? req.body.toString('utf8')
+          : '';
+      const result = await processCashfreeWebhook(db, {
+        rawBody,
+        timestamp: req.headers['x-webhook-timestamp'],
+        signature: req.headers['x-webhook-signature'],
+        idempotencyKey: req.headers['x-idempotency-key'] || null,
+        ipAddress: req.ip,
+      });
+      return res.status(200).json({ status: 'ok', ...result });
+    } catch (err) {
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'WEBHOOK_ERROR', message: err.message } });
+      }
+      console.error('[PaymentsRoute] Cashfree webhook error:', err);
+      return res.status(500).json({ error: { code: 'WEBHOOK_PROCESS_ERROR', message: 'Failed to process Cashfree webhook.' } });
     }
   });
 

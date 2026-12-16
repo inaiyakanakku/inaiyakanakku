@@ -2,6 +2,14 @@ import crypto from 'crypto';
 import QRCode from 'qrcode';
 import { buildUpiUri, resolveDynamicUpiQr } from '../lib/upiHelper.js';
 import { escapeHtml } from './documentEngine.js';
+import {
+  createCashfreeGatewayOrder,
+  getCashfreeConfig,
+  normalizeCashfreePhone,
+  resolvePublicBaseUrl,
+  sanitizeCashfreeId,
+  verifyAndFulfillCashfreeOrder,
+} from './cashfreeService.js';
 
 export function buildInvoicePortalUrl(baseUrl, token) {
   const cleanBase = String(baseUrl || '').replace(/\/+$/, '');
@@ -217,6 +225,8 @@ export async function getPublicInvoicePortalPayload(db, token, { incrementView =
     }
   }
 
+  const cfCfg = getCashfreeConfig();
+
   const addressParts = [
     inv.address_line1,
     inv.address_line2,
@@ -294,6 +304,10 @@ export async function getPublicInvoicePortalPayload(db, token, { incrementView =
         : null,
       ifsc: banking.ifsc || null,
       branch: banking.branch || null,
+      cashfree: {
+        enabled: cfCfg.configured,
+        mode: cfCfg.mode,
+      },
     },
     portal: {
       token: tokenRow.token,
@@ -387,6 +401,156 @@ export async function submitInvoicePortalPaymentClaim(
     claimedAmount: Number(tokRow.claimed_amount || amountNum),
     claimedMethod: tokRow.claimed_method,
     claimedNote: tokRow.claimed_note,
+  };
+}
+
+/**
+ * Creates a Cashfree PG order for a public invoice portal link using authoritative invoice balance.
+ */
+export async function createInvoicePortalCashfreeOrder(db, token, { amount = null, req = null } = {}) {
+  const cfCfg = getCashfreeConfig();
+  if (!cfCfg.configured) {
+    const err = new Error('Cashfree online payments are not configured yet.');
+    err.statusCode = 503;
+    err.code = 'CASHFREE_NOT_CONFIGURED';
+    throw err;
+  }
+
+  const payload = await getPublicInvoicePortalPayload(db, token, { incrementView: false });
+  const balanceDue = Number(payload.invoice?.balanceDue || 0);
+  if (balanceDue <= 0 || String(payload.invoice?.status || '').toUpperCase() === 'PAID') {
+    const err = new Error('This invoice is already paid in full.');
+    err.statusCode = 400;
+    err.code = 'INVOICE_ALREADY_PAID';
+    throw err;
+  }
+
+  const requestedAmount = amount === null || amount === undefined || amount === '' ? balanceDue : Number(amount);
+  if (!Number.isFinite(requestedAmount) || requestedAmount <= 0) {
+    const err = new Error('Payment amount must be greater than zero.');
+    err.statusCode = 400;
+    err.code = 'INVALID_AMOUNT';
+    throw err;
+  }
+  if (requestedAmount - balanceDue > 0.01) {
+    const err = new Error(`Payment amount cannot exceed balance due (${balanceDue.toFixed(2)}).`);
+    err.statusCode = 400;
+    err.code = 'AMOUNT_EXCEEDS_BALANCE';
+    throw err;
+  }
+
+  const orderAmount = Math.round(Math.min(requestedAmount, balanceDue) * 100) / 100;
+  const tokRes = await db.query(
+    `SELECT company_id, invoice_id FROM invoice_portal_tokens WHERE token = $1 LIMIT 1;`,
+    [payload.portal.token]
+  );
+  const tokRow = tokRes.rows[0];
+  const orderId = `CFINV-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+  const baseUrl = resolvePublicBaseUrl(req);
+  const returnUrl = buildInvoicePortalUrl(baseUrl, payload.portal.token);
+  const notifyUrl = `${baseUrl}/api/v1/payments/cashfree/webhook`;
+
+  const insRes = await db.query(
+    `INSERT INTO cashfree_payment_orders (
+       company_id, purpose, order_id, order_amount, order_currency, order_status,
+       invoice_id, portal_token, metadata
+     )
+     VALUES ($1, 'INVOICE_PORTAL', $2, $3, $4, 'CREATED', $5, $6, $7::jsonb)
+     RETURNING *;`,
+    [
+      tokRow.company_id,
+      orderId,
+      orderAmount,
+      payload.invoice.currency || 'INR',
+      tokRow.invoice_id,
+      payload.portal.token,
+      JSON.stringify({ invoiceNumber: payload.invoice.invoiceNumber }),
+    ]
+  );
+  const localOrder = insRes.rows[0];
+
+  const gatewayOrder = await createCashfreeGatewayOrder({
+    order_id: orderId,
+    order_amount: orderAmount,
+    order_currency: payload.invoice.currency || 'INR',
+    customer_details: {
+      customer_id: sanitizeCashfreeId(`inv_${payload.invoice.invoiceNumber}`),
+      customer_name: String(payload.customer?.name || 'Customer').slice(0, 100),
+      customer_email: String(payload.customer?.email || payload.company?.contactEmail || 'customer@inaiyakanakku.com').slice(0, 100),
+      customer_phone: normalizeCashfreePhone(payload.customer?.phone || payload.company?.contactPhone),
+    },
+    order_meta: {
+      return_url: returnUrl,
+      notify_url: notifyUrl,
+    },
+    order_note: `Invoice ${payload.invoice.invoiceNumber}`.slice(0, 180),
+  });
+
+  await db.query(
+    `UPDATE cashfree_payment_orders
+     SET cf_order_id = $2,
+         payment_session_id = $3,
+         order_status = 'ACTIVE',
+         gateway_status = $4,
+         updated_at = now()
+     WHERE id = $1;`,
+    [
+      localOrder.id,
+      gatewayOrder?.cf_order_id ? String(gatewayOrder.cf_order_id) : null,
+      gatewayOrder?.payment_session_id || null,
+      gatewayOrder?.order_status || 'ACTIVE',
+    ]
+  );
+
+  return {
+    orderId,
+    cfOrderId: gatewayOrder?.cf_order_id || null,
+    paymentSessionId: gatewayOrder?.payment_session_id,
+    mode: cfCfg.mode,
+    amount: orderAmount,
+    currency: payload.invoice.currency || 'INR',
+  };
+}
+
+/**
+ * Verifies a Cashfree order from the public portal and settles the invoice atomically when PAID.
+ */
+export async function verifyInvoicePortalCashfreeOrder(db, token, { orderId, ipAddress = null } = {}) {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    const err = new Error('orderId is required.');
+    err.statusCode = 400;
+    err.code = 'VALIDATION_ERROR';
+    throw err;
+  }
+
+  const orderRes = await db.query(
+    `SELECT * FROM cashfree_payment_orders
+     WHERE order_id = $1 AND portal_token = $2 AND purpose = 'INVOICE_PORTAL'
+     LIMIT 1;`,
+    [cleanOrderId, String(token || '').trim()]
+  );
+  const orderRow = orderRes.rows[0];
+  if (!orderRow) {
+    const err = new Error('Cashfree payment order not found for this invoice link.');
+    err.statusCode = 404;
+    err.code = 'ORDER_NOT_FOUND';
+    throw err;
+  }
+
+  const verifyResult = await verifyAndFulfillCashfreeOrder(db, {
+    orderRow,
+    ipAddress,
+  });
+  const updatedPayload = await getPublicInvoicePortalPayload(db, token, { incrementView: false });
+
+  return {
+    orderId: cleanOrderId,
+    status: verifyResult.status,
+    paid: Boolean(verifyResult.paid),
+    verified: Boolean(verifyResult.verified),
+    alreadyFulfilled: Boolean(verifyResult.alreadyFulfilled),
+    portal: updatedPayload,
   };
 }
 

@@ -17,6 +17,15 @@ import {
   normalizeCouponCode,
   validateCouponForCheckout,
 } from '../services/subscriptionService.js';
+import {
+  createCashfreeGatewayOrder,
+  getCashfreeConfig,
+  normalizeCashfreePhone,
+  processCashfreeWebhook,
+  resolvePublicBaseUrl,
+  sanitizeCashfreeId,
+  verifyAndFulfillCashfreeOrder,
+} from '../services/cashfreeService.js';
 
 function requireCouponAdmin(req, res, next) {
   if (!isCouponAdminEmail(req.user?.email)) {
@@ -159,6 +168,8 @@ export function createBillingRouter(db, authenticate) {
         });
       }
 
+      const cfCfg = getCashfreeConfig();
+
       return res.status(200).json({
         data: {
           plan: {
@@ -173,6 +184,10 @@ export function createBillingRouter(db, authenticate) {
             payeeName: DEFAULT_SUBSCRIPTION_PAYEE_NAME,
             upiUri,
             upiQrDataUrl,
+            cashfree: {
+              enabled: cfCfg.configured,
+              mode: cfCfg.mode,
+            },
           },
         },
       });
@@ -646,6 +661,253 @@ export function createBillingRouter(db, authenticate) {
       console.error('[BillingRoute] Plan upgrade failed:', err);
       return res.status(500).json({
         error: { code: 'UPGRADE_ERROR', message: 'Failed to update subscription plan.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/cashfree/webhook — Alias for Cashfree subscription payment webhooks
+  router.post('/cashfree/webhook', async (req, res) => {
+    try {
+      const rawBody =
+        typeof req.rawBody === 'string'
+          ? req.rawBody
+          : Buffer.isBuffer(req.body)
+          ? req.body.toString('utf8')
+          : '';
+      const result = await processCashfreeWebhook(db, {
+        rawBody,
+        timestamp: req.headers['x-webhook-timestamp'],
+        signature: req.headers['x-webhook-signature'],
+        idempotencyKey: req.headers['x-idempotency-key'] || null,
+        ipAddress: req.ip,
+      });
+      return res.status(200).json({ status: 'ok', ...result });
+    } catch (err) {
+      if (err?.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'WEBHOOK_ERROR', message: err.message } });
+      }
+      console.error('[BillingRoute] Cashfree webhook error:', err);
+      return res.status(500).json({
+        error: { code: 'WEBHOOK_PROCESS_ERROR', message: 'Failed to process Cashfree webhook.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/cashfree/create-order — Create authoritative Cashfree order for plan upgrade
+  router.post('/cashfree/create-order', authenticate, requirePermission('company:manage'), async (req, res) => {
+    if (!req.company) {
+      return res.status(400).json({
+        error: { code: 'NO_COMPANY_CONTEXT', message: 'Active company context required.' },
+      });
+    }
+
+    const planId = String(req.body?.planId || '').trim().toLowerCase();
+    const billingCycle = String(req.body?.billingCycle || 'ANNUAL').trim().toUpperCase() === 'MONTHLY'
+      ? 'MONTHLY'
+      : 'ANNUAL';
+    const rawCouponCode = req.body?.couponCode ? normalizeCouponCode(req.body.couponCode) : '';
+
+    if (!['growth', 'enterprise'].includes(planId)) {
+      return res.status(400).json({
+        error: { code: 'INVALID_PLAN', message: 'Cashfree checkout applies to paid Growth and Enterprise plans.' },
+      });
+    }
+
+    try {
+      const cfCfg = getCashfreeConfig();
+      if (!cfCfg.configured) {
+        return res.status(503).json({
+          error: {
+            code: 'CASHFREE_NOT_CONFIGURED',
+            message: 'Cashfree Payment Gateway is not configured on this server.',
+          },
+        });
+      }
+
+      const planRes = await db.query(`SELECT * FROM saas_plans WHERE id = $1 AND is_active = true;`, [planId]);
+      if (planRes.rows.length === 0) {
+        return res.status(404).json({
+          error: { code: 'PLAN_NOT_FOUND', message: 'Subscription plan not found.' },
+        });
+      }
+      const targetPlan = planRes.rows[0];
+      const basePricing = calculatePlanPricing(targetPlan, billingCycle);
+      let pricing = {
+        ...basePricing,
+        couponCode: null,
+        discountPercent: 0,
+        discountAmountInr: 0,
+        finalAmountInr: basePricing.baseAmountInr,
+      };
+      let validatedCouponCode = null;
+
+      if (rawCouponCode) {
+        const validated = await validateCouponForCheckout(db, {
+          code: rawCouponCode,
+          planRow: targetPlan,
+          billingCycle,
+          forUpdate: false,
+        });
+        pricing = validated.pricing;
+        validatedCouponCode = validated.coupon.code;
+      }
+
+      if (pricing.finalAmountInr <= 0) {
+        return res.status(200).json({
+          data: {
+            zeroAmount: true,
+            amountInr: 0,
+            planId,
+            billingCycle,
+            couponCode: validatedCouponCode,
+          },
+        });
+      }
+
+      const profRes = await db.query(
+        `SELECT contact_phone, contact_email FROM company_profiles WHERE company_id = $1 LIMIT 1;`,
+        [req.company.id]
+      );
+      const prof = profRes.rows[0] || {};
+      const orderId = `CFSUB-${Date.now()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const baseUrl = resolvePublicBaseUrl(req);
+      const returnUrl = `${baseUrl}/subscription`;
+      const notifyUrl = `${baseUrl}/api/v1/payments/cashfree/webhook`;
+
+      const insRes = await db.query(
+        `INSERT INTO cashfree_payment_orders (
+           company_id, purpose, order_id, order_amount, order_currency, order_status,
+           plan_id, billing_cycle, coupon_code, created_by_user_id, metadata
+         )
+         VALUES ($1, 'SUBSCRIPTION', $2, $3, 'INR', 'CREATED', $4, $5, $6, $7, $8::jsonb)
+         RETURNING *;`,
+        [
+          req.company.id,
+          orderId,
+          pricing.finalAmountInr,
+          planId,
+          billingCycle,
+          validatedCouponCode,
+          req.user.id,
+          JSON.stringify({ planName: targetPlan.name, userEmail: req.user.email || null }),
+        ]
+      );
+      const localOrder = insRes.rows[0];
+
+      const gatewayOrder = await createCashfreeGatewayOrder({
+        order_id: orderId,
+        order_amount: Number(pricing.finalAmountInr),
+        order_currency: 'INR',
+        customer_details: {
+          customer_id: sanitizeCashfreeId(`cmp_${req.company.id}`),
+          customer_name: String(req.company.displayName || req.user.displayName || 'Merchant').slice(0, 100),
+          customer_email: String(req.user.email || prof.contact_email || 'billing@inaiyakanakku.com').slice(0, 100),
+          customer_phone: normalizeCashfreePhone(prof.contact_phone),
+        },
+        order_meta: {
+          return_url: returnUrl,
+          notify_url: notifyUrl,
+        },
+        order_note: `${targetPlan.name} (${billingCycle}) — ${req.company.displayName || 'Workspace'}`.slice(0, 180),
+      });
+
+      await db.query(
+        `UPDATE cashfree_payment_orders
+         SET cf_order_id = $2,
+             payment_session_id = $3,
+             order_status = 'ACTIVE',
+             gateway_status = $4,
+             updated_at = now()
+         WHERE id = $1;`,
+        [
+          localOrder.id,
+          gatewayOrder?.cf_order_id ? String(gatewayOrder.cf_order_id) : null,
+          gatewayOrder?.payment_session_id || null,
+          gatewayOrder?.order_status || 'ACTIVE',
+        ]
+      );
+
+      return res.status(200).json({
+        data: {
+          zeroAmount: false,
+          orderId,
+          cfOrderId: gatewayOrder?.cf_order_id || null,
+          paymentSessionId: gatewayOrder?.payment_session_id,
+          mode: cfCfg.mode,
+          amountInr: pricing.finalAmountInr,
+          currency: 'INR',
+        },
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'CASHFREE_ORDER_ERROR', message: err.message } });
+      }
+      console.error('[BillingRoute] Cashfree create-order failed:', err);
+      return res.status(500).json({
+        error: { code: 'CASHFREE_ORDER_ERROR', message: 'Failed to create Cashfree payment order.' },
+      });
+    }
+  });
+
+  // POST /api/v1/billing/cashfree/verify — Re-verify order status server-side and activate subscription
+  router.post('/cashfree/verify', authenticate, requirePermission('company:manage'), async (req, res) => {
+    if (!req.company) {
+      return res.status(400).json({
+        error: { code: 'NO_COMPANY_CONTEXT', message: 'Active company context required.' },
+      });
+    }
+
+    const orderId = String(req.body?.orderId || req.body?.order_id || '').trim();
+    if (!orderId) {
+      return res.status(400).json({
+        error: { code: 'VALIDATION_ERROR', message: 'orderId is required.' },
+      });
+    }
+
+    try {
+      const orderRes = await db.query(
+        `SELECT * FROM cashfree_payment_orders
+         WHERE order_id = $1 AND company_id = $2 AND purpose = 'SUBSCRIPTION'
+         LIMIT 1;`,
+        [orderId, req.company.id]
+      );
+      const orderRow = orderRes.rows[0];
+      if (!orderRow) {
+        return res.status(404).json({
+          error: { code: 'ORDER_NOT_FOUND', message: 'Cashfree order not found for this workspace.' },
+        });
+      }
+
+      const verifyResult = await verifyAndFulfillCashfreeOrder(db, {
+        orderRow,
+        actorUserId: req.user.id,
+        ipAddress: req.ip,
+      });
+
+      const subscription = await getCompanySubscriptionAndUsage(
+        db,
+        req.company.id,
+        req.user.id,
+        req.user.email
+      );
+
+      return res.status(200).json({
+        data: {
+          orderId,
+          status: verifyResult.status,
+          paid: Boolean(verifyResult.paid),
+          verified: Boolean(verifyResult.verified),
+          alreadyFulfilled: Boolean(verifyResult.alreadyFulfilled),
+          subscription,
+        },
+      });
+    } catch (err) {
+      if (err.statusCode) {
+        return res.status(err.statusCode).json({ error: { code: err.code || 'VERIFY_ERROR', message: err.message } });
+      }
+      console.error('[BillingRoute] Cashfree verify failed:', err);
+      return res.status(500).json({
+        error: { code: 'CASHFREE_VERIFY_ERROR', message: 'Failed to verify Cashfree payment.' },
       });
     }
   });

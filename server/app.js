@@ -66,7 +66,16 @@ export function createApp(db, options = {}) {
   app.use(blockSensitiveStaticPaths);
   app.use(securityHeaders);
   app.use(createCorsMiddleware());
-  app.use(express.json({ limit: '15mb' }));
+  app.use(
+    express.json({
+      limit: '15mb',
+      verify: (req, _res, buf) => {
+        if (Buffer.isBuffer(buf)) {
+          req.rawBody = buf.toString('utf8');
+        }
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '15mb' }));
 
   // Rate limiters (automatically bypassed under Vitest/test unless explicitly enforced)

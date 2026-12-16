@@ -27,6 +27,7 @@ import { Input } from '@/components/ui/input';
 import { appConfirm } from '@/lib/appDialog';
 import { cn } from '@/lib/utils';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { consumeCashfreeReturnOrderId, openCashfreeCheckout } from '@/lib/cashfreeCheckout';
 
 export interface SaasPlan {
   id: 'starter' | 'growth' | 'enterprise' | string;
@@ -107,6 +108,10 @@ interface CheckoutPreviewData {
     payeeName: string;
     upiUri: string | null;
     upiQrDataUrl: string | null;
+    cashfree?: {
+      enabled: boolean;
+      mode: 'sandbox' | 'production';
+    };
   };
 }
 
@@ -215,8 +220,9 @@ export function SubscriptionView({
   const [validatingCoupon, setValidatingCoupon] = useState(false);
   const [checkoutPreview, setCheckoutPreview] = useState<CheckoutPreviewData | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'TEST_CONFIRMATION'>('UPI');
+  const [paymentMethod, setPaymentMethod] = useState<'CASHFREE' | 'UPI' | 'TEST_CONFIRMATION'>('UPI');
   const [utrReference, setUtrReference] = useState('');
+  const paymentMethodManualRef = useRef(false);
 
   // Coupon Admin Studio state (inaiyakanakku@gmail.com only)
   const [adminCoupons, setAdminCoupons] = useState<AdminCoupon[]>([]);
@@ -321,6 +327,9 @@ export function SubscriptionView({
           throw new Error(json?.error?.message || 'Unable to compute checkout pricing.');
         }
         setCheckoutPreview(json.data);
+        if (json.data?.payment?.cashfree?.enabled && !paymentMethodManualRef.current) {
+          setPaymentMethod('CASHFREE');
+        }
         setCouponError(null);
       } catch (err: any) {
         if (couponCode) {
@@ -371,6 +380,53 @@ export function SubscriptionView({
     }
   };
 
+  const verifyCashfreeSubscriptionOrder = useCallback(
+    async (orderId: string) => {
+      const verifyRes = await fetch('/api/v1/billing/cashfree/verify', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ orderId }),
+      });
+      const verifyJson = await verifyRes.json().catch(() => ({}));
+      if (!verifyRes.ok) {
+        throw new Error(verifyJson?.error?.message || 'Unable to verify Cashfree payment.');
+      }
+      if (verifyJson.data?.subscription) {
+        setSnapshot(verifyJson.data.subscription);
+        onSubscriptionChangedRef.current?.(verifyJson.data.subscription);
+      }
+      if (verifyJson.data?.paid) {
+        setAppliedCoupon(null);
+        setCouponInput('');
+        setUtrReference('');
+        setSection('plans');
+        showToastRef.current?.(
+          `Subscribed to ${verifyJson.data?.subscription?.plan?.name || 'selected'} plan via Cashfree!`
+        );
+      } else {
+        showToastRef.current?.(
+          `Payment status is ${verifyJson.data?.status || 'PENDING'}. Please complete checkout or refresh shortly.`,
+          true
+        );
+      }
+      return verifyJson.data;
+    },
+    [authHeaders]
+  );
+
+  useEffect(() => {
+    const returnOrderId = consumeCashfreeReturnOrderId();
+    if (!returnOrderId || !returnOrderId.startsWith('CFSUB-')) return;
+    setBusyAction('verify-cashfree');
+    void verifyCashfreeSubscriptionOrder(returnOrderId)
+      .catch((err: any) => {
+        showToastRef.current?.(err?.message || 'Unable to verify Cashfree return payment.', true);
+      })
+      .finally(() => {
+        setBusyAction(null);
+      });
+  }, [verifyCashfreeSubscriptionOrder]);
+
   const handleOpenCheckout = (targetPlanId: string, cycle: 'MONTHLY' | 'ANNUAL' = billingCycle) => {
     setCheckoutPlanId(targetPlanId);
     setCheckoutCycle(cycle);
@@ -378,7 +434,8 @@ export function SubscriptionView({
     setAppliedCoupon(null);
     setCouponError(null);
     setUtrReference('');
-    setPaymentMethod('UPI');
+    paymentMethodManualRef.current = false;
+    setPaymentMethod(checkoutPreview?.payment?.cashfree?.enabled ? 'CASHFREE' : 'UPI');
     setSection('checkout');
   };
 
@@ -498,6 +555,43 @@ export function SubscriptionView({
 
     setBusyAction('complete-checkout');
     try {
+      if (!isZeroViaCoupon && paymentMethod === 'CASHFREE') {
+        const orderRes = await fetch('/api/v1/billing/cashfree/create-order', {
+          method: 'POST',
+          headers: authHeaders,
+          body: JSON.stringify({
+            planId: checkoutPlanId,
+            billingCycle: checkoutCycle,
+            couponCode: appliedCoupon || undefined,
+          }),
+        });
+        const orderJson = await orderRes.json().catch(() => ({}));
+        if (!orderRes.ok) {
+          throw new Error(orderJson?.error?.message || 'Unable to initialize Cashfree checkout.');
+        }
+
+        if (!orderJson.data?.zeroAmount && orderJson.data?.paymentSessionId) {
+          const checkoutResult = await openCashfreeCheckout({
+            paymentSessionId: orderJson.data.paymentSessionId,
+            mode: orderJson.data.mode || checkoutPreview.payment?.cashfree?.mode || 'sandbox',
+            redirectTarget: '_modal',
+          });
+
+          if (checkoutResult.error) {
+            showToastRef.current?.('Payment was not completed. You can retry anytime.');
+            return;
+          }
+          if (checkoutResult.redirect) {
+            return;
+          }
+          if (checkoutResult.paymentDetails) {
+            await verifyCashfreeSubscriptionOrder(orderJson.data.orderId);
+            return;
+          }
+          return;
+        }
+      }
+
       const idempotencyKey = `chk-${checkoutPlanId}-${checkoutCycle}-${appliedCoupon || 'none'}-${Date.now()}`;
       const res = await fetch('/api/v1/billing/upgrade', {
         method: 'POST',
@@ -1285,9 +1379,33 @@ export function SubscriptionView({
               ) : (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {checkoutPreview?.payment?.cashfree?.enabled && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          paymentMethodManualRef.current = true;
+                          setPaymentMethod('CASHFREE');
+                        }}
+                        className={cn(
+                          'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer sm:col-span-2',
+                          paymentMethod === 'CASHFREE'
+                            ? 'border-primary bg-primary/[0.05] text-foreground'
+                            : 'border-border text-muted-foreground hover:text-foreground'
+                        )}
+                      >
+                        <CreditCard className="w-4 h-4 text-primary shrink-0" />
+                        <div>
+                          <div className="text-xs font-bold">Cashfree Online Checkout (UPI, Cards, Netbanking)</div>
+                          <div className="text-[10px] text-muted-foreground">Instant automated verification &amp; activation</div>
+                        </div>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('UPI')}
+                      onClick={() => {
+                        paymentMethodManualRef.current = true;
+                        setPaymentMethod('UPI');
+                      }}
                       className={cn(
                         'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
                         paymentMethod === 'UPI'
@@ -1303,7 +1421,10 @@ export function SubscriptionView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPaymentMethod('TEST_CONFIRMATION')}
+                      onClick={() => {
+                        paymentMethodManualRef.current = true;
+                        setPaymentMethod('TEST_CONFIRMATION');
+                      }}
                       className={cn(
                         'rounded-lg border px-3.5 py-2.5 text-left flex items-center gap-2.5 cursor-pointer',
                         paymentMethod === 'TEST_CONFIRMATION'
@@ -1318,6 +1439,18 @@ export function SubscriptionView({
                       </div>
                     </button>
                   </div>
+
+                  {paymentMethod === 'CASHFREE' && checkoutPreview?.payment?.cashfree?.enabled && (
+                    <div className="rounded-xl border border-primary/25 bg-primary/[0.04] p-4 space-y-1.5 text-xs">
+                      <div className="font-semibold text-foreground flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-primary shrink-0" />
+                        Secured by Cashfree Payments ({checkoutPreview.payment.cashfree.mode === 'production' ? 'Live' : 'Sandbox'})
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        Click the pay button on the right to launch Cashfree Checkout supporting UPI, Debit/Credit Cards, and Netbanking.
+                      </p>
+                    </div>
+                  )}
 
                   {paymentMethod === 'UPI' && checkoutPreview?.payment && (
                     <div className="rounded-xl border border-border bg-muted/20 p-4 flex flex-col sm:flex-row items-center gap-4">

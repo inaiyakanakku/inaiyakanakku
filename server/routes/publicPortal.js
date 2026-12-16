@@ -1,8 +1,10 @@
 import express from 'express';
 import {
+  createInvoicePortalCashfreeOrder,
   getPublicInvoicePortalPayload,
   submitInvoicePortalPaymentClaim,
   renderPortalInvoiceHtml,
+  verifyInvoicePortalCashfreeOrder,
 } from '../services/invoicePortalService.js';
 import { generatePdfResult } from '../services/documentEngine.js';
 
@@ -67,6 +69,36 @@ export function createPublicPortalRouter(db) {
     } catch (err) {
       if (!err?.statusCode) {
         console.error('[Public Portal] Failed to record payment claim:', err);
+      }
+      return sendPortalError(res, err);
+    }
+  });
+
+  router.post('/invoice/:token/cashfree-order', async (req, res) => {
+    try {
+      const result = await createInvoicePortalCashfreeOrder(db, req.params.token, {
+        amount: req.body?.amount,
+        req,
+      });
+      return res.status(200).json({ data: result });
+    } catch (err) {
+      if (!err?.statusCode) {
+        console.error('[Public Portal] Cashfree create-order failed:', err);
+      }
+      return sendPortalError(res, err);
+    }
+  });
+
+  router.post('/invoice/:token/cashfree-verify', async (req, res) => {
+    try {
+      const result = await verifyInvoicePortalCashfreeOrder(db, req.params.token, {
+        orderId: req.body?.orderId || req.body?.order_id,
+        ipAddress: req.ip,
+      });
+      return res.status(200).json({ data: result });
+    } catch (err) {
+      if (!err?.statusCode) {
+        console.error('[Public Portal] Cashfree verify failed:', err);
       }
       return sendPortalError(res, err);
     }

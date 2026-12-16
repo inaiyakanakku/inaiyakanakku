@@ -3,9 +3,11 @@ import {
   CheckCircle2,
   Copy,
   Check,
+  CreditCard,
   Download,
   ExternalLink,
   FileText,
+  Loader2,
   QrCode,
   ShieldCheck,
   AlertCircle,
@@ -14,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { getCurrencySymbol } from '@/lib/utils';
 import { getPortalInvoiceTokenFromLocation } from '@/lib/publicRoutes';
+import { consumeCashfreeReturnOrderId, openCashfreeCheckout } from '@/lib/cashfreeCheckout';
 
 export { getPortalInvoiceTokenFromLocation };
 
@@ -70,6 +73,10 @@ interface PortalPayload {
     accountNumberMasked: string | null;
     ifsc: string | null;
     branch: string | null;
+    cashfree?: {
+      enabled: boolean;
+      mode: 'sandbox' | 'production';
+    };
   };
   portal: {
     token: string;
@@ -116,11 +123,38 @@ export const PublicInvoicePortalView: React.FC<PublicInvoicePortalViewProps> = (
   const [claimNote, setClaimNote] = useState('');
   const [submittingClaim, setSubmittingClaim] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [cashfreeBusy, setCashfreeBusy] = useState(false);
+  const [cashfreeMessage, setCashfreeMessage] = useState<{ text: string; isError?: boolean } | null>(null);
+
+  const verifyCashfreePortalOrder = async (orderId: string) => {
+    const res = await fetch(`/api/v1/public/portal/invoice/${encodeURIComponent(token)}/cashfree-verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body?.error?.message || 'Unable to verify Cashfree payment.');
+    }
+    if (body?.data?.portal) {
+      setData(body.data.portal);
+    }
+    if (body?.data?.paid) {
+      setCashfreeMessage({ text: 'Payment verified and recorded against this invoice.' });
+    } else {
+      setCashfreeMessage({
+        text: `Payment status: ${body?.data?.status || 'PENDING'}. Please retry if checkout was interrupted.`,
+        isError: true,
+      });
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
+
+    const returnOrderId = consumeCashfreeReturnOrderId();
 
     fetch(`/api/v1/public/portal/invoice/${encodeURIComponent(token)}`)
       .then(async (res) => {
@@ -130,11 +164,23 @@ export const PublicInvoicePortalView: React.FC<PublicInvoicePortalViewProps> = (
         }
         return body as PortalPayload;
       })
-      .then((payload) => {
+      .then(async (payload) => {
         if (cancelled) return;
         setData(payload);
         setAmountPaid(String(payload.invoice.balanceDue || payload.invoice.grandTotal || ''));
         setLoading(false);
+        if (returnOrderId && returnOrderId.startsWith('CFINV-')) {
+          setCashfreeBusy(true);
+          try {
+            await verifyCashfreePortalOrder(returnOrderId);
+          } catch (err: any) {
+            if (!cancelled) {
+              setCashfreeMessage({ text: err?.message || 'Unable to verify Cashfree payment.', isError: true });
+            }
+          } finally {
+            if (!cancelled) setCashfreeBusy(false);
+          }
+        }
       })
       .catch((err) => {
         if (cancelled) return;
@@ -146,6 +192,42 @@ export const PublicInvoicePortalView: React.FC<PublicInvoicePortalViewProps> = (
       cancelled = true;
     };
   }, [token]);
+
+  const handlePayWithCashfree = async () => {
+    if (!data) return;
+    setCashfreeBusy(true);
+    setCashfreeMessage(null);
+    try {
+      const orderRes = await fetch(`/api/v1/public/portal/invoice/${encodeURIComponent(token)}/cashfree-order`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ amount: data.invoice.balanceDue }),
+      });
+      const orderJson = await orderRes.json().catch(() => ({}));
+      if (!orderRes.ok) {
+        throw new Error(orderJson?.error?.message || 'Unable to start Cashfree payment.');
+      }
+      const checkoutResult = await openCashfreeCheckout({
+        paymentSessionId: orderJson.data.paymentSessionId,
+        mode: orderJson.data.mode || data.payment.cashfree?.mode || 'sandbox',
+        redirectTarget: '_modal',
+      });
+      if (checkoutResult.error) {
+        setCashfreeMessage({ text: 'Payment was not completed. You can retry anytime.' });
+        return;
+      }
+      if (checkoutResult.redirect) {
+        return;
+      }
+      if (checkoutResult.paymentDetails) {
+        await verifyCashfreePortalOrder(orderJson.data.orderId);
+      }
+    } catch (err: any) {
+      setCashfreeMessage({ text: err?.message || 'Unable to process Cashfree payment.', isError: true });
+    } finally {
+      setCashfreeBusy(false);
+    }
+  };
 
   const handleCopyUpi = () => {
     if (!data?.payment?.upiId || typeof navigator === 'undefined' || !navigator.clipboard) return;
@@ -404,6 +486,52 @@ export const PublicInvoicePortalView: React.FC<PublicInvoicePortalViewProps> = (
                 {formatMoney(invoice.balanceDue, currency)}
               </span>
             </div>
+
+            {payment.cashfree?.enabled && (
+              <div className="rounded-lg border border-teal-200 bg-teal-50/70 p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
+                    <CreditCard className="h-4 w-4 text-teal-700 shrink-0" />
+                    Pay Instantly via Cashfree (UPI, Cards, Netbanking)
+                  </div>
+                  <p className="text-[11px] text-slate-600">
+                    Automatic payment confirmation without needing to enter a UTR manually.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={cashfreeBusy}
+                  onClick={handlePayWithCashfree}
+                  className="bg-teal-700 hover:bg-teal-800 text-white shrink-0 gap-1.5 cursor-pointer"
+                >
+                  {cashfreeBusy ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Processing...
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="h-3.5 w-3.5" />
+                      Pay {formatMoney(invoice.balanceDue, currency)}
+                    </>
+                  )}
+                </Button>
+              </div>
+            )}
+
+            {cashfreeMessage && (
+              <div
+                role="status"
+                className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                  cashfreeMessage.isError
+                    ? 'bg-rose-50 border-rose-200 text-rose-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                }`}
+              >
+                {cashfreeMessage.text}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 items-center">
               {(payment.qrDataUrl || payment.upiId) && (

@@ -30,3 +30,4 @@ extension/*.zip
 *.pem
 *.key
 *.p12
+.agent/skills/cashfree-skills/
