@@ -41,17 +41,17 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: mobile/package-lock.json
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: 'temurin'
           java-version: '17'
@@ -65,7 +65,7 @@ jobs:
           yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
 
       - name: Setup Gradle cache
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4
 
       - name: Install mobile dependencies
         working-directory: mobile
@@ -106,9 +106,12 @@ jobs:
       - name: Determine build outputs
         id: target
         shell: bash
+        env:
+          INPUT_BUILD_TYPE: ${{ github.event.inputs.build_type }}
+          GITHUB_REF_FULL: ${{ github.ref }}
         run: |
-          BUILD_TYPE="${{ github.event.inputs.build_type || 'both' }}"
-          if [[ "${{ github.ref }}" == refs/tags/mobile-v* ]]; then
+          BUILD_TYPE="${INPUT_BUILD_TYPE:-both}"
+          if [[ "$GITHUB_REF_FULL" == refs/tags/mobile-v* ]]; then
             BUILD_TYPE="both"
           fi
           case "$BUILD_TYPE" in
@@ -126,10 +129,13 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          TARGET_BUILD_TYPE: ${{ steps.target.outputs.build_type }}
+          GRADLE_TASKS: ${{ steps.target.outputs.gradle_tasks }}
         run: |
-          ./gradlew ${{ steps.target.outputs.gradle_tasks }} --no-daemon
+          read -r -a gradle_args <<< "$GRADLE_TASKS"
+          ./gradlew "${gradle_args[@]}" --no-daemon
           mkdir -p "${RUNNER_TEMP}/artifacts"
-          if [[ "${{ steps.target.outputs.build_type }}" == "apk" || "${{ steps.target.outputs.build_type }}" == "both" ]]; then
+          if [[ "$TARGET_BUILD_TYPE" == "apk" || "$TARGET_BUILD_TYPE" == "both" ]]; then
             APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -name '*.apk' | head -n 1)"
             if [ -z "$APK_PATH" ]; then
               echo "::error::No release APK found."
@@ -137,7 +143,7 @@ jobs:
             fi
             cp "$APK_PATH" "${RUNNER_TEMP}/artifacts/inaiya-kanakku.apk"
           fi
-          if [[ "${{ steps.target.outputs.build_type }}" == "aab" || "${{ steps.target.outputs.build_type }}" == "both" ]]; then
+          if [[ "$TARGET_BUILD_TYPE" == "aab" || "$TARGET_BUILD_TYPE" == "both" ]]; then
             AAB_PATH="$(find app/build/outputs/bundle/release -maxdepth 1 -name '*.aab' | head -n 1)"
             if [ -z "$AAB_PATH" ]; then
               echo "::error::No release AAB found."
@@ -148,7 +154,7 @@ jobs:
           ls -lh "${RUNNER_TEMP}/artifacts/"
 
       - name: Upload workflow build artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: inaiya-kanakku-android-${{ github.run_number }}
           path: ${{ runner.temp }}/artifacts/*
@@ -158,18 +164,23 @@ jobs:
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/mobile-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REF_FULL: ${{ github.ref }}
+          RELEASE_REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
           TAG="latest-android"
-          TITLE="Latest Android Build (#${{ github.run_number }})"
-          if [[ "${{ github.ref }}" == refs/tags/mobile-v* ]]; then
-            TAG="${GITHUB_REF_NAME}"
-            TITLE="Inaiya Kanakku ${GITHUB_REF_NAME}"
+          TITLE="Latest Android Build (#${RUN_NUMBER})"
+          if [[ "$GITHUB_REF_FULL" == refs/tags/mobile-v* ]]; then
+            TAG="$RELEASE_REF_NAME"
+            TITLE="Inaiya Kanakku ${RELEASE_REF_NAME}"
           fi
+          NOTES="Signed release build from commit ${COMMIT_SHA} (versionCode ${RUN_NUMBER})."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${RUNNER_TEMP}/artifacts/"* --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes "Signed release build from commit ${GITHUB_SHA} (versionCode ${{ github.run_number }})."
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
-            gh release create "$TAG" "${RUNNER_TEMP}/artifacts/"* --title "$TITLE" --notes "Signed release build from commit ${GITHUB_SHA} (versionCode ${{ github.run_number }})."
+            gh release create "$TAG" "${RUNNER_TEMP}/artifacts/"* --title "$TITLE" --notes "$NOTES"
           fi
 
       - name: Upload to Supabase Storage (if configured)

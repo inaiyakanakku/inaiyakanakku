@@ -1,7 +1,54 @@
 import express from 'express';
 import crypto from 'crypto';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/node';
 import { requirePermission } from '../middleware/auth.js';
+
+function parseCsvToMatrix(csvText) {
+  if (!csvText || typeof csvText !== 'string') return [];
+  const clean = csvText.replace(/^\uFEFF/, '');
+  const matrix = [];
+  let currentRow = [];
+  let currentField = '';
+  let insideQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    const next = clean[i + 1];
+    if (ch === '"') {
+      if (insideQuotes && next === '"') {
+        currentField += '"';
+        i++;
+      } else {
+        insideQuotes = !insideQuotes;
+      }
+    } else if (ch === ',' && !insideQuotes) {
+      currentRow.push(currentField);
+      currentField = '';
+    } else if ((ch === '\r' || ch === '\n') && !insideQuotes) {
+      if (ch === '\r' && next === '\n') i++;
+      currentRow.push(currentField);
+      matrix.push(currentRow);
+      currentRow = [];
+      currentField = '';
+    } else {
+      currentField += ch;
+    }
+  }
+  if (currentField.length > 0 || currentRow.length > 0) {
+    currentRow.push(currentField);
+    matrix.push(currentRow);
+  }
+  return matrix;
+}
+
+function toWriteExcelCellValue(val) {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date) return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'object') return JSON.stringify(val);
+  return String(val);
+}
 import { allocateOrgRecordId, generatePublicId, serializeRecord } from '../services/idAllocator.js';
 import { recordAudit } from '../middleware/audit.js';
 import {
@@ -1103,9 +1150,11 @@ export function createDataManagementRouter(db, authenticate) {
       let mimeType = format === 'CSV' ? 'text/csv' : 'application/json';
 
       if (isXlsxExport) {
-        let workbook;
+        let sheetRowsMatrix = [];
         if (exportData && !exportData.trim().startsWith('{') && !exportData.trim().startsWith('[')) {
-          workbook = XLSX.read(exportData, { type: 'string', raw: true });
+          sheetRowsMatrix = parseCsvToMatrix(exportData).map((row) =>
+            row.map((cell) => toWriteExcelCellValue(cell))
+          );
         } else {
           let sheetRows = [];
           try {
@@ -1114,11 +1163,26 @@ export function createDataManagementRouter(db, authenticate) {
           } catch {
             sheetRows = [];
           }
-          const ws = XLSX.utils.json_to_sheet(sheetRows);
-          workbook = XLSX.utils.book_new();
-          XLSX.utils.book_append_sheet(workbook, ws, String(exportType || 'Export').slice(0, 31));
+          const headers = Array.from(
+            new Set(
+              sheetRows.flatMap((r) => (r && typeof r === 'object' ? Object.keys(r) : []))
+            )
+          );
+          if (headers.length > 0) {
+            sheetRowsMatrix = [
+              headers,
+              ...sheetRows.map((r) => headers.map((h) => toWriteExcelCellValue(r?.[h]))),
+            ];
+          }
         }
-        finalPayload = XLSX.write(workbook, { type: 'base64', bookType: 'xlsx' });
+        const safeSheetName =
+          String(exportType || 'Export')
+            .slice(0, 31)
+            .replace(/[\\/*?:[\]]/g, '') || 'Export';
+        const xlsxBuffer = await writeXlsxFile(sheetRowsMatrix.length > 0 ? sheetRowsMatrix : [[]], {
+          sheet: safeSheetName,
+        }).toBuffer();
+        finalPayload = Buffer.from(xlsxBuffer).toString('base64');
         responseFormat = 'XLSX';
         encoding = 'base64';
         mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

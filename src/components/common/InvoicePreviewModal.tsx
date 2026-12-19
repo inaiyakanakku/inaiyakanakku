@@ -52,6 +52,7 @@ import { generatePaymentQrCode } from '@/lib/qrCodeHelper';
 import { getDefaultSettingsForModule, ModuleSettingsState } from '@/components/common/DocumentSettingsModal';
 import { notifySuccess, notifyError } from '@/lib/notify';
 import { formatAppDate, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { escapeHtml } from '@/lib/utils';
 import {
   DocumentWatermarkDisplay,
   generateWatermarkHtml,
@@ -1083,40 +1084,41 @@ function InvoicePreviewModalContent({
     const printWin = window.open('', '_blank');
     if (!printWin) return;
 
-    const sheetsHtml = copies
-      .map((copyName, cIdx) => {
-        const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
-        return `
+    const safeSheetsHtml = sanitizeDocumentHtml(
+      copies
+        .map((copyName, cIdx) => {
+          const sub = copySubtitleMap[copyName] || copySubtitleMap['Customer'];
+          return `
         <div class="sheet" style="${cIdx > 0 ? 'page-break-before: always; margin-top: 20px;' : ''} position: relative;">
           ${generateWatermarkHtml(docSettings?.branding)}
           <div style="display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 12px;">
             <div style="display: flex; gap: 12px; align-items: center;">
-              <img src="${companyLogo || '/ak-millet-snacks-logo.png'}" style="width: 50px; height: 50px; object-fit: contain;" />
+              <img src="${escapeHtml(companyLogo || '/ak-millet-snacks-logo.png')}" style="width: 50px; height: 50px; object-fit: contain;" />
               <div>
-                <h2 style="margin: 0 0 4px 0; color: #0f172a; font-size: 16px; font-weight: bold;">${companyName}</h2>
+                <h2 style="margin: 0 0 4px 0; color: #0f172a; font-size: 16px; font-weight: bold;">${escapeHtml(companyName)}</h2>
                 <p style="margin: 0; font-size: 10px; color: #64748b;">No:2, Mailai Ramamurthy Street, Vembuli Nagar, Sembakkam, Chengalpattu</p>
                 <p style="margin: 2px 0 0 0; font-size: 10px; color: #64748b;">TAMIL NADU, 600073 | Mobile: +91 9841788855 | Email: akmilletsnacks@gmail.com</p>
               </div>
             </div>
             <div style="text-align: right;">
               <h3 style="margin: 0; color: #2563eb; font-size: 16px; font-weight: bold;">INVOICE</h3>
-              <div style="font-size: 9px; font-weight: bold; color: #64748b; letter-spacing: 0.5px;">${sub}</div>
-              <div style="margin-top: 6px; font-size: 12px; font-weight: bold;">${invoice.invoice_number}</div>
-              <div style="font-size: 10px; color: #64748b;">Date: ${formatAppDate(invoice.issue_date || new Date())}</div>
+              <div style="font-size: 9px; font-weight: bold; color: #64748b; letter-spacing: 0.5px;">${escapeHtml(sub)}</div>
+              <div style="margin-top: 6px; font-size: 12px; font-weight: bold;">${escapeHtml(invoice.invoice_number)}</div>
+              <div style="font-size: 10px; color: #64748b;">Date: ${escapeHtml(formatAppDate(invoice.issue_date || new Date()))}</div>
             </div>
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 12px; padding: 10px; background: #f8fafc; border: 1px solid #e2e8f0; font-size: 11px;">
             <div>
               <strong>Customer Details:</strong><br />
-              <span style="font-weight: 600; font-size: 12px;">${customerName}</span>
-              ${billingAddress ? `<br /><span style="color: #64748b;">Bill To: ${billingAddress}</span>` : ''}
-              ${customerPhone ? `<br /><span style="color: #64748b;">Ph: ${customerPhone}</span>` : ''}
-              ${customerGstin ? `<br /><span style="color: #64748b;">GSTIN: ${customerGstin}</span>` : ''}
+              <span style="font-weight: 600; font-size: 12px;">${escapeHtml(customerName)}</span>
+              ${billingAddress ? `<br /><span style="color: #64748b;">Bill To: ${escapeHtml(billingAddress)}</span>` : ''}
+              ${customerPhone ? `<br /><span style="color: #64748b;">Ph: ${escapeHtml(customerPhone)}</span>` : ''}
+              ${customerGstin ? `<br /><span style="color: #64748b;">GSTIN: ${escapeHtml(customerGstin)}</span>` : ''}
             </div>
             <div style="text-align: right; min-width: 140px;">
-              <div><strong>Invoice #:</strong> ${invoice.invoice_number}</div>
-              <div style="margin-top: 3px;"><strong>Date:</strong> ${formatAppDate(invoice.issue_date || new Date())}</div>
-              <div style="margin-top: 3px;"><strong>Due Date:</strong> ${invoice.due_date ? formatAppDate(invoice.due_date) : 'Same day'}</div>
+              <div><strong>Invoice #:</strong> ${escapeHtml(invoice.invoice_number)}</div>
+              <div style="margin-top: 3px;"><strong>Date:</strong> ${escapeHtml(formatAppDate(invoice.issue_date || new Date()))}</div>
+              <div style="margin-top: 3px;"><strong>Due Date:</strong> ${invoice.due_date ? escapeHtml(formatAppDate(invoice.due_date)) : 'Same day'}</div>
             </div>
           </div>
           <table>
@@ -1137,11 +1139,11 @@ function InvoicePreviewModalContent({
               (it, idx) => `
                 <tr>
                   <td style="text-align: center;">${idx + 1}</td>
-                  <td><strong>${it.name}</strong></td>
-                  <td style="text-align: center;">${it.hsn || '-'}</td>
+                  <td><strong>${escapeHtml(it.name)}</strong></td>
+                  <td style="text-align: center;">${escapeHtml(it.hsn || '-')}</td>
                   <td style="text-align: right;">₹${it.rate.toFixed(2)}</td>
-                  <td style="text-align: center;">${it.discountStr}</td>
-                  <td style="text-align: center;">${it.qty} ${it.unit}</td>
+                  <td style="text-align: center;">${escapeHtml(it.discountStr)}</td>
+                  <td style="text-align: center;">${escapeHtml(it.qty)} ${escapeHtml(it.unit)}</td>
                   <td style="text-align: right; font-weight: bold;">₹${it.lineTotal.toFixed(2)}</td>
                 </tr>
               `
@@ -1153,24 +1155,24 @@ function InvoicePreviewModalContent({
             <div style="padding: 10px; width: 55%; border-right: 1px solid #cbd5e1;">
               <div><strong>Total Items / Qty:</strong> ${normalizedItems.length} / ${totalQty}</div>
               <div style="margin-top: 4px; color: #475569;">
-                <strong>Total amount (in words):</strong> INR ${wordsAmount}.
+                <strong>Total amount (in words):</strong> INR ${escapeHtml(wordsAmount)}.
               </div>
               <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #e2e8f0;">
                 <div style="font-weight: bold; margin-bottom: 4px;">Bank Details:</div>
                 <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
                   <div style="flex: 1; min-width: 0; font-size: 10px; line-height: 1.5;">
-                    <div><strong>Bank:</strong> ${bankName}</div>
-                    <div><strong>Account Holder:</strong> ${bankAccountHolder}</div>
-                    <div><strong>Account #:</strong> ${bankAccountNo}</div>
-                    <div><strong>IFSC Code:</strong> ${bankIfsc}</div>
-                    <div><strong>Branch:</strong> ${bankBranch}</div>
-                    ${bankUpiId && !(generatedQrUrl || rawQrUrl) ? `<div><strong>UPI ID:</strong> <span style="font-family: monospace; color: #7e22ce;">${bankUpiId}</span></div>` : ''}
-                    ${bankAccountType ? `<div>${bankAccountType}</div>` : ''}
-                    ${bankGpay && bankGpay !== bankUpiId ? `<div><strong>Gpay :</strong> ${bankGpay}</div>` : ''}
+                    <div><strong>Bank:</strong> ${escapeHtml(bankName)}</div>
+                    <div><strong>Account Holder:</strong> ${escapeHtml(bankAccountHolder)}</div>
+                    <div><strong>Account #:</strong> ${escapeHtml(bankAccountNo)}</div>
+                    <div><strong>IFSC Code:</strong> ${escapeHtml(bankIfsc)}</div>
+                    <div><strong>Branch:</strong> ${escapeHtml(bankBranch)}</div>
+                    ${bankUpiId && !(generatedQrUrl || rawQrUrl) ? `<div><strong>UPI ID:</strong> <span style="font-family: monospace; color: #7e22ce;">${escapeHtml(bankUpiId)}</span></div>` : ''}
+                    ${bankAccountType ? `<div>${escapeHtml(bankAccountType)}</div>` : ''}
+                    ${bankGpay && bankGpay !== bankUpiId ? `<div><strong>Gpay :</strong> ${escapeHtml(bankGpay)}</div>` : ''}
                   </div>
                   ${(generatedQrUrl || rawQrUrl) ? `
                     <div style="flex-shrink: 0; text-align: center; margin-left: auto;">
-                      <img src="${generatedQrUrl || rawQrUrl}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" onerror="this.onerror=null;this.src='/sample-payment-qr.png';" />
+                      <img src="${escapeHtml(generatedQrUrl || rawQrUrl)}" alt="Scan to Pay" style="width: 78px; height: 78px; object-fit: contain; border: 1px solid #cbd5e1; border-radius: 4px; padding: 2px; background: #ffffff; display: block;" />
                     </div>
                   ` : ''}
                 </div>
@@ -1193,9 +1195,9 @@ function InvoicePreviewModalContent({
               </div>
 
               <div style="margin-top: 24px; text-align: right;">
-                <div style="font-size: 10px; color: #64748b;">For ${companyName}</div>
+                <div style="font-size: 10px; color: #64748b;">For ${escapeHtml(companyName)}</div>
                 <div style="height: 48px; display: flex; align-items: center; justify-content: flex-end;">
-                  ${invoice.signature_image_url || invoice.signature_url ? `<img src="${invoice.signature_image_url || invoice.signature_url}" style="max-height: 44px; max-width: 140px; object-fit: contain;" />` : `<svg style="width: 100px; height: 35px;" viewBox="0 0 100 40"><path d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" /></svg>`}
+                  ${invoice.signature_image_url || invoice.signature_url ? `<img src="${escapeHtml(invoice.signature_image_url || invoice.signature_url)}" style="max-height: 44px; max-width: 140px; object-fit: contain;" />` : `<svg style="width: 100px; height: 35px;" viewBox="0 0 100 40"><path d="M 10,32 Q 22,8 35,28 T 65,18 Q 80,30 92,12" fill="none" stroke="#0f172a" stroke-width="2" stroke-linecap="round" /></svg>`}
                 </div>
                 <div style="font-size: 10px; font-weight: 600; color: #475569;">Authorized Signatory</div>
               </div>
@@ -1203,14 +1205,15 @@ function InvoicePreviewModalContent({
           </div>
         </div>
       `;
-      })
-      .join('');
+        })
+        .join('')
+    );
 
     printWin.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>${title}</title>
+          <title>${escapeHtml(title)}</title>
           <style>
             @page { size: A4; margin: 12mm; }
             body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; margin: 0; padding: 16px; font-size: 12px; }
@@ -1223,15 +1226,15 @@ function InvoicePreviewModalContent({
           </style>
         </head>
         <body>
-          ${sheetsHtml}
+          ${safeSheetsHtml}
           <script>
-            document.title = "${title}";
             window.print();
           </script>
         </body>
       </html>
     `);
     printWin.document.close();
+    printWin.document.title = title;
   };
 
   // Download PDF Handler with selected copy type & formula filename

@@ -1430,7 +1430,7 @@ export function DocumentLayoutSettingsContent({
                     const rawHeight = settings.branding.watermarkHeight || settings.branding.watermarkImageHeight || 'auto';
                     const heightDisplay = String(rawHeight).toLowerCase() === 'auto'
                       ? 'Auto'
-                      : String(rawHeight).replace('%', '');
+                      : String(rawHeight).replace(/%/g, '');
 
                     return (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-indigo-100 dark:border-indigo-900/30">

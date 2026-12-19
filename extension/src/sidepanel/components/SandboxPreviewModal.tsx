@@ -11,7 +11,9 @@ export function SandboxPreviewModal({ title, html, onClose }: SandboxPreviewModa
   const frameRef = useRef<HTMLIFrameElement | null>(null);
 
   const postPreview = () => {
-    frameRef.current?.contentWindow?.postMessage(
+    // Chrome MV3 sandboxed extension pages run with an opaque "null" origin, so targetOrigin
+    // must be '*' here; listener enforces event.source === window.parent + chrome-extension:// origin.
+    frameRef.current?.contentWindow?.postMessage( // nosemgrep: javascript.browser.security.wildcard-postmessage-configuration.wildcard-postmessage-configuration
       { type: 'RENDER_INVOICE_HTML', title, html },
       '*'
     );

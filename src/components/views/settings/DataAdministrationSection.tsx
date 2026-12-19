@@ -655,7 +655,7 @@ export function DataAdministrationSection({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+                  accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                   className="hidden"
                   onChange={(e) => {
                     handleCsvFileSelected(e.target.files?.[0]);
@@ -666,7 +666,7 @@ export function DataAdministrationSection({
                   <FileUp className="h-5 w-5" />
                 </div>
                 <p className="text-sm font-semibold text-foreground">
-                  Choose a CSV or Excel (.xlsx, .xls) file or drag &amp; drop here
+                  Choose a CSV or Excel (.xlsx) file or drag &amp; drop here
                 </p>
                 <p className="text-xs text-muted-foreground mt-1">
                   We automatically read columns from CSV or XLSX workbooks, match field names, identify system pre-populated fields, and let you review mappings before importing.

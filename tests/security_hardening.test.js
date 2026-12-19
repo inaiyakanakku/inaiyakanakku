@@ -244,4 +244,53 @@ describe('Platform Security Hardening Verification', () => {
       process.env.NODE_ENV = prevNodeEnv;
     }
   });
+
+  it('sanitizes HTML document downloads and sets X-Content-Type-Options nosniff', async () => {
+    const loginRes = await request(app, 'POST', '/api/v1/auth/login', {
+      body: { email: 'admin@akmillets.com', password: 'Password123!' },
+    });
+    expect(loginRes.status).toBe(200);
+    const token = loginRes.body.data.token;
+
+    const tmplRes = await db.query(
+      `SELECT id FROM document_templates WHERE company_id = $1 LIMIT 1;`,
+      [akmCompanyId]
+    );
+    const tmplId = tmplRes.rows[0]?.id || '11111111-1111-1111-1111-111111111119';
+    if (!tmplRes.rows[0]) {
+      await db.query(
+        `INSERT INTO document_templates (id, company_id, name, module_api_name, content_html)
+         VALUES ($1, $2, 'Sec Test Template', 'invoices', '<p>Test</p>');`,
+        [tmplId, akmCompanyId]
+      );
+    }
+
+    const docInsert = await db.query(
+      `INSERT INTO generated_documents (
+         company_id, template_id, module_api_name, document_number, document_purpose,
+         status, page_size, output_format, file_size_bytes, checksum_sha256,
+         content_snapshot_html, data_snapshot
+       ) VALUES (
+         $1, $2, 'invoices', 'INV-XSS-1', 'INVOICE', 'ISSUED', 'A4', 'HTML',
+         64, 'abc',
+         '<div><script>alert(9)</script><img src="x" onerror="alert(10)"><p>Clean Body</p></div>',
+         '{}'::jsonb
+       ) RETURNING id;`,
+      [akmCompanyId, tmplId]
+    );
+    const docId = docInsert.rows[0].id;
+
+    const dlRes = await request(app, 'GET', `/api/v1/documents/${docId}/download?filename=inv%0d%0a%22test%22`, {
+      headers: {
+        authorization: `Bearer ${token}`,
+        'x-company-id': akmCompanyId,
+      },
+    });
+    expect(dlRes.status).toBe(200);
+    expect(dlRes.headers['x-content-type-options']).toBe('nosniff');
+    expect(dlRes.headers['content-disposition']).toBe('attachment; filename="invtest.html"');
+    expect(String(dlRes.body)).not.toMatch(/<script/i);
+    expect(String(dlRes.body)).not.toMatch(/onerror\s*=/i);
+    expect(String(dlRes.body)).toContain('Clean Body');
+  });
 });

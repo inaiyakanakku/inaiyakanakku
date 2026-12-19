@@ -41,12 +41,14 @@ function loadTemplateFontManifest() {
 }
 
 function getBundledFontBase64(fileName) {
-  if (cachedFontBase64.has(fileName)) return cachedFontBase64.get(fileName);
+  const safeName = path.basename(String(fileName || ''));
+  if (!safeName || safeName === '.' || safeName === '..') return null;
+  if (cachedFontBase64.has(safeName)) return cachedFontBase64.get(safeName);
   try {
-    const fullPath = path.join(TEMPLATE_FONTS_DIR, fileName);
-    if (!fs.existsSync(fullPath)) return null;
+    const fullPath = path.resolve(TEMPLATE_FONTS_DIR, safeName);
+    if (!fullPath.startsWith(TEMPLATE_FONTS_DIR + path.sep) || !fs.existsSync(fullPath)) return null;
     const b64 = fs.readFileSync(fullPath).toString('base64');
-    cachedFontBase64.set(fileName, b64);
+    cachedFontBase64.set(safeName, b64);
     return b64;
   } catch {
     return null;

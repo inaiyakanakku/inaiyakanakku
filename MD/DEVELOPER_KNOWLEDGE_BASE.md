@@ -8150,3 +8150,21 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Extracted single-use promo coupon generation (10%–100%), statistics cards, scoped filters, clipboard copy, and revoke actions into `CouponManagerView`, enforcing an explicit **Admin Operations Access Restricted** guard whenever a non-`inaiyakanakku@gmail.com` account attempts to access `#/admin/coupons`.
 - **Verification**:
   - Verified with [`routing.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/routing.test.js), [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx), [`subscription_and_coupons.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/subscription_and_coupons.test.js), and `npm run build`.
+
+---
+
+## 159. Security Hardening & Vulnerability Remediation (Trivy + Semgrep Audit)
+
+- **GitHub Actions CI/CD Hardening ([`.github/workflows/android-build.yml`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/.github/workflows/android-build.yml))**:
+  - Pinned `actions/checkout`, `actions/setup-node`, `actions/setup-java`, `gradle/actions/setup-gradle`, and `actions/upload-artifact` to full 40-character commit SHAs.
+  - Eliminated shell injection risk by passing all `${{ github.* }}` and `${{ steps.* }}` context expressions through step `env:` bindings with quoted `"$VAR"` arguments.
+- **Spreadsheet Engine Migration & Dependency Updates ([`package.json`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/package.json), [`csvImport.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/csvImport.ts), [`data_management.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/data_management.js))**:
+  - Removed vulnerable `xlsx` (`0.18.5`, Prototype Pollution `CVE-2023-30533` & ReDoS `CVE-2024-22363`) and replaced client/server `.xlsx` parsing & export with `read-excel-file` + `write-excel-file`.
+  - Applied `npm audit fix` bumping transitive `dompurify` (`>=3.5.0`, fixing `CVE-2026-144292` / `CVE-2026-140391`) and `semver` (`>=7.8.6`, fixing `CVE-2026-137201`).
+- **XSS, Path & PostMessage Hardening ([`documents.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/documents.js), [`documentEngine.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/services/documentEngine.js), [`InvoiceDetailView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InvoiceDetailView.tsx), [`InvoicePreviewModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/InvoicePreviewModal.tsx), [`extension/src/sandbox/preview.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/extension/src/sandbox/preview.ts))**:
+  - Sanitized `HTML` downloads via `sanitizeDocumentHtml()`, stripped header CR/LF characters from `Content-Disposition` filenames, and added `X-Content-Type-Options: nosniff` in `server/routes/documents.js`.
+  - Added `path.basename` + directory boundary containment in `getBundledFontBase64()` (`server/services/documentEngine.js`).
+  - Added shared `escapeHtml()` in [`utils.ts`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/lib/utils.ts) and applied HTML escaping + safe `printWin.document.title` assignment in `InvoiceDetailView.tsx` and `InvoicePreviewModal.tsx`.
+  - Tightened percent-stripping regexes (`.replace(/%/g, '')`) in [`DocumentSettingsModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/DocumentSettingsModal.tsx) and [`WatermarkEditorModal.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/WatermarkEditorModal.tsx), and enforced `event.source === window.parent` + `chrome-extension://` origin + HTML sanitization in `extension/src/sandbox/preview.ts`.
+- **Verification**:
+  - Verified with `trivy fs`, `semgrep scan`, `vitest`, `extension` build, and `npm run build`.

@@ -2,7 +2,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { PGlite } from '@electric-sql/pglite';
 import { runMigrations } from '../server/db/migrate.js';
 import { createApp } from '../server/app.js';
-import * as XLSX from 'xlsx';
+import writeXlsxFile from 'write-excel-file/node';
 import {
   parseCsvText,
   parseSpreadsheetBuffer,
@@ -117,25 +117,23 @@ describe('Data Administration: CSV Parsing, Auto Field Mapping, Multi-Module Imp
     expect(parsedSample.rows).toHaveLength(1);
     expect(parsedSample.rows[0]['Customer / Trade Name']).toBe('Green Valley Organics');
 
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.aoa_to_sheet([
-        ['Product Name', 'Selling Price'],
-        ['Little Millet 500g', '85'],
-      ]),
-      'Products'
-    );
-    XLSX.utils.book_append_sheet(
-      wb,
-      XLSX.utils.aoa_to_sheet([
-        ['Account Code', 'Account Name', 'Opening Balance'],
-        ['1200', 'Axis Operating Bank', '95000'],
-      ]),
-      'Accounts'
-    );
-    const multiOut = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-    const sheet2 = await parseSpreadsheetBuffer(new Uint8Array(multiOut), 'Accounts');
+    const multiBuffer = await writeXlsxFile([
+      {
+        sheet: 'Products',
+        data: [
+          ['Product Name', 'Selling Price'],
+          ['Little Millet 500g', '85'],
+        ],
+      },
+      {
+        sheet: 'Accounts',
+        data: [
+          ['Account Code', 'Account Name', 'Opening Balance'],
+          ['1200', 'Axis Operating Bank', '95000'],
+        ],
+      },
+    ]).toBuffer();
+    const sheet2 = await parseSpreadsheetBuffer(new Uint8Array(multiBuffer), 'Accounts');
     expect(sheet2.sheetNames).toEqual(['Products', 'Accounts']);
     expect(sheet2.activeSheet).toBe('Accounts');
     expect(sheet2.rows[0]['Account Name']).toBe('Axis Operating Bank');

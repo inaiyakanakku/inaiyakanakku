@@ -1,4 +1,4 @@
-// `xlsx` (~400KB) is loaded on-demand only when parsing/generating Excel workbooks.
+// `read-excel-file` and `write-excel-file` are loaded on-demand only when parsing/generating Excel workbooks.
 
 export interface ImportFieldSpec {
   key: string;
@@ -610,16 +610,16 @@ function formatCellValue(cell: unknown): string {
 }
 
 /**
- * Parses an Excel (.xlsx / .xls) workbook buffer into headers, row objects, and sheet list.
+ * Parses an Excel (.xlsx) workbook buffer into headers, row objects, and sheet list.
  */
 export async function parseSpreadsheetBuffer(
   buffer: ArrayBuffer | Uint8Array,
   preferredSheetName?: string
 ): Promise<ParsedSpreadsheetData> {
-  const XLSX = await import('xlsx');
+  const { default: readXlsxFile } = await import('read-excel-file/universal');
   const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-  const workbook = XLSX.read(bytes, { type: 'array', cellDates: true });
-  const sheetNames = Array.isArray(workbook.SheetNames) ? workbook.SheetNames : [];
+  const sheets = await readXlsxFile(bytes);
+  const sheetNames = Array.isArray(sheets) ? sheets.map((s) => s.sheet).filter(Boolean) : [];
   if (sheetNames.length === 0) {
     return { headers: [], rows: [], sheetNames: [], activeSheet: '' };
   }
@@ -628,16 +628,8 @@ export async function parseSpreadsheetBuffer(
     preferredSheetName && sheetNames.includes(preferredSheetName)
       ? preferredSheetName
       : sheetNames[0];
-  const worksheet = workbook.Sheets[activeSheet];
-  if (!worksheet) {
-    return { headers: [], rows: [], sheetNames, activeSheet };
-  }
-
-  const matrix = XLSX.utils.sheet_to_json<unknown[]>(worksheet, {
-    header: 1,
-    defval: '',
-    blankrows: false,
-  });
+  const matchedSheet = sheets.find((s) => s.sheet === activeSheet) || sheets[0];
+  const matrix = Array.isArray(matchedSheet?.data) ? matchedSheet.data : [];
 
   const nonEmptyRows = matrix.filter(
     (row) => Array.isArray(row) && row.some((cell) => formatCellValue(cell).length > 0)
@@ -667,7 +659,7 @@ export async function parseSpreadsheetBuffer(
 
 export function isExcelFileName(fileName: string): boolean {
   const lower = String(fileName || '').toLowerCase();
-  return lower.endsWith('.xlsx') || lower.endsWith('.xls');
+  return lower.endsWith('.xlsx');
 }
 
 export async function parseSpreadsheetFile(
@@ -764,13 +756,10 @@ export async function buildSampleXlsxForModule(
   fields: ImportFieldSpec[],
   sheetName = 'Import Template'
 ): Promise<Uint8Array> {
-  const XLSX = await import('xlsx');
+  const { default: writeXlsxFile } = await import('write-excel-file/universal');
   const headers = fields.map((f) => f.label);
-  const sampleRow = getSampleRowValues(targetId, fields);
-  const ws = XLSX.utils.aoa_to_sheet([headers, sampleRow]);
-  const wb = XLSX.utils.book_new();
-  const cleanSheetName = String(sheetName || 'Import Template').slice(0, 31).replace(/[\\/*?:[\]]/g, '');
-  XLSX.utils.book_append_sheet(wb, ws, cleanSheetName || 'Import Template');
-  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
-  return out instanceof Uint8Array ? out : new Uint8Array(out);
+  const sampleRow = getSampleRowValues(targetId, fields).map((val) => String(val ?? ''));
+  const cleanSheetName = String(sheetName || 'Import Template').slice(0, 31).replace(/[\\/*?:[\]]/g, '') || 'Import Template';
+  const ab = await writeXlsxFile([headers, sampleRow], { sheet: cleanSheetName }).toArrayBuffer();
+  return new Uint8Array(ab);
 }

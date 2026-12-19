@@ -76,7 +76,7 @@ export function WatermarkEditorModal({
   // Extract display string for height %
   const heightDisplay = String(config.watermarkHeight || 'auto').toLowerCase() === 'auto'
     ? 'Auto'
-    : String(config.watermarkHeight).replace('%', '');
+    : String(config.watermarkHeight).replace(/%/g, '');
 
   return (
     <div className="fixed inset-0 freeze-screen-backdrop bg-background/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-150">

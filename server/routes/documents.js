@@ -1028,18 +1028,22 @@ export function createDocumentsRouter(db, authenticate) {
       }
 
       const doc = docRes.rows[0];
-      const requestedFilename = req.query.filename ? String(req.query.filename).replace(/[<>:"/\\|?*\x00-\x1F]/g, '').trim() : '';
+      const requestedFilename = req.query.filename
+        ? String(req.query.filename).replace(/[\r\n<>:"/\\|?*\x00-\x1F]/g, '').trim()
+        : '';
 
       if (doc.output_format === 'HTML') {
         const downloadName = requestedFilename
           ? (requestedFilename.toLowerCase().endsWith('.html') ? requestedFilename : `${requestedFilename}.html`)
-          : `${doc.document_number}.html`;
+          : `${String(doc.document_number || 'document').replace(/[\r\n<>:"/\\|?*\x00-\x1F]/g, '')}.html`;
+        const sanitizedHtml = sanitizeDocumentHtml(doc.content_snapshot_html);
         res.setHeader('Content-Type', 'text/html; charset=utf-8');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader(
           'Content-Disposition',
           `attachment; filename="${downloadName}"`
         );
-        return res.send(doc.content_snapshot_html);
+        return res.send(sanitizedHtml);
       }
 
       // Stream cached PDF buffer if recently generated, otherwise render from compiled HTML snapshot

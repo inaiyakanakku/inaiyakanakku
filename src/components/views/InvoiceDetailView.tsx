@@ -64,6 +64,7 @@ import { QuickEditField } from '@/components/common/QuickEditField';
 import { RecordFieldRow } from '@/components/common/RecordFieldRow';
 import { quickEditRecord } from '@/lib/quickEditApi';
 import { formatAppDate, formatAppDateTime, useUserDateTimePreferences } from '@/lib/dateTimeFormat';
+import { escapeHtml } from '@/lib/utils';
 
 export interface InvoiceDetail {
   id: string;
@@ -816,7 +817,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
           printWin.document.write(`
             <html>
               <head>
-                <title>${computedFilename}</title>
+                <title>${escapeHtml(computedFilename)}</title>
                 <style>
                   body { font-family: -apple-system, sans-serif; padding: 30px; color: #1e293b; }
                   table { width: 100%; border-collapse: collapse; margin-top: 20px; }
@@ -829,17 +830,17 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
               <body>
                 <div class="header">
                   <div>
-                    <h2>${activeCompany?.displayName || 'AK Enterprises'}</h2>
-                    ${activeCompany?.gstin ? `<p style="font-size:12px;color:#64748b;">GSTIN: ${activeCompany.gstin}</p>` : ''}
+                    <h2>${escapeHtml(activeCompany?.displayName || 'AK Enterprises')}</h2>
+                    ${activeCompany?.gstin ? `<p style="font-size:12px;color:#64748b;">GSTIN: ${escapeHtml(activeCompany.gstin)}</p>` : ''}
                   </div>
                   <div style="text-align:right;">
                     <h3>TAX INVOICE</h3>
-                    <p style="font-size:13px;font-weight:bold;">${invoice.invoice_number}</p>
-                    <p style="font-size:12px;color:#64748b;">Date: ${formatAppDate(invoice.issue_date)}</p>
+                    <p style="font-size:13px;font-weight:bold;">${escapeHtml(invoice.invoice_number)}</p>
+                    <p style="font-size:12px;color:#64748b;">Date: ${escapeHtml(formatAppDate(invoice.issue_date))}</p>
                   </div>
                 </div>
                 <div style="margin-top:20px;font-size:12px;">
-                  <strong>Billed To:</strong> ${invoice.customer_name} | Place of Supply: ${invoice.place_of_supply || '33-Tamil Nadu'}
+                  <strong>Billed To:</strong> ${escapeHtml(invoice.customer_name)} | Place of Supply: ${escapeHtml(invoice.place_of_supply || '33-Tamil Nadu')}
                 </div>
                 <table>
                   <thead>
@@ -854,8 +855,8 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
                       return `
                       <tr>
                         <td>${idx + 1}</td>
-                        <td>${row.name}${row.isTaxInclusive && row.taxRate > 0 ? ' (Incl. GST)' : ''}</td>
-                        <td>${row.qty}</td>
+                        <td>${escapeHtml(row.name)}${row.isTaxInclusive && row.taxRate > 0 ? ' (Incl. GST)' : ''}</td>
+                        <td>${escapeHtml(row.qty)}</td>
                         <td>₹${row.unitPrice.toFixed(2)}</td>
                         <td>${row.taxRate}%</td>
                         <td>₹${row.total.toFixed(2)}</td>
@@ -884,6 +885,7 @@ export const InvoiceDetailView: React.FC<InvoiceDetailViewProps> = ({
             </html>
           `);
           printWin.document.close();
+          printWin.document.title = computedFilename;
         }
       }
       const msg = 'Invoice document ready for download/print!';
