@@ -891,6 +891,38 @@ function ResponsiveSidebarBrand({
   );
 }
 
+/**
+ * Updates browser URL hash via History API and explicitly dispatches `hashchange`
+ * and `popstate` events so active module views synchronize back to list/detail state
+ * even when `currentTab` does not change.
+ */
+export function commitHashNavigation(
+  permalink: string,
+  state: Record<string, unknown>,
+  replace = false
+) {
+  if (typeof window === 'undefined') return;
+  if (window.location.hash !== permalink && window.history) {
+    if (replace) {
+      window.history.replaceState(state, '', permalink);
+    } else {
+      window.history.pushState(state, '', permalink);
+    }
+  }
+  if (typeof window.dispatchEvent === 'function') {
+    const hashEvt =
+      typeof HashChangeEvent === 'function'
+        ? new HashChangeEvent('hashchange')
+        : ({ type: 'hashchange' } as unknown as Event);
+    const popEvt =
+      typeof PopStateEvent === 'function'
+        ? new PopStateEvent('popstate', { state })
+        : ({ type: 'popstate', state } as unknown as Event);
+    window.dispatchEvent(hashEvt);
+    window.dispatchEvent(popEvt);
+  }
+}
+
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem('auth_token'));
   const [user, setUser] = useState<User | null>(null);
@@ -952,6 +984,7 @@ export default function App() {
   }, []);
   const [currentTab, setCurrentTab] = useState<AppTab>(() => parseRouteFromLocation().tab);
   const [settingsSubTab, setSettingsSubTab] = useState<SettingsSubTab>(() => parseRouteFromLocation().subTab);
+  const [, setLocationHash] = useState<string>(() => (typeof window !== 'undefined' ? window.location.hash : ''));
   const [userManualCollapsed, setUserManualCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('app-sidebar-manual-collapsed') === 'true';
@@ -1419,13 +1452,12 @@ export default function App() {
       } catch {
         // ignore storage errors
       }
-      if (typeof window !== 'undefined' && window.location.hash !== permalink) {
-        if (options?.replace) {
-          window.history.replaceState({ tab: effectiveTab, subTab: effectiveSubTab }, '', permalink);
-        } else {
-          window.history.pushState({ tab: effectiveTab, subTab: effectiveSubTab }, '', permalink);
-        }
-      }
+      commitHashNavigation(
+        permalink,
+        { tab: effectiveTab, subTab: effectiveSubTab },
+        Boolean(options?.replace)
+      );
+      setLocationHash(typeof window !== 'undefined' ? window.location.hash : permalink);
     },
     [settingsSubTab]
   );
@@ -1450,6 +1482,7 @@ export default function App() {
         }
         window.dispatchEvent(new HashChangeEvent('hashchange'));
         window.dispatchEvent(new PopStateEvent('popstate', { state: { tab: effectiveTab, isCreate: true } }));
+        setLocationHash(window.location.hash);
       }
     },
     []
@@ -1489,6 +1522,7 @@ export default function App() {
       if (!token) return;
 
       const route = parseRouteFromLocation();
+      setLocationHash(window.location.hash);
       setCurrentTab(route.tab);
       if (route.subTab) {
         setSettingsSubTab(route.subTab);
@@ -2912,9 +2946,8 @@ export default function App() {
     } catch {
       // ignore
     }
-    if (typeof window !== 'undefined' && window.location.hash !== permalink) {
-      window.history.pushState({ tab: 'custom-records', customModule: apiName }, '', permalink);
-    }
+    commitHashNavigation(permalink, { tab: 'custom-records', customModule: apiName });
+    setLocationHash(typeof window !== 'undefined' ? window.location.hash : permalink);
   };
 
   const visibleFormModules = getOrderedModulesForDisplay(moduleNavigationConfig, customModulesList).filter(

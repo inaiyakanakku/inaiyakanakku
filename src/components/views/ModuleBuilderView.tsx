@@ -953,6 +953,7 @@ export function ModuleBuilderView({
   };
 
   // Restore and sync selected module from URL permalink upon load or history navigation
+  const hasSyncedInitialModuleUrlRef = useRef(false);
   useEffect(() => {
     if (typeof window === 'undefined' || modules.length === 0) return;
 
@@ -968,14 +969,15 @@ export function ModuleBuilderView({
 
       if (!isSettings && !isDirect) return;
 
-      const isCreate = initialCreate || parts.includes('create') || parts.includes('new');
-      let targetId = initialModuleId;
+      const isInitialSync = !hasSyncedInitialModuleUrlRef.current;
+      hasSyncedInitialModuleUrlRef.current = true;
 
-      if (!targetId) {
-        const idSegment = isSettings ? parts[2] : parts[1];
-        if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
-          targetId = idSegment;
-        }
+      const isCreate = (isInitialSync && initialCreate) || parts.includes('create') || parts.includes('new');
+      let targetId = isInitialSync ? initialModuleId : undefined;
+
+      const idSegment = isSettings ? parts[2] : parts[1];
+      if (idSegment && idSegment !== 'create' && idSegment !== 'new' && idSegment !== 'edit') {
+        targetId = idSegment;
       }
 
       if (targetId && targetId !== 'edit' && targetId !== 'create' && targetId !== 'new') {

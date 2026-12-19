@@ -310,15 +310,21 @@ export function CustomersView({
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
+    let isInitialSync = true;
     const syncFromLocation = () => {
+      const wasInitialSync = isInitialSync;
+      isInitialSync = false;
       const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
         (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
       const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
       const first = parts[0]?.toLowerCase();
+      const isCustomerRoute = first === 'customers' || first === 'customer';
       const targetDetailId =
-        (first === 'customers' || first === 'customer') && parts[1]
+        isCustomerRoute && parts[1]
           ? parts[1]
-          : initialCustomerId || null;
+          : wasInitialSync
+            ? initialCustomerId || null
+            : null;
 
       if ((first === 'customers' || first === 'customer') && (parts[1] === 'create' || parts[1] === 'new')) {
         setIsCreating(true);

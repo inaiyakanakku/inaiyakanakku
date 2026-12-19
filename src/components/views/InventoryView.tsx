@@ -113,6 +113,32 @@ export function InventoryView({ token, companyId, initialCreate = false, createT
     }
   }, [initialCreate, createTrigger]);
 
+  // Reset back to inventory list when navigating via sidebar/history to #/inventory
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      const rawLocation = (window.location.hash || '').replace(/^[#/!]+/, '').trim() ||
+        (window.location.pathname !== '/' && window.location.pathname !== '/index.html' ? window.location.pathname.replace(/^\/+/, '').trim() : '');
+      const parts = rawLocation.split('?')[0].split('/').filter(Boolean);
+      const first = parts[0]?.toLowerCase();
+      if (first !== 'inventory') return;
+
+      if (parts[1] === 'create' || parts[1] === 'new') {
+        setIsCreating(true);
+        setSelectedMovement(null);
+      } else {
+        setIsCreating(false);
+        setSelectedMovement(null);
+      }
+    };
+    window.addEventListener('popstate', syncFromLocation);
+    window.addEventListener('hashchange', syncFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', syncFromLocation);
+    };
+  }, []);
+
   // Form State
   const [productId, setProductId] = useState('');
   const [movementType, setMovementType] = useState<'OPENING_STOCK' | 'PURCHASE_RECEIPT' | 'SALES_ISSUE' | 'ADJUSTMENT' | 'RETURN'>('ADJUSTMENT');

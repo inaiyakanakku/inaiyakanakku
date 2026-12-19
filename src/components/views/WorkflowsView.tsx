@@ -155,6 +155,7 @@ export function WorkflowsView({ token, companyId, initialCreate = false, createT
             .catch(() => {});
         }
       } else {
+        setIsCreating(false);
         setSelectedWorkflow(null);
       }
     };

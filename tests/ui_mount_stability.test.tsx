@@ -11,6 +11,9 @@ import { GlobalToastHost } from '../src/components/common/ToastHost';
 import { PublicInvoicePortalView } from '../src/components/views/PublicInvoicePortalView';
 import { AuditTimelinePanel } from '../src/components/views/settings/AuditTimelinePanel';
 import { CouponManagerView } from '../src/components/views/CouponManagerView';
+import { CustomersView } from '../src/components/views/CustomersView';
+import { CustomRecordsView } from '../src/components/views/CustomRecordsView';
+import { commitHashNavigation } from '../src/App';
 import { notifyError, notifySuccess } from '../src/lib/notify';
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -527,5 +530,122 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
       });
     }
     expect(fetchSpy.mock.calls.length).toBe(1);
+  });
+
+  it('8. Clicking module name via commitHashNavigation exits record detail view back to list view', async () => {
+    const sampleCustomer = {
+      id: 'cust-123',
+      org_record_id: '100000000123',
+      customer_code: 'CUST-123',
+      display_name: 'Detail Customer Co',
+      phone: '9876543210',
+      customer_type: 'WHOLESALE',
+      status: 'ACTIVE',
+      created_at: '2026-01-01T00:00:00Z',
+    };
+
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('/record-fields')) {
+        return makeJsonResponse({
+          data: {
+            sourceType: 'CUSTOMER',
+            recordLabel: 'Detail Customer Co',
+            fields: [{ key: 'display_name', label: 'Customer Name', sampleValue: 'Detail Customer Co' }],
+            values: { display_name: 'Detail Customer Co' },
+          },
+        });
+      }
+      if (url.includes('/communications/records/')) {
+        return makeJsonResponse({ data: { items: [], total: 0 } });
+      }
+      if (url.includes('/api/v1/customers/cust-123')) {
+        return makeJsonResponse({ data: sampleCustomer });
+      }
+      if (url.includes('/api/v1/customers')) {
+        return makeJsonResponse({ data: [sampleCustomer] });
+      }
+      if (url.includes('/api/v1/saved-views') || url.includes('/api/v1/layouts')) {
+        return makeJsonResponse({ data: [] });
+      }
+      if (url.includes('/api/v1/custom-modules/fleet_vehicles/metadata')) {
+        return makeJsonResponse({
+          data: {
+            fields: [
+              { id: 'f1', api_name: 'vehicle_name', label: 'Vehicle Name', field_type: 'TEXT', is_required: true, is_unique: false, display_order: 1 },
+            ],
+          },
+        });
+      }
+      if (url.includes('/comments')) {
+        return makeJsonResponse({ data: [] });
+      }
+      if (url.includes('/api/v1/modules/fleet_vehicles/records/rec-123')) {
+        return makeJsonResponse({
+          data: { id: 'rec-123', record_number: 'FLT-123', data: { vehicle_name: 'Van Alpha' }, created_at: '2026-01-01T00:00:00Z' },
+        });
+      }
+      if (url.includes('/api/v1/modules/fleet_vehicles/records')) {
+        return makeJsonResponse({
+          data: [{ id: 'rec-123', record_number: 'FLT-123', data: { vehicle_name: 'Van Alpha' }, created_at: '2026-01-01T00:00:00Z' }],
+        });
+      }
+      if (url.includes('/api/v1/custom-modules')) {
+        return makeJsonResponse({
+          data: [{ id: 'm1', api_name: 'fleet_vehicles', label_singular: 'Vehicle', label_plural: 'Vehicles', version: 1, has_auto_number: true }],
+        });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    // 8a. CustomersView deep-linked on #/customers/cust-123 exits detail drawer when navigating to #/customers
+    window.history.replaceState({}, '', '#/customers/cust-123');
+    await act(async () => {
+      root.render(
+        <CustomersView
+          token="tok-1"
+          companyId="comp-1"
+          permissions={['customers:read', 'customers:write']}
+          initialCustomerId="cust-123"
+        />
+      );
+      await flushMicrotasks();
+    });
+    expect(document.body.textContent).toContain('Detail Customer Co');
+    expect(document.body.textContent).toContain('CUST-123');
+
+    await act(async () => {
+      commitHashNavigation('#/customers', { tab: 'customers', subTab: 'profile' });
+      await flushMicrotasks();
+    });
+    // Customer detail drawer header ("Billing & Tax Information" / "Customer Code") should close, list remains visible
+    expect(window.location.hash).toBe('#/customers');
+    expect(document.body.textContent).not.toContain('Billing & Tax Information');
+
+    // 8b. CustomRecordsView deep-linked on #/records/fleet_vehicles/rec-123 exits drawer when navigating to #/records/fleet_vehicles
+    window.history.replaceState({}, '', '#/records/fleet_vehicles/rec-123');
+    await act(async () => {
+      root.render(
+        <CustomRecordsView
+          token="tok-1"
+          companyId="comp-1"
+          permissions={['records:read', 'records:write']}
+          initialModuleApi="fleet_vehicles"
+          initialRecordId="rec-123"
+        />
+      );
+      await flushMicrotasks();
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    expect(document.body.textContent).toContain('Van Alpha');
+
+    await act(async () => {
+      commitHashNavigation('#/records/fleet_vehicles', { tab: 'custom-records', customModule: 'fleet_vehicles' });
+      await flushMicrotasks();
+    });
+    expect(window.location.hash).toBe('#/records/fleet_vehicles');
+    expect(document.body.textContent).not.toContain('Activity & Comments');
   });
 });

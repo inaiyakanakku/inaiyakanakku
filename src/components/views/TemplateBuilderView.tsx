@@ -758,7 +758,7 @@ export function TemplateBuilderView({
         setTemplateViewMode('gallery');
       } else if (isDesignerRoute) {
         setTemplateViewMode('designer');
-      } else if (!isCreate && isInitialSync && mode === undefined) {
+      } else if (!isCreate && mode === undefined) {
         setTemplateViewMode('manager');
         setSelectedTemplate(null);
       }

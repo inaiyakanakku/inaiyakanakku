@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   buildPermalink,
+  commitHashNavigation,
   parseRouteFromLocation,
   ROUTE_TO_TAB,
   TAB_TO_ROUTE,
@@ -227,6 +228,62 @@ describe('Routing, Browser History & Permalinks', () => {
 
       globalThis.window.location.hash = '#/coupons';
       expect(parseRouteFromLocation()).toEqual({ tab: 'admin-coupons', subTab: 'profile' });
+    });
+  });
+
+  describe('commitHashNavigation', () => {
+    it('pushes list permalink and dispatches hashchange and popstate events when leaving a record detail URL', () => {
+      const dispatched = [];
+      const historyCalls = [];
+
+      globalThis.window.location.hash = '#/invoices/inv-123';
+      globalThis.window.history = {
+        pushState: (state, title, url) => {
+          historyCalls.push({ method: 'pushState', state, title, url });
+          globalThis.window.location.hash = url;
+        },
+        replaceState: (state, title, url) => {
+          historyCalls.push({ method: 'replaceState', state, title, url });
+          globalThis.window.location.hash = url;
+        },
+      };
+      globalThis.window.dispatchEvent = (evt) => {
+        dispatched.push(evt.type);
+        return true;
+      };
+
+      commitHashNavigation('#/invoices', { tab: 'invoices', subTab: 'profile' });
+
+      expect(historyCalls).toEqual([
+        {
+          method: 'pushState',
+          state: { tab: 'invoices', subTab: 'profile' },
+          title: '',
+          url: '#/invoices',
+        },
+      ]);
+      expect(globalThis.window.location.hash).toBe('#/invoices');
+      expect(dispatched).toEqual(['hashchange', 'popstate']);
+    });
+
+    it('still dispatches hashchange and popstate when already on the target module hash (e.g. closing in-page drawers)', () => {
+      const dispatched = [];
+      const historyCalls = [];
+
+      globalThis.window.location.hash = '#/inventory';
+      globalThis.window.history = {
+        pushState: (state, title, url) => historyCalls.push({ method: 'pushState', url }),
+        replaceState: (state, title, url) => historyCalls.push({ method: 'replaceState', url }),
+      };
+      globalThis.window.dispatchEvent = (evt) => {
+        dispatched.push(evt.type);
+        return true;
+      };
+
+      commitHashNavigation('#/inventory', { tab: 'inventory', subTab: 'profile' });
+
+      expect(historyCalls).toEqual([]);
+      expect(dispatched).toEqual(['hashchange', 'popstate']);
     });
   });
 });

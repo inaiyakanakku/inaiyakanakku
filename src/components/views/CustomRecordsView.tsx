@@ -477,6 +477,9 @@ export function CustomRecordsView({
 
       const mod = parts[1];
       if (!mod) return;
+      if (mod !== selectedModuleApi) {
+        setSelectedModuleApi(mod);
+      }
 
       if (parts[2] === 'create' || parts[2] === 'new') {
         handleOpenCreateModal();
@@ -501,6 +504,7 @@ export function CustomRecordsView({
         }
       } else {
         setShowRecordModal(false);
+        setEditingRecordId(null);
         setDrawerRecord(null);
       }
     };

@@ -197,6 +197,7 @@ export function TasksView({ token, companyId, members, initialTaskId }: TasksVie
             .catch(() => {});
         }
       } else {
+        setShowModal(false);
         setSelectedTaskForComments(null);
       }
     };
