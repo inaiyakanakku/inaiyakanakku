@@ -8181,3 +8181,13 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Updated [`CustomersView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomersView.tsx), [`CustomRecordsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CustomRecordsView.tsx), [`InventoryView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/InventoryView.tsx), [`TasksView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TasksView.tsx), [`WorkflowsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/WorkflowsView.tsx), [`ModuleBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/ModuleBuilderView.tsx), and [`TemplateBuilderView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/TemplateBuilderView.tsx) so returning to the module list permalink cleanly exits detail, drawer, create, and studio states.
 - **Verification**:
   - Verified with [`routing.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/routing.test.js), [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx), and `npm run build`.
+
+---
+
+## 161. Remove Notifications & Reminders from Left Sidebar Module Listing
+
+- **Change ([`App.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/App.tsx))**:
+  - Removed the `Notifications & Reminders` `<SidebarItem>` from the left navigation `AUTOMATION & MESSAGING` sidebar group (`sidebarNavGroups`).
+  - Preserved the top header notification bell popover, `#/notifications` permalink, and `NotificationsRemindersView` route so notifications and reminders remain accessible from the header bell.
+- **Verification**:
+  - Verified with `npm run build` and [`routing.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/routing.test.js).

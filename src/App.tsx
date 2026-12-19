@@ -3056,26 +3056,6 @@ export default function App() {
         >
           Communications
         </SidebarItem>
-
-        <SidebarItem
-          icon={<Bell className="h-4 w-4 text-amber-500 dark:text-amber-400" />}
-          active={currentTab === 'notifications'}
-          href={buildPermalink('notifications')}
-          onClick={(e?: React.MouseEvent) => {
-            e?.preventDefault();
-            navigateToTab('notifications');
-            setMobileSidebarOpen(false);
-          }}
-        >
-          <span className="flex items-center justify-between w-full gap-2">
-            <span>Notifications &amp; Reminders</span>
-            {unreadNotificationsCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-bold">
-                {unreadNotificationsCount > 99 ? '99+' : unreadNotificationsCount}
-              </span>
-            )}
-          </span>
-        </SidebarItem>
       </SidebarGroup>
 
       {/* Fixed Group 4: Admin Operations (strictly restricted to inaiyakanakku@gmail.com) */}
