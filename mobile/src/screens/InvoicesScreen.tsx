@@ -494,7 +494,7 @@ export function InvoicesScreen({
     try {
       const [cRes, pRes] = await Promise.all([
         cachedFetchList(company.id, 'customers', '/customers?limit=200', 'customer'),
-        cachedFetchList(company.id, 'products', '/products?limit=200', 'product'),
+        cachedFetchList(company.id, 'products', '/products?limit=1000', 'product'),
       ]);
       const cList = cRes.items;
       const pList = pRes.items;

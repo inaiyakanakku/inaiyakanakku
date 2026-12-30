@@ -168,7 +168,7 @@ export function CatalogScreen({
       const { items: nextItems } = await cachedFetchList(
         company.id,
         tab,
-        tab === 'customers' ? '/customers?limit=200' : '/products?limit=200',
+        tab === 'customers' ? '/customers?limit=200' : '/products?limit=1000',
         entity
       );
       setItems(nextItems);

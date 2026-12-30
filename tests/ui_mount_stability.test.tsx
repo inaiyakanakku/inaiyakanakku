@@ -13,6 +13,7 @@ import { AuditTimelinePanel } from '../src/components/views/settings/AuditTimeli
 import { CouponManagerView } from '../src/components/views/CouponManagerView';
 import { CustomersView } from '../src/components/views/CustomersView';
 import { CustomRecordsView } from '../src/components/views/CustomRecordsView';
+import { CreateInvoiceView } from '../src/components/views/CreateInvoiceView';
 import { commitHashNavigation } from '../src/App';
 import { notifyError, notifySuccess } from '../src/lib/notify';
 
@@ -647,5 +648,99 @@ describe('UI Mount & Callback Stability (Zero Infinite Reload Loops)', () => {
     });
     expect(window.location.hash).toBe('#/records/fleet_vehicles');
     expect(document.body.textContent).not.toContain('Activity & Comments');
+  });
+
+  it('9. CreateInvoiceView requests limit=1000 products and runs live server search for items outside initial cache', async () => {
+    vi.useFakeTimers();
+    const fetchSpy = vi.fn((url: string) => {
+      if (url.includes('/api/v1/products') && url.includes('search=')) {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'prod-urad',
+              name: 'Urad dal murukku',
+              product_name: 'Urad dal murukku',
+              sku: 'URAD-01',
+              hsn_sac: '1905',
+              unit_label: 'KG',
+              unit_rate: 480,
+              tax_rate: 5,
+              billing_frequency: 0,
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/v1/products')) {
+        return makeJsonResponse({
+          data: [
+            {
+              id: 'prod-ragi',
+              name: 'Ragi Laddu',
+              product_name: 'Ragi Laddu',
+              sku: 'RAGI-01',
+              unit_label: 'BOX',
+              unit_rate: 165,
+              tax_rate: 5,
+              billing_frequency: 10,
+            },
+          ],
+        });
+      }
+      if (url.includes('/api/v1/payment-methods')) {
+        return makeJsonResponse({ data: [] });
+      }
+      if (url.includes('/api/v1/invoices/next-number')) {
+        return makeJsonResponse({ data: { invoiceNumber: 'INV-100' } });
+      }
+      if (url.includes('/api/v1/layouts')) {
+        return makeJsonResponse({ data: null });
+      }
+      return makeJsonResponse({ data: [] });
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+
+    try {
+      await act(async () => {
+        root.render(
+          <CreateInvoiceView
+            token="tok-1"
+            companyId="comp-1"
+            companyName="AK Millet Snacks"
+            isGstRegistered
+            onBack={() => {}}
+          />
+        );
+        await flushMicrotasks();
+      });
+
+      const initialProdCall = fetchSpy.mock.calls.find(
+        ([u]) => String(u).includes('/api/v1/products') && !String(u).includes('search=')
+      );
+      expect(String(initialProdCall?.[0])).toContain('limit=1000');
+
+      const searchInput = container.querySelector('input[placeholder="Search or scan barcode..."]') as HTMLInputElement;
+      expect(searchInput).toBeTruthy();
+
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+        setter?.call(searchInput, 'Urad dal murukku');
+        searchInput.dispatchEvent(new Event('input', { bubbles: true }));
+        searchInput.dispatchEvent(new Event('change', { bubbles: true }));
+        await flushMicrotasks();
+      });
+
+      await act(async () => {
+        vi.advanceTimersByTime(250);
+        await flushMicrotasks();
+      });
+
+      const searchProdCall = fetchSpy.mock.calls.find(
+        ([u]) => String(u).includes('/api/v1/products') && String(u).includes('search=Urad')
+      );
+      expect(searchProdCall).toBeTruthy();
+      expect(container.textContent).toContain('Urad dal murukku');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

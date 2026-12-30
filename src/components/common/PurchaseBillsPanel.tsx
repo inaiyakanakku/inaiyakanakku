@@ -218,7 +218,7 @@ export function PurchaseBillsPanel({
       const [billsRes, vendorsRes, productsRes, accountsRes] = await Promise.all([
         fetch(`/api/v1/purchase-bills${q ? `?${q}` : ''}`, { headers }),
         vendorId ? Promise.resolve(null) : fetch('/api/v1/vendors?limit=200', { headers }),
-        fetch('/api/v1/products?limit=200', { headers }),
+        fetch('/api/v1/products?limit=1000', { headers }),
         fetch('/api/v1/accounts?ensureDefaults=true', { headers }),
       ]);
 

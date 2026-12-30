@@ -580,7 +580,7 @@ export function QuotationsView({
         const headers = { Authorization: `Bearer ${token}` };
         const [custRes, prodRes] = await Promise.all([
           fetch('/api/v1/customers', { headers }),
-          fetch('/api/v1/products', { headers }),
+          fetch('/api/v1/products?limit=1000', { headers }),
         ]);
 
         if (custRes.ok) {

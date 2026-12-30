@@ -155,7 +155,11 @@ export function createProductsRouter(db, authenticate) {
         ${orderClause}
         LIMIT $${paramIndex++} OFFSET $${paramIndex++};
       `;
-      params.push(parseInt(limit, 10), parseInt(offset, 10));
+      const parsedLimit = parseInt(limit, 10);
+      const parsedOffset = parseInt(offset, 10);
+      const safeLimit = Number.isFinite(parsedLimit) ? Math.min(Math.max(parsedLimit, 1), 2000) : 50;
+      const safeOffset = Number.isFinite(parsedOffset) ? Math.max(parsedOffset, 0) : 0;
+      params.push(safeLimit, safeOffset);
 
       const result = await db.query(query, params);
       return res.status(200).json({ data: serializeRecord(result.rows) });

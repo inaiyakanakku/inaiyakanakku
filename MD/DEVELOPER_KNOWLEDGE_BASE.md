@@ -8191,3 +8191,15 @@ Implemented eight foundational backend scalability, reliability, and fault-toler
   - Preserved the top header notification bell popover, `#/notifications` permalink, and `NotificationsRemindersView` route so notifications and reminders remain accessible from the header bell.
 - **Verification**:
   - Verified with `npm run build` and [`routing.test.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/routing.test.js).
+
+---
+
+## 162. Full-Catalog Product Search & Fetch Limit Fix on Invoice, POS, Quotation & Mobile Billing
+
+- **Root Cause**:
+  - [`CreateInvoiceView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/CreateInvoiceView.tsx) loaded `/api/v1/products?frequent=true` without a `limit` parameter, hitting the backend default `limit = 50` in [`server/routes/products.js`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/server/routes/products.js) and truncating catalogs larger than 50 products before client-side filtering. [`POSBillingView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/POSBillingView.tsx), [`QuotationsView.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/views/QuotationsView.tsx), [`PurchaseBillsPanel.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/src/components/common/PurchaseBillsPanel.tsx), [`InvoicesScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/InvoicesScreen.tsx), and [`CatalogScreen.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/mobile/src/screens/CatalogScreen.tsx) also used default (`50`) or `200` limits instead of `1000`.
+- **Fixes**:
+  - Updated `CreateInvoiceView.tsx` to load `/api/v1/products?frequent=true&limit=1000`, added a debounced server-side `/api/v1/products?search=...&frequent=true&limit=100` lookup merged with preloaded items via shared `normalizeInvoiceProduct()`, and bounded `limit`/`offset` safely (up to `2000`) in `server/routes/products.js`.
+  - Updated `POSBillingView.tsx`, `QuotationsView.tsx`, `PurchaseBillsPanel.tsx`, `mobile/src/screens/InvoicesScreen.tsx`, and `mobile/src/screens/CatalogScreen.tsx` to request `limit=1000`.
+- **Verification**:
+  - Verified with [`ui_mount_stability.test.tsx`](file:///Users/sundarracer/Documents/antigravity/Billing%20Application/tests/ui_mount_stability.test.tsx), `npx tsc --noEmit`, and `npm run build`.

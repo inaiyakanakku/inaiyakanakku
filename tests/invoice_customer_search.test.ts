@@ -193,4 +193,44 @@ describe('Backend Customer & Invoice Search APIs (Name, Mobile, Company Name)', 
     expect(searchByEmail.status).toBe(200);
     expect(searchByEmail.body.data.some((c: any) => c.id === oldCustId)).toBe(true);
   });
+
+  it('GET /api/v1/products finds Urad dal murukku via limit=1000 and server-side search even with >50 products', async () => {
+    const targetRes = await db.query(
+      `INSERT INTO products (company_id, name, sku, hsn_sac, measurement_type, sale_status, tax_rate, billing_frequency)
+       VALUES ($1, 'Urad dal murukku', 'URAD-MRK-01', '1905', 'WEIGHT', 'AVAILABLE', 5, 0)
+       RETURNING COALESCE(public_id, id) AS id;`,
+      [companyId]
+    );
+    const uradId = targetRes.rows[0].id;
+
+    for (let i = 0; i < 55; i++) {
+      await db.query(
+        `INSERT INTO products (company_id, name, sku, hsn_sac, measurement_type, sale_status, tax_rate, billing_frequency)
+         VALUES ($1, $2, $3, '1905', 'QUANTITY', 'AVAILABLE', 5, 1);`,
+        [companyId, `Alpha Snack ${String(i).padStart(2, '0')}`, `ALP-${i}`]
+      );
+    }
+
+    // Default 50-row limit misses 'Urad dal murukku'
+    const defaultCap = await request('GET', '/api/v1/products?frequent=true', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(defaultCap.status).toBe(200);
+    expect(defaultCap.body.data.length).toBe(50);
+    expect(defaultCap.body.data.some((p: any) => p.id === uradId)).toBe(false);
+
+    // limit=1000 includes it
+    const fullLoad = await request('GET', '/api/v1/products?frequent=true&limit=1000', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(fullLoad.status).toBe(200);
+    expect(fullLoad.body.data.some((p: any) => p.id === uradId)).toBe(true);
+
+    // Server-side search finds it directly regardless of catalog size
+    const searched = await request('GET', '/api/v1/products?search=urad%20dal%20murukku&frequent=true&limit=100', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    expect(searched.status).toBe(200);
+    expect(searched.body.data.some((p: any) => p.id === uradId && p.name === 'Urad dal murukku')).toBe(true);
+  });
 });

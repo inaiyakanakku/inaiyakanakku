@@ -161,7 +161,7 @@ export function POSBillingView({
       setLoadingMaster(true);
       try {
         const [prodRes, custRes, accRes, settingsRes, seqRes, sigRes, gstRes] = await Promise.all([
-          fetch('/api/v1/products', { headers }),
+          fetch('/api/v1/products?limit=1000', { headers }),
           fetch('/api/v1/customers', { headers }),
           fetch('/api/v1/accounts', { headers }),
           fetch(`/api/v1/companies/${companyId}/settings`, { headers }),

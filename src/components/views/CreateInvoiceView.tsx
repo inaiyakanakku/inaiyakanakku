@@ -197,6 +197,18 @@ function parseInvoiceItems(raw: any): InvoiceItem[] {
   });
 }
 
+/** Normalize product rows from `/api/v1/products` for invoice line-item selection. */
+function normalizeInvoiceProduct(p: any) {
+  return {
+    ...p,
+    product_name: p.name || p.product_name || 'Ragi Laddu',
+    hsn_code: p.hsn_sac || p.hsn_code || '1904',
+    unit_of_measure: p.unit_label || p.unit_of_measure || 'BOX',
+    selling_price: Number(p.unit_rate || p.per_kg_rate || p.selling_price || 165),
+    billing_frequency: Number(p.billing_frequency || 0),
+  };
+}
+
 interface CreateInvoiceViewProps {
   token: string;
   companyId: string;
@@ -355,6 +367,8 @@ export function CreateInvoiceView({
   });
   const [productSearchQuery, setProductSearchQuery] = useState('');
   const [productDropdownOpen, setProductDropdownOpen] = useState(false);
+  const [searchedProducts, setSearchedProducts] = useState<any[] | null>(null);
+  const [searchingProducts, setSearchingProducts] = useState(false);
   const [stagedProduct, setStagedProduct] = useState<any | null>(null);
   const [quickQty, setQuickQty] = useState<number | string>(1);
   const [categoryFilter, setCategoryFilter] = useState('ALL');
@@ -700,7 +714,7 @@ export function CreateInvoiceView({
         }
 
         // 3. Fetch products ordered by frequent billing
-        const prodRes = await fetch('/api/v1/products?frequent=true', { headers });
+        const prodRes = await fetch('/api/v1/products?frequent=true&limit=1000', { headers });
 
         // Fetch dynamic QUICK_VIEW layout for PRODUCTS from layout engine
         try {
@@ -717,14 +731,7 @@ export function CreateInvoiceView({
         if (prodRes.ok) {
           const prodData = await prodRes.json();
           const rawProds = prodData.data || [];
-          const normalized = rawProds.map((p: any) => ({
-            ...p,
-            product_name: p.name || p.product_name || 'Ragi Laddu',
-            hsn_code: p.hsn_sac || p.hsn_code || '1904',
-            unit_of_measure: p.unit_label || p.unit_of_measure || 'BOX',
-            selling_price: Number(p.unit_rate || p.per_kg_rate || p.selling_price || 165),
-            billing_frequency: Number(p.billing_frequency || 0),
-          }));
+          const normalized = rawProds.map(normalizeInvoiceProduct);
           setProducts(normalized);
           if (initialInvoice && normalized.length > 0) {
             setItems((prev) =>
@@ -1901,20 +1908,87 @@ export function CreateInvoiceView({
     }
   };
 
+  // Dynamic server-side product search across full catalog when typing
+  const stagedProductName = stagedProduct ? (stagedProduct.product_name || stagedProduct.name || '').trim() : '';
+  useEffect(() => {
+    const q = productSearchQuery.trim();
+    if (!q || !token || (stagedProductName && q === stagedProductName)) {
+      setSearchedProducts(null);
+      setSearchingProducts(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    let active = true;
+    setSearchingProducts(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/products?search=${encodeURIComponent(q)}&frequent=true&limit=100`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: controller.signal,
+          }
+        );
+        if (!res.ok) return;
+        const json = await res.json();
+        if (active) {
+          const raw = Array.isArray(json.data) ? json.data : [];
+          setSearchedProducts(raw.map(normalizeInvoiceProduct));
+        }
+      } catch (err: any) {
+        if (err?.name !== 'AbortError') {
+          console.warn('Dynamic product search failed:', err);
+        }
+      } finally {
+        if (active) {
+          setSearchingProducts(false);
+        }
+      }
+    }, 180);
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [productSearchQuery, stagedProductName, token]);
+
   // Filter and sort products for the search popover with frequent billing prioritized
-  const filteredProducts = products
-    .filter((p) => {
+  const filteredProducts = useMemo(() => {
+    const q = productSearchQuery.trim().toLowerCase();
+    const matchesItem = (p: any) => {
+      const name = String(p.product_name || p.name || '').toLowerCase();
       const matchesSearch =
-        !productSearchQuery.trim() ||
-        p.product_name.toLowerCase().includes(productSearchQuery.toLowerCase()) ||
-        (p.sku && p.sku.toLowerCase().includes(productSearchQuery.toLowerCase()));
+        !q ||
+        name.includes(q) ||
+        (p.sku && String(p.sku).toLowerCase().includes(q));
       const matchesCategory =
         categoryFilter === 'ALL' ||
         (p.category_name && p.category_name.toLowerCase() === categoryFilter.toLowerCase()) ||
         (p.category && p.category.toLowerCase() === categoryFilter.toLowerCase());
       return matchesSearch && matchesCategory;
-    })
-    .sort((a, b) => Number(b.billing_frequency || 0) - Number(a.billing_frequency || 0));
+    };
+
+    const merged: any[] = [];
+    const seenIds = new Set<string>();
+    if (q) {
+      for (const p of searchedProducts || []) {
+        if (matchesItem(p) && (!p?.id || !seenIds.has(String(p.id)))) {
+          if (p?.id) seenIds.add(String(p.id));
+          merged.push(p);
+        }
+      }
+    }
+    for (const p of products) {
+      if (matchesItem(p) && (!p?.id || !seenIds.has(String(p.id)))) {
+        if (p?.id) seenIds.add(String(p.id));
+        merged.push(p);
+      }
+    }
+    return merged.sort((a, b) => Number(b.billing_frequency || 0) - Number(a.billing_frequency || 0));
+  }, [products, searchedProducts, productSearchQuery, categoryFilter]);
 
   return (
     <div className="-m-4 md:-m-6 h-[calc(100dvh-3.5rem)] flex flex-col overflow-hidden bg-background text-foreground">
@@ -2496,7 +2570,7 @@ export function CreateInvoiceView({
                       })}
                       {filteredProducts.length === 0 && (
                         <div className="p-3 text-center text-muted-foreground text-xs">
-                          No product matching &ldquo;{productSearchQuery}&rdquo;
+                          {searchingProducts ? 'Searching products...' : <>No product matching &ldquo;{productSearchQuery}&rdquo;</>}
                         </div>
                       )}
                     </div>
